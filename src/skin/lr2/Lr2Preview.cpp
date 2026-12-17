@@ -10,6 +10,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <bit>
+#include <bitset>
 #include <cstring>
 #include <ctime>
 #include <fstream>
@@ -248,6 +249,7 @@ struct PreviewScene::Impl {
     };
     static constexpr std::size_t maxFontSheets=96;
     std::vector<std::optional<LoadedFont>> fonts;
+    std::array<std::array<std::unordered_map<int,std::vector<std::size_t>>,2>,2> judgeLayers; // side, combo, grade
     std::size_t fontSheets{},fontBytes{};
     std::uint64_t fontClock{},fontDecodes{};
     struct BarTitleLayout { int font=-1; Destination key{}; };
@@ -1552,6 +1554,11 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
     for(const auto* lanes:{&next->notes,&next->autoNotes})
         for(const auto& lane:*lanes)for(const auto& note:lane)
             if(note)next->images[note->image].usedByNotes=true;
+    for(std::size_t index=0;index<next->layers.size();++index){
+        const auto& source=next->layers[index].source;
+        if((source.kind==LayerKind::Judge||source.kind==LayerKind::Combo)&&source.side>=0&&source.side<2)
+            next->judgeLayers[source.side][source.kind==LayerKind::Combo][source.values[0]].push_back(index);
+    }
     impl_=std::move(next);
     return true;
 }
@@ -1861,22 +1868,28 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto transform=[&](const Matrix3x2F& matrix) {drawTransform.set(matrix*output);};
     transform(Matrix3x2F::Identity());
     target->PushAxisAlignedClip(D2D1::RectF(offsetX,offsetY,offsetX+w,offsetY+h),D2D1_ANTIALIAS_MODE_ALIASED);
-    const auto visible=[&](const ImageSource& source) {
-        for(int id:source.conditions) {
-            const int option=std::abs(id);
-            if(impl_->resultScreen&&impl_->screen&&IrRankingView::isOption(option)) {
-                static const IrRankingView signedOut;
-                const auto& ir=impl_->screen->numbers.ir?*impl_->screen->numbers.ir:signedOut;
-                if(*ir.option(option,false)!=(id>0))return false;
-            }
-            if(play) {
-                if(const auto value=play->option(option);value&&*value!=(id>0))return false;
-            }
-            if(select) {
-                if(const auto enabled=select->option(option);enabled&&*enabled!=(id>0))return false;
-            }
+    const auto checkOption=[&](int option,bool wanted){
+        if(impl_->resultScreen&&impl_->screen&&IrRankingView::isOption(option)) {
+            static const IrRankingView signedOut;
+            const auto& ir=impl_->screen->numbers.ir?*impl_->screen->numbers.ir:signedOut;
+            if(*ir.option(option,false)!=wanted)return false;
         }
+        if(play)if(const auto value=play->option(option);value&&*value!=wanted)return false;
+        if(select)if(const auto value=select->option(option);value&&*value!=wanted)return false;
         return true;
+    };
+    std::bitset<512> checkedOptions,enabledOptions;
+    const auto visible=[&](const ImageSource& source) {
+        return std::all_of(source.conditions.begin(),source.conditions.end(),[&](int id){
+            const int option=std::abs(id);
+            if(option>=256)return checkOption(option,id>0);
+            const auto slot=std::size_t(option)*2+(id<0);
+            if(!checkedOptions[slot]){
+                enabledOptions[slot]=checkOption(option,id>0);
+                checkedOptions[slot]=true;
+            }
+            return bool(enabledOptions[slot]);
+        });
     };
     const auto screenTimer=[&](int timer) {
         if(impl_->resultScreen&&timer==2)return timers.fadeout;
@@ -1892,22 +1905,34 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(select&&timer==11)return select->selectionAge;
         return milliseconds;
     };
+    std::array<double,512> timerAges;
+    std::bitset<512> sampledTimers;
+    const auto timerAge=[&](int id){
+        if(id<=0)return milliseconds;
+        if(id>=int(timerAges.size()))return play?play->timer(id,milliseconds):screenTimer(id);
+        if(!sampledTimers[id]){
+            timerAges[id]=play?play->timer(id,milliseconds):screenTimer(id);
+            sampledTimers[id]=true;
+        }
+        return timerAges[id];
+    };
     const auto sample=[&](const Impl::Layer& layer) {
         const auto& source=layer.source;
         const bool judge=source.kind==LayerKind::Judge||source.kind==LayerKind::Combo;
         const double judgeAge=play?(source.side?play->judgementAge2P:play->judgementAge):-1;
-        const double time=play?(judge&&source.timer<=0?judgeAge:play->timer(source.timer,milliseconds)):
-            screenTimer(source.timer);
-        const double spriteTime=play?(judge&&source.values[9]<=0?judgeAge:play->timer(source.values[9],milliseconds)):screenTimer(source.values[9]);
+        const double time=play&&judge&&source.timer<=0?judgeAge:timerAge(source.timer);
+        const double spriteTime=source.values[9]==source.timer?time:
+            play&&judge&&source.values[9]<=0?judgeAge:timerAge(source.values[9]);
         return sampleImage(source,layer.grid,time,w,h,impl_->width,impl_->height,spriteTime);
     };
     const auto sideJudge=[&](int side){return !play?-1:side?play->judge2P:play->judge;};
     const auto judgeLayer=[&](LayerKind kind,int side) -> const Impl::Layer* {
-        if(sideJudge(side)<0)return nullptr;
-        const auto match=std::find_if(impl_->layers.begin(),impl_->layers.end(),[&](const auto& layer){
-            return layer.source.kind==kind&&layer.source.side==side&&layer.source.values[0]==sideJudge(side)&&visible(layer.source);
-        });
-        return match==impl_->layers.end()?nullptr:&*match;
+        const int grade=sideJudge(side);
+        if(grade<0)return nullptr;
+        const auto& grades=impl_->judgeLayers[side][kind==LayerKind::Combo];
+        if(const auto group=grades.find(grade);group!=grades.end())
+            for(const auto index:group->second)if(visible(impl_->layers[index].source))return &impl_->layers[index];
+        return nullptr;
     };
     const auto drawable=[](const std::optional<ImageFrame>& frame){
         return frame&&frame->alpha>0&&frame->width>0&&frame->height>0;
@@ -2509,7 +2534,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(!value||(combo&&!*value))continue;
             if(*value<0&&signedDifference(source.parameters[0])&&
                (layer.grid.columns*layer.grid.rows)%24!=0)continue;
-            const double age=play&&source.values[9]>0?play->timer(source.values[9],milliseconds):
+            const double age=play&&source.values[9]>0?timerAge(source.values[9]):
                 combo?(source.side?numbers->judgementAge2P:numbers->judgementAge):milliseconds;
             if(combo) {
                 const auto& anchor=anchors[static_cast<std::size_t>(source.side)];

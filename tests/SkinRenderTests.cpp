@@ -34,6 +34,7 @@ void verifyBeatorajaPlayObjects(const std::filesystem::path& output,D3D_DRIVER_T
             {"id":"digits","dst":[{"x":60,"y":140,"w":10,"h":12}]},
             {"id":"gauge","dst":[{"x":100,"y":140,"w":80,"h":12}]},
             {"id":"variant","op":[33],"dst":[{"x":200,"y":140,"w":15,"h":12}]},
+            {"id":"variant","op":[33],"dst":[{"x":400,"y":140,"w":15,"h":12}]},
             {"id":"white","timer":41,"loop":500,"dst":[
                 {"time":100,"x":5,"y":100,"w":10,"h":12,"r":255,"g":0,"b":0},
                 {"time":900,"x":85,"w":30,"r":0,"g":255}]},
@@ -64,10 +65,12 @@ void verifyBeatorajaPlayObjects(const std::filesystem::path& output,D3D_DRIVER_T
     require(channel(110,32,1)==255&&channel(170,32,2)==255,"gauge draws filled and empty segments");
     require(channel(205,32,1)==0&&channel(8,72,2)==0,"live option and first keyframe hide sprites");
     require(channel(222,72,2)==255&&channel(229,72,2)==0&&channel(229,72,1)==255,"multiply affects only the sprite bounds");
+    const auto before=renderer.stats().optionEvaluations;
     pixels=render(1,1.1);
     require(channel(205,32,1)==255,"imageset renders by live value and option");
+    require(renderer.stats().optionEvaluations==before+1,"layers sharing option 33 caused repeated evaluation");
     require(channel(72,72,1)>175&&channel(72,72,2)>0,"animation loops from its authored partial-loop point and interpolates RGB");
-    std::cout<<"beatoraja gameplay: "<<renderer.stats().batchedSprites<<" sprites submitted through batches\n";
+    std::cout<<"beatoraja gameplay: "<<renderer.stats().batchedSprites<<" sprites submitted through batches, one option evaluation for two layers\n";
 }
 
 // beatoraja blend 2 (ADD) on the game's opaque swap-chain target (D2D1_ALPHA_MODE_IGNORE): an opaque black
@@ -158,14 +161,22 @@ void verifyLuaCallbacks(const std::filesystem::path& output,D3D_DRIVER_TYPE driv
     std::ofstream(path)<<R"(
         if not skin_config then return {type=0,w=320,h=180} end
         local state=require("main_state")
+        local calls=0
+        local function sharedText()
+            calls=calls+1
+            return string.rep("x",256)..calls
+        end
         return {
             source={{id=0,path="callback-pixel.png"}},
             image={{id="lamp",src=0,w=1,h=1}},
             value={{id="score",value=function() return state.number(101)*2 end}},
+            text={{id="callback-text",value=sharedText}},
             destination={
                 {id="lamp",draw=function() return state.number(104)>0 end,
                  timer=function() return state.timer(41) end,dst={{x=5,y=150,w=25,h=25}}},
-                {id="score",dst={{x=200,y=100,w=80,h=24}}}
+                {id="score",dst={{x=200,y=100,w=80,h=24}}},
+                {id="callback-text",dst={{x=5,y=25,w=150,h=18}}},
+                {id="callback-text",dst={{x=5,y=5,w=150,h=18}}}
             }
         }
     )";
@@ -188,6 +199,10 @@ void verifyLuaCallbacks(const std::filesystem::path& output,D3D_DRIVER_TYPE driv
     require(update(1,{-1,-1,-1})==0,"Lua timer OFF hides the lamp");
     require(update(1,{-1,.25,-1})==255,"Lua condition and timer reveal the lamp");
     require(renderer.displayText("bj-1")=="24","Lua number callback updates rendered text");
+    const std::string expected=std::string(256,'x')+"3";
+    require(renderer.displayText("bj-2")==expected&&renderer.displayText("bj-3")==expected,
+        "two text layers must share the same long Lua result once per frame");
+    std::cout<<"Lua shared text: 3 evaluations across 6 layer updates\n";
 }
 
 void verifyOverlayPassCache(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {

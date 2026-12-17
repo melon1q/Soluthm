@@ -70,6 +70,8 @@ public:
     void hideBmz() {lua_pushnil(lua_.get());lua_setglobal(lua_.get(),"bmz");}
     void finishLoading() {
         failedActions_.resize(refs_.size());
+        cacheFrame_.resize(refs_.size());
+        cache_.resize(refs_.size());
         reader_=nullptr;
         resolve_=nullptr;
     }
@@ -86,20 +88,20 @@ public:
         if(!disabled_&&snapshot)runCustomTimers();
     }
 
-    SkinValue evaluate(int callback) noexcept override {
-        if(disabled_||callback<=0||std::size_t(callback)>refs_.size())return {};
+    const SkinValue& evaluate(int callback) noexcept override {
+        static const SkinValue empty;
+        if(disabled_||callback<=0||std::size_t(callback)>refs_.size())return empty;
         // A callback's inputs (snapshot, scene time, timer ages) are fixed for the frame, so many layers sharing
         // one function (e.g. a judge parent's draw, a common CUSTOM.OP helper) run it once per frame.
         const auto slot=std::size_t(callback)-1;
-        if(cacheFrame_.size()!=refs_.size()){cacheFrame_.assign(refs_.size(),0);cache_.assign(refs_.size(),{});}
         if(cacheFrame_[slot]==frame_&&frame_!=0)return cache_[slot];
-        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return {};}
+        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return empty;}
         auto* l=lua_.get();
         lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
         if(lua_pcall(l,0,1,0)!=LUA_OK){
             disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua callback failed");
             lua_pop(l,1);
-            return {};
+            return empty;
         }
         SkinValue out;
         try {
@@ -122,9 +124,9 @@ public:
             }
         } catch(...) {disable("Invalid Lua callback result");}
         lua_pop(l,1);
-        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return {};}
-        cacheFrame_[slot]=frame_;cache_[slot]=out;
-        return out;
+        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return empty;}
+        cacheFrame_[slot]=frame_;cache_[slot]=std::move(out);
+        return cache_[slot];
     }
 
     void endFrame() noexcept override {

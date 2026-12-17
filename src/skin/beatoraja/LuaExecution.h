@@ -50,7 +50,8 @@ class LuaCallbacks {
 public:
     virtual ~LuaCallbacks()=default;
     virtual void beginFrame(const SkinDataSnapshot*,double sceneSeconds,const BeatorajaTimerAges&) noexcept=0;
-    virtual SkinValue evaluate(int callback) noexcept=0;
+    // The returned value is owned by this runtime and can change during the next frame.
+    virtual const SkinValue& evaluate(int callback) noexcept=0;
     virtual std::array<std::optional<double>,3> activate(int callback,int direction) noexcept=0;
     virtual void endFrame() noexcept=0;
 };

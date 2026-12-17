@@ -153,7 +153,7 @@ inline std::optional<ImageFrame> sampleImage(const ImageSource& source,const Ima
         time=end==source.loop?end:source.loop+std::fmod(time-source.loop,end-source.loop);
     if(time<keys.front()[0])return std::nullopt;
 
-    const auto next=std::upper_bound(keys.begin(),keys.end(),time,
+    const auto next=keys.size()==1?keys.end():std::upper_bound(keys.begin(),keys.end(),time,
         [](double value,const Destination& key){return value<key[0];});
     const auto& a=*(next-1);
     const auto& b=next==keys.end()?a:*next;
@@ -173,7 +173,7 @@ inline std::optional<ImageFrame> sampleImage(const ImageSource& source,const Ima
     const auto size=[&](std::size_t i){return std::lerp(std::abs(float(a[i])),std::abs(float(b[i])),t);};
     const int cycle=source.values[8], count=grid.columns*grid.rows;
     const double spriteTime=spriteMilliseconds.value_or(milliseconds);
-    const int frame=cycle>0&&spriteTime>=0?std::min(count-1,int(std::fmod(spriteTime,double(cycle))*count/cycle)):0;
+    const int frame=cycle>0&&count>1&&spriteTime>=0?std::min(count-1,int(std::fmod(spriteTime,double(cycle))*count/cycle)):0;
     constexpr float pivotX[]{.5f,0,.5f,1,0,.5f,1,0,.5f,1};
     constexpr float pivotY[]{.5f,1,1,1,.5f,.5f,.5f,0,0,0};
     const int center=std::clamp(source.center,0,9);

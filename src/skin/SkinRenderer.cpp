@@ -215,6 +215,7 @@ struct SkinRenderer::Impl {
         bool videoUploadPending{};
         // beatoraja op conditions against the play state; refreshed in update() only when the state changes.
         bool conditionsMet=true;
+        std::vector<std::size_t> optionSlots;
         // soluthm block conditions: bindings resolved in prepare, checked every update as their values are
         // not part of the play state above. Without a snapshot value they stay false.
         std::vector<std::pair<const BindingDefinition*,bool>> bindingConditions; // binding, negated
@@ -223,6 +224,7 @@ struct SkinRenderer::Impl {
         const BindingDefinition* imageBinding=nullptr;
         double luaTimerAge=-1,luaSpriteAge=-1;
         SkinValue luaValue;
+        const SkinValue* luaTextValue=nullptr; // consumed in the same update when an active snapshot is present
         std::vector<ComPtr<ID2D1Bitmap>> atlasBitmaps;
         int imageIndex{};
         double rate{}; // beatoraja graph/slider fraction 0..1
@@ -246,6 +248,9 @@ struct SkinRenderer::Impl {
     SkinGearState gear;
     BeatorajaPlayState beatorajaState;
     bool conditionsReady=false;
+    std::vector<int> optionIds;
+    std::vector<signed char> optionValues;
+    std::array<std::array<std::vector<std::size_t>,2>,2> playPassLayers;
     // beatoraja select songlist: this frame's bars, each slot's settled bar position, and the bar's drawn
     // top-left that the slot's other parts are placed from (reset at the start of every draw).
     std::shared_ptr<const BeatorajaSelectList> select;
@@ -313,6 +318,7 @@ struct SkinRenderer::Impl {
         const bool native=layer.nativeForeground;
         return screen==ScreenKind::Play&&(gear.mode==0?layer.element.afterPlayfield.value_or(native):native);
     }
+    const auto& playPass(bool foregroundPass) const noexcept {return playPassLayers[gear.mode==0][foregroundPass];}
     static bool passesConditions(const Layer& layer) noexcept {
         return layer.luaVisible&&(!layer.element.beatoraja||(layer.conditionsMet&&layer.bindingConditionsMet));
     }
@@ -721,7 +727,7 @@ struct SkinRenderer::Impl {
         const auto sceneSeconds=std::max(0.0,animNow()-luaSceneStart);
         lua->beginFrame(&snapshot,sceneSeconds,beatorajaTimerAges);
         const auto timerAge=[&](int ref){
-            const auto value=lua->evaluate(ref);
+            const auto& value=lua->evaluate(ref);
             double time;
             if(const auto* integer=std::get_if<std::int64_t>(&value))time=double(*integer);
             else if(const auto* real=std::get_if<double>(&value))time=*real;
@@ -731,10 +737,11 @@ struct SkinRenderer::Impl {
         };
         for(const auto index:luaLayers) {
             auto& layer=layers[index];
+            layer.luaTextValue=nullptr;
             const auto& e=layer.element;
             const auto& properties=*e.lua;
             const bool visible=std::all_of(properties.conditions.begin(),properties.conditions.end(),[&](int ref){
-                const auto value=lua->evaluate(ref);
+                const auto& value=lua->evaluate(ref);
                 const auto* flag=std::get_if<bool>(&value);
                 return flag&&*flag;
             });
@@ -750,7 +757,12 @@ struct SkinRenderer::Impl {
                 const auto age=timerAge(properties.spriteTimer);
                 if(std::exchange(layer.luaSpriteAge,age)!=age)contentChanged(layer);
             }
-            if(properties.value)layer.luaValue=lua->evaluate(properties.value);
+            if(properties.value){
+                const auto& value=lua->evaluate(properties.value);
+                if(e.kind==ElementKind::Text)layer.luaTextValue=&value;
+                else if(!std::holds_alternative<std::string>(value))layer.luaValue=value;
+                else layer.luaValue=std::monostate{};
+            }
         }
     }
     void updateMovie(Layer& layer) {
@@ -781,6 +793,7 @@ struct SkinRenderer::Impl {
         const bool stateChanged=prior!=beatorajaState;
         const bool firstUpdate = !conditionsReady;
         const bool refreshConditions = stateChanged || firstUpdate;
+        if(refreshConditions)std::fill(optionValues.begin(),optionValues.end(),static_cast<signed char>(-1));
         conditionsReady = false;
         bool selectBarsChanged = false;
         if(screen==ScreenKind::Select){
@@ -804,8 +817,13 @@ struct SkinRenderer::Impl {
             if(e.beatoraja){
                 const auto& imported=*e.beatoraja;
                 const bool wasVisible=passesConditions(layer);
-                if(refreshConditions)layer.conditionsMet=std::all_of(imported.conditions.begin(),imported.conditions.end(),[&](int option){
-                    return beatorajaOption(beatorajaState,option).value_or(true);
+                if(refreshConditions)layer.conditionsMet=std::all_of(layer.optionSlots.begin(),layer.optionSlots.end(),[&](std::size_t slot){
+                    auto& value=optionValues[slot];
+                    if(value<0){
+                        value=beatorajaOption(beatorajaState,optionIds[slot]).value_or(true);
+                        ++stats.optionEvaluations;
+                    }
+                    return value!=0;
                 });
                 if(!layer.bindingConditions.empty()){
                     layer.bindingConditionsMet=snapshot&&std::all_of(layer.bindingConditions.begin(),layer.bindingConditions.end(),
@@ -931,7 +949,7 @@ struct SkinRenderer::Impl {
                     }
                 }
                 if(snapshot&&e.lua&&e.lua->value&&layer.luaVisible){
-                    const auto& value=layer.luaValue;
+                    const auto& value=layer.luaTextValue?*layer.luaTextValue:layer.luaValue;
                     if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
                        (e.kind==ElementKind::Text&&std::holds_alternative<std::string>(value)))
                         SkinBindingResolver::formatValue(e,value,scratch);
@@ -1351,13 +1369,23 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 check(target->CreateLayer(nullptr,&layer.roundedLayer),e.id,"Cannot create rounded clipping layer");layer.roundedWidth=e.width;layer.roundedHeight=e.height;
             }
         }
+        std::unordered_map<int,std::size_t> optionSlots;
         for(std::size_t index=0;index<next->layers.size();++index){
             auto& layer=next->layers[index];
+            if(screen==ScreenKind::Play){
+                next->playPassLayers[0][layer.nativeForeground].push_back(index);
+                next->playPassLayers[1][layer.element.afterPlayfield.value_or(layer.nativeForeground)].push_back(index);
+            }
             if(layer.element.lua)next->luaLayers.push_back(index);
             if(layer.beatorajaTimer<beatorajaTimerIds.size()||layer.spriteTimer<beatorajaTimerIds.size())
                 next->timerLayers.push_back(index);
             const auto* imported=layer.element.beatoraja.get();
             if(!imported)continue;
+            for(const int option:imported->conditions){
+                const auto [slot,inserted]=optionSlots.try_emplace(option,next->optionIds.size());
+                if(inserted)next->optionIds.push_back(option);
+                layer.optionSlots.push_back(slot->second);
+            }
             for(const auto& condition:imported->bindingConditions){
                 const bool negated=condition.starts_with('!');
                 if(const auto* binding=SkinBindingRegistry::find(std::string_view(condition).substr(negated?1:0)))
@@ -1388,6 +1416,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
                 return layer.element.beatoraja && layer.element.beatoraja->barSlot >= 0;
             });
         }
+        next->optionValues.resize(next->optionIds.size());
         next->update(nullptr,limits_);impl_=std::move(next);return {};
     } catch(const detail::Failure& e){return e.error;}
       catch(const std::bad_alloc&){return SkinError{ErrorCode::AllocationFailed,"renderer","Skin render allocation failed"};}
@@ -1418,11 +1447,13 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     // Height-based scale; leftover window space is distributed by each layer's anchors (ResolutionScale.h).
     const auto view=bms::ui::viewport(width,height,impl_->resolution.width,impl_->resolution.height);
     const float scale=float(view.scale);
+    const std::array<float,3> anchorX{0,float(view.extraX/2),float(view.extraX)};
+    const std::array<float,3> anchorY{0,float(view.extraY/2),float(view.extraY)};
     // Design -> window transform of one layer, plus the window clip a cover-stretched layer needs.
     const auto layerBase=[&](const Impl::Layer& layer,bms::ui::Anchors anchors,std::optional<D2D1_RECT_F>& cover){
         using bms::ui::Anchor;
         if(anchors.x!=Anchor::Stretch&&anchors.y!=Anchor::Stretch)
-            return D2D1::Matrix3x2F::Scale(scale,scale)*D2D1::Matrix3x2F::Translation(float(bms::ui::anchorOffset(anchors.x,view.extraX)),float(bms::ui::anchorOffset(anchors.y,view.extraY)));
+            return D2D1::Matrix3x2F(scale,0,0,scale,anchorX[std::size_t(anchors.x)],anchorY[std::size_t(anchors.y)]);
         const auto& e=layer.element;const bms::ui::Rect design{e.x,e.y,std::max(1e-6,e.width),std::max(1e-6,e.height)};
         const auto mapped=bms::ui::mapRect(view,design,anchors);
         const double sx=mapped.width/design.width,sy=mapped.height/design.height;
@@ -1441,9 +1472,11 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
     const double now=impl_->animNow();
     impl_->barOrigin.fill(std::nullopt);
     const bool select = impl_->hasSelectBars;
-    const auto layerCount = select ? impl_->selectDrawLayers.size() : impl_->layers.size();
+    const auto* drawLayers=select?&impl_->selectDrawLayers:
+        impl_->screen==ScreenKind::Play&&(foregroundOnly!=skipForeground)?&impl_->playPass(foregroundOnly):nullptr;
+    const auto layerCount=drawLayers?drawLayers->size():impl_->layers.size();
     for (std::size_t index = 0; index < layerCount; ++index) {
-        const auto& layer = impl_->layers[select ? impl_->selectDrawLayers[index] : index];
+        const auto& layer = impl_->layers[drawLayers?(*drawLayers)[index]:index];
         const auto& e=layer.element;
         const auto* imported=e.beatoraja.get();
         const auto& state=impl_->beatorajaState;
@@ -1637,9 +1670,9 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             t->PushAxisAlignedClip(D2D1::RectF(-1e6f,-1e6f,1e6f,float(line)),D2D1_ANTIALIAS_MODE_ALIASED);
         }
         const auto pivot=D2D1::Point2F(float(e.x+dw*(imported?imported->pivotX:.5)),float(e.y+dh*(imported?imported->pivotY:.5)));
-        const auto local=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
-            D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*
-            D2D1::Matrix3x2F::Translation(float(ax),float(ay));
+        const auto translation=D2D1::Matrix3x2F::Translation(float(ax),float(ay));
+        const auto local=as==1&&ar==0?translation:D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
+            D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*translation;
         const auto transform=local*base;
         if(impl_->screen==ScreenKind::Select&&imported&&(imported->selectBarClickable||imported->selectSearch||
            imported->selectSlider||imported->selectButton||imported->selectAction)){
@@ -1856,6 +1889,13 @@ bool SkinRenderer::animating() const noexcept {
 }
 bool SkinRenderer::overlayAnimating(bool foregroundOnly,bool skipForeground) const noexcept {
     if(!impl_)return false;
+    if(impl_->screen==ScreenKind::Play&&(foregroundOnly!=skipForeground)){
+        for(const auto index:impl_->playPass(foregroundOnly)){
+            const auto& layer=impl_->layers[index];
+            if(Impl::passesConditions(layer)&&(layer.overflow>0||impl_->layerAnimating(layer)))return true;
+        }
+        return false;
+    }
     for(const auto& layer:impl_->layers){
         const bool foreground=impl_->foreground(layer);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||!Impl::passesConditions(layer))continue;
