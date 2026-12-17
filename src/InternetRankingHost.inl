@@ -696,7 +696,7 @@ bool irScreenAvailable() {
 }
 
 void syncIrSkinButton(int width) {
-    if (!irScreenAvailable() || width < ui(180)) {
+    if (!irScreenAvailable() || width < ui(180) || (gShowingResult && beatorajaResultSkinActive())) {
         if (IsWindowVisible(gIrSkinButton)) ShowWindow(gIrSkinButton, SW_HIDE);
         return;
     }

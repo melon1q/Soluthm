@@ -974,6 +974,8 @@ void syncNativeResultNext() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     visible=visible&&!gLr2ResultScene;
 #endif
+    // A beatoraja result skin draws its own buttons.
+    visible=visible&&!beatorajaResultSkinActive();
     if(visible)SetWindowPos(gResultNext,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
     else ShowWindow(gResultNext,SW_HIDE);
 }
