@@ -576,11 +576,15 @@ struct SkinRenderer::Impl {
             const bool backZero=symbols>10&&!(decimal&&symbols==11); // an 11-symbol decimal set uses 10 as its point
             const bool fill=backZero||style.padding==1;
             const unsigned fillSymbol=backZero?10u:0u;
-            if(!fill){
+            if(style.judgeGroup>=0){
+                // A judgement combo is centred on its origin by the digits it actually shows, as LR2 does and as
+                // the label's shift below assumes; centring the fixed digit count left a gap that grew with it.
+                const int shown=fill?style.digits:static_cast<int>(whole.size());
+                destination.x-=shown*step/2.;
+            }else if(!fill){
                 if(style.align==0)destination.x+=padding*step;
                 else if(style.align==2)destination.x+=padding*step/2.;
             }
-            if(style.judgeGroup>=0)destination.x-=style.digits*destination.width/2.;
             const auto digit=[&](unsigned symbol){cell(0,destination,base+symbol,opacity);destination.x+=step;};
             if((!decimal&&signedSet)||(style.signedDigits&&symbols==13))digit(symbols-1);
             if(fill)for(int i=0;i<padding;++i)digit(fillSymbol);
