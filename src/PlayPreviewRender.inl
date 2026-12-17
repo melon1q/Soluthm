@@ -9,7 +9,11 @@ void drawPreviewNotes(HDC dc){
  const int left=gGearPosition==0?edge:gGearPosition==2?available-edge:available/2;
  const auto lanes=bms::chartLayout(gCharts[gActiveChartIndex],left,w,scratch);
  const int judge=bms::optionJudgeLine(gChartOptions,gPlayhead,judgementLineY(gWindowHeight),gWindowHeight),guard=judge*gLaneCoverPercent/100;
- for(int lane=0;lane<lanes.laneCount();++lane){const int index=lanes.separatorIndex(lane);if(index>=0&&gLaneSeparators[static_cast<size_t>(index)]){const int x=lanes.left(lane);drawLaneSeparator(dc,{x,0,x+1,judge},judge);}}
+ bool skinDividers=false; // a beatoraja skin draws its own lane dividers
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+ skinDividers=beatorajaPlayfieldActive();
+#endif
+ for(int lane=0;!skinDividers&&lane<lanes.laneCount();++lane){const int index=lanes.separatorIndex(lane);if(index>=0&&gLaneSeparators[static_cast<size_t>(index)]){const int x=lanes.left(lane);drawLaneSeparator(dc,{x,0,x+1,judge},judge);}}
  const RECT clip{left,std::max(PLAYFIELD_TOP,guard),left+lanes.totalWidth(),judge};
  const double speed=270*bms::ui::scrollScale(gWindowHeight)*(gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed)*bms::speedAt(gCharts[gActiveChartIndex],gPlayhead),time=gPlayPreview.seconds();
  // One whole chord traverses the field, followed by a short empty interval.
