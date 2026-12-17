@@ -234,6 +234,11 @@ int wmain(int argc, wchar_t** argv) {
             const auto top=layers.frame(layered,3,2.1,32,32,true);
             const auto poor=layers.frame(layered,1,2.1,32,32,true,2.0);
             require(base&&middle&&top&&poor&&base->pixels.front()==0xff0000ffu&&middle->pixels.front()==0xff00ff00u&&top->pixels.front()==0xffff0000u&&poor->pixels.front()==0xffff0000u,"movie pool mixed independent layer clocks or POOR restart");
+            const auto combined=layers.frames(0b1111,2.1,32,32,false,2.0);
+            require(combined==BgaVideoLayers::Frames{base,poor,middle,top},"one layered snapshot changed movie selections");
+            const auto withoutPoor=layers.frames(0b1101,2.1,32,32,false,2.0);
+            require(withoutPoor==BgaVideoLayers::Frames{base,nullptr,middle,top},"hidden POOR layer leaked into the snapshot");
+            std::cout<<"4 video layers retrieved with a single snapshot request\n";
             require(layers.residentPlayers()<=8,"layered movie pool exceeded its limit");
         }
         // Optional, read-only checks against real song video formats.

@@ -4433,11 +4433,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gVideoBga.request(bgaTime,videoWidth,videoHeight);
     }
     const auto videoFrame = bgaTime >= 0 && fallbackVideo && playBgaImagesVisible()?gVideoBga.frame():nullptr;
-    std::array<std::shared_ptr<const AsyncVideoBga::Frame>,4> layerFrames;
+    const unsigned activeVideoLayers=(chart.poorBgaMode==2||gPlayhead>=gMissBgaUntil)?0b1101u:0b1111u;
+    const auto layerFrames=playBgaImagesVisible()?gBgaVideos.frames(activeVideoLayers,gPlayhead,width,height,false,gPoorBgaStart):BgaVideoLayers::Frames{};
     uint64_t layerGeneration=0;
-    for(int layer=0;playBgaImagesVisible() && layer<4;++layer) {
-        if(layer==1 && (chart.poorBgaMode==2 || gPlayhead>=gMissBgaUntil))continue;
-        layerFrames[layer]=gBgaVideos.frame(chart,layer,gPlayhead,width,height,false,gPoorBgaStart);
+    for(int layer=0;layer<4;++layer) {
         if(layerFrames[layer])layerGeneration=layerGeneration*131+layerFrames[layer]->generation+layer+1;
     }
     static uint64_t previousLayerGeneration=0;
@@ -4660,7 +4659,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         const bool leftHud = gShowResourceUsage || !chart.texts.empty() || fieldX < 420 + padding || gPaused;
         const bool rightHud = gShowResourceUsage || gPractice.enabled || gPaused ||
             fieldX + cpuGearWidth > outputWidth - 450 - padding;
-        const auto regions = hybridCpuRegions(outputWidth, outputHeight, fieldX, cpuGearWidth, leftHud, rightHud);
+        static std::vector<RECT> regions;
+        hybridCpuRegions(regions,outputWidth,outputHeight,fieldX,cpuGearWidth,leftHud,rightHud);
         if (gDirectBgaVideo || gDirectBgaSource) {
             static AsyncVideoBga::Regions needed;
             needed.clear();
@@ -4702,7 +4702,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             // once per changed backdrop, then reuse them for subsequent HUD paints.
             GdiFlush();
             auto* prepared = static_cast<uint32_t*>(gBgaBackplatePixels);
-            const std::vector<RECT> compositeRegions = customViewport ? std::vector<RECT>{{0,0,width,height}} : regions;
+            const RECT full{0,0,width,height};
+            const std::span<const RECT> compositeRegions=customViewport?std::span(&full,1):std::span<const RECT>(regions);
             for (const RECT& rect : compositeRegions) {
                 for (int y=rect.top;y<rect.bottom;++y) {
                     const size_t start=static_cast<size_t>(y)*width+rect.left;

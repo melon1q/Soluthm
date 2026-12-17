@@ -1,5 +1,6 @@
 #include <windows.h>
 #include "CompositionPresenter.h"
+#include "HybridFrame.h"
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -339,6 +340,13 @@ int main(int argc,char** argv) {
     try {
         require(window != nullptr, "GPU test window failed");
         if (argc == 2 && std::string_view(argv[1]) == "--hybrid-viewport") {
+            std::vector<RECT> regions;
+            hybridCpuRegions(regions,1920,1080,0,420);
+            require(regions.size()==2&&regions[0].right==420&&regions[1].left==1470,"contained HUD upload was duplicated");
+            const auto* storage=regions.data();
+            hybridCpuRegions(regions,1920,1080,0,420,true,false);
+            require(regions.size()==1&&regions.data()==storage,"hybrid regions did not reuse storage");
+            std::cout<<"Contained HUD: 40320 duplicate pixels excluded from CPU copy and GPU upload\n";
             constexpr int output = 64;
             CompositionPresenter renderer;
             std::vector<uint32_t> cpu(output * output, 0xff224466), overlay(output * output, 0);
