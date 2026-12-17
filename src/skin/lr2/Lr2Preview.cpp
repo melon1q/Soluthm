@@ -2003,13 +2003,15 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     const auto drawSprite=[&](const Impl::Layer& layer,const ImageFrame& frame,float x,float y,float spriteWidth,float spriteHeight,
                               const D2D1_RECT_F& src) {
         if(spriteWidth<=0||spriteHeight<=0||src.right<=src.left||src.bottom<=src.top)return;
+        if(frame.angle==0&&output._12==0&&output._21==0&&
+           (x+spriteWidth<offsetX-1||x>offsetX+w+1||y+spriteHeight<offsetY-1||y>offsetY+h+1))return;
+        if(!layer.color&&frame.alpha<=0)return;
         auto* bitmap=impl_->bitmapForDraw(impl_->images[layer.image]);
         const auto rotation=Matrix3x2F::Rotation(frame.angle,
             D2D1::Point2F(x+spriteWidth*frame.pivotX,y+spriteHeight*frame.pivotY));
         const int blend=layer.source.blend;
         const auto interpolation=layer.source.filter?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         if(!layer.color) {
-            if(frame.alpha<=0)return;
             transform(rotation);
             target->DrawBitmap(bitmap,
                 D2D1::RectF(x,y,x+spriteWidth,y+spriteHeight),frame.alpha,

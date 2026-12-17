@@ -24,6 +24,7 @@ struct SkinRenderStats {
     std::size_t textLayers{}, textLayouts{}, textUploads{}, textChanges{};
     std::size_t hudAtlases{},hudFontGlyphs{},hudUpdates{},hudDrawCalls{};
     std::size_t movieUploads{};
+    std::size_t culledSprites{}, bgaBandDraws{}, visualizerBitmaps{}, batchedSprites{};
 };
 struct BeatorajaSelectControl {
     int row=-1,button{},action{},clickMode{},slider{};

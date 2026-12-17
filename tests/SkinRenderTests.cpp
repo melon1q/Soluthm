@@ -67,6 +67,7 @@ void verifyBeatorajaPlayObjects(const std::filesystem::path& output,D3D_DRIVER_T
     pixels=render(1,1.1);
     require(channel(205,32,1)==255,"imageset renders by live value and option");
     require(channel(72,72,1)>175&&channel(72,72,2)>0,"animation loops from its authored partial-loop point and interpolates RGB");
+    std::cout<<"beatoraja gameplay: "<<renderer.stats().batchedSprites<<" sprites submitted through batches\n";
 }
 
 // beatoraja blend 2 (ADD) on the game's opaque swap-chain target (D2D1_ALPHA_MODE_IGNORE): an opaque black
@@ -77,6 +78,7 @@ void verifyBeatorajaAdditiveBlend(const std::filesystem::path& output,D3D_DRIVER
     std::ofstream(path)<<R"({"type":0,"w":320,"h":180,
         "source":[{"id":0,"path":"additive.png"}],
         "image":[{"id":"black","src":0,"x":0,"w":1,"h":1},{"id":"red","src":0,"x":1,"w":1,"h":1},{"id":"gray","src":0,"x":2,"w":1,"h":1}],
+        "timingvisualizer":[{"id":"timing","width":121}],
         "destination":[
             {"id":"gray","dst":[{"x":0,"y":0,"w":320,"h":180}]},
             {"id":"black","blend":2,"dst":[{"x":10,"y":10,"w":40,"h":40}]},
@@ -84,6 +86,8 @@ void verifyBeatorajaAdditiveBlend(const std::filesystem::path& output,D3D_DRIVER
             {"id":"red","blend":2,"dst":[{"x":110,"y":10,"w":40,"h":40,"a":128}]},
             {"id":"black","dst":[{"x":160,"y":10,"w":40,"h":40}]},
             {"id":"black","blend":2,"dst":[{"x":210,"y":10,"w":60,"h":40}]},
+            {"id":"gray","dst":[{"x":400,"y":10,"w":20,"h":20}]},
+            {"id":"timing","dst":[{"x":10,"y":100,"w":100,"h":50}]},
             {"id":"bga","dst":[{"x":240,"y":10,"w":20,"h":40}]}],
         "bga":{"id":"bga"}})";
     const auto loaded=beatoraja::convert(path);
@@ -100,8 +104,22 @@ void verifyBeatorajaAdditiveBlend(const std::filesystem::path& output,D3D_DRIVER
         SkinRenderer renderer;
         require(!renderer.prepare(loaded.loaded.package,ScreenKind::Play,surface.target.Get()),"prepare additive fixture");
         renderer.setBeatorajaTimerAges({-1,1.0,.01});
-        require(!renderer.update(nullptr),"update additive fixture");
+        SkinDataProvider provider;
+        for(std::uint64_t revision=1;revision<=6;++revision){
+            provider.beginFrame(ScreenKind::Play);
+            auto judges=std::make_shared<BeatorajaRecentJudges>();
+            judges->revision=revision;
+            judges->offsets[0]=int(revision);
+            provider.setBeatorajaRecentJudges(std::move(judges));
+            provider.endFrame();
+            require(!renderer.update(&provider.snapshot()),"update additive fixture");
+        }
         const auto pixels=surface.render(renderer);
+        const auto stats=renderer.stats();
+        if(!ignoreAlpha)std::cout<<"beatoraja: "<<stats.bgaBandDraws<<" BGA-band submissions, "<<stats.culledSprites
+            <<" culled layer, "<<stats.visualizerBitmaps<<" bitmap for 6 visualizer updates\n";
+        require(stats.visualizerBitmaps==1,"visualizer reuses one bitmap for six updates");
+        require(stats.culledSprites==1&&stats.bgaBandDraws==6,"skip offscreen image and unnecessary pre-BGA bands");
         const auto at=[&](int x,int y,int c){return int(pixels[(std::size_t(y)*320+x)*4+c]);};
         const auto approx=[](int value,int expected){return std::abs(value-expected)<=3;};
         require(approx(at(30,150,0),128)&&approx(at(30,150,2),128),"additive opaque black leaves the backdrop unchanged");

@@ -1,5 +1,6 @@
 #include "SkinRenderer.h"
 #include "DrawTransform.h"
+#include "SpriteBatch.h"
 #include "HudFrameProbe.h"
 #include "SkinInternal.h"
 #include "SkinAnimation.h"
@@ -53,8 +54,7 @@ namespace {
 // (newest most opaque, shorter toward the centre when decaying); early presses sit right. Hit error:
 // width x window*2, the last `window` presses (early left), centre line and EMA marker.
 struct VisualizerImage {std::vector<std::uint32_t> pixels;unsigned width{},height{};};
-VisualizerImage bakeVisualizer(const BeatorajaVisualizer& v,const BeatorajaRecentJudges& r,double& ema) {
-    VisualizerImage out;
+void bakeVisualizer(const BeatorajaVisualizer& v,const BeatorajaRecentJudges& r,double& ema,VisualizerImage& out) {
     const bool hit=v.type==1;
     const int W=v.width,H=hit?v.window*2:100,c=v.judgeMs,lw=v.lineWidth;
     out.width=static_cast<unsigned>(W);out.height=static_cast<unsigned>(H);
@@ -91,7 +91,7 @@ VisualizerImage bakeVisualizer(const BeatorajaVisualizer& v,const BeatorajaRecen
             if(v.decay)fill(x,H*(n-i)/n/2,lw,H*i/n,v.colors[0],alpha);
             else fill(x,0,lw,H,v.colors[0],alpha);
         }
-        return out;
+        return;
     }
     if(v.hiterrorMode==1)for(int i=v.window;i>0;--i){
         const int j=-v.window+i+r.index,cycle=((j%n)+n)%n;
@@ -118,7 +118,13 @@ VisualizerImage bakeVisualizer(const BeatorajaVisualizer& v,const BeatorajaRecen
             for(int y=0;y<=tip;++y){const int half=tip>0?w*(tip-y)/tip:w;fill(x-half,y,half*2+1,1,v.colors[7]);}
         }
     }
-    return out;
+}
+
+SkinRect sliderRegion(const BeatorajaLayer& style,SkinRect region,double rate) noexcept {
+    const double offset=rate*style.range;
+    if(style.direction==0)region.y-=offset;else if(style.direction==1)region.x+=offset;
+    else if(style.direction==2)region.y+=offset;else region.x-=offset;
+    return region;
 }
 void check(HRESULT hr,const std::string& path,const char* message) {
     if(FAILED(hr))detail::fail(ErrorCode::InvalidImage,path,message);
@@ -298,6 +304,8 @@ struct SkinRenderer::Impl {
     std::vector<std::size_t> luaLayers;
     std::vector<std::size_t> timerLayers;
     SkinRenderStats stats;
+    VisualizerImage visualizerImage;
+    SpriteBatch spriteBatch;
     std::array<std::size_t,2> contentRevisions{};
     std::size_t revision{};
     bool foreground(const Layer& layer) const noexcept {
@@ -369,14 +377,48 @@ struct SkinRenderer::Impl {
     }
     void drawImported(const Layer& layer,SkinRect destination,D2D1_RECT_F source,
                       const D2D1::Matrix3x2F& transform,float opacity,double red,double green,double blue,
-                      double sceneAge) const noexcept {
+                      double sceneAge) noexcept {
         const auto& element=layer.element;
         const auto& style=*element.beatoraja;
         const auto bitmapFilter=style.linear?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         const auto filter=style.linear?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         bool transformChanged=false;
+        const bool canBatch=spriteBatch.available()&&!style.linear&&!style.flipX&&!style.flipY&&style.blend<=1&&
+            red==1&&green==1&&blue==1&&transform._12==0&&transform._21==0&&transform._11>0&&transform._22>0&&
+            (style.kind==BeatorajaLayer::Kind::Digits||style.kind==BeatorajaLayer::Kind::Gauge);
+        std::array<BatchedSprite,32> sprites;
+        std::size_t spriteCount=0;
+        ID2D1Bitmap* batchBitmap=nullptr;
+        const auto flush=[&]{
+            if(!spriteCount)return;
+            if(spriteBatch.draw(batchBitmap,std::span(sprites).first(spriteCount),bitmapFilter)){
+                stats.batchedSprites+=spriteCount;
+            }else for(std::size_t index=0;index<spriteCount;++index){
+                const auto& sprite=sprites[index];
+                const auto& s=sprite.source;
+                const auto crop=D2D1::RectF(float(s.left),float(s.top),float(s.right),float(s.bottom));
+                target->DrawBitmap(batchBitmap,sprite.destination,1,bitmapFilter,&crop);
+            }
+            spriteCount=0;
+        };
         const auto draw=[&](ID2D1Bitmap* bitmap,const SkinRect& region,const D2D1_RECT_F& crop,float alpha){
             if(!bitmap||alpha<=0)return;
+            if(canBatch&&alpha==1){
+                const auto dest=rect(region);
+                const auto whole=[](float value){return std::floor(value)==value;};
+                const auto first=transform.TransformPoint({dest.left,dest.top});
+                const auto last=transform.TransformPoint({dest.right,dest.bottom});
+                const auto size=bitmap->GetPixelSize();
+                if(crop.left>=0&&crop.top>=0&&crop.right<=float(size.width)&&crop.bottom<=float(size.height)&&
+                   crop.left<crop.right&&crop.top<crop.bottom&&whole(crop.left)&&whole(crop.top)&&
+                   whole(crop.right)&&whole(crop.bottom)&&whole(first.x)&&whole(first.y)&&whole(last.x)&&whole(last.y)){
+                    if(batchBitmap!=bitmap||spriteCount==sprites.size())flush();
+                    batchBitmap=bitmap;
+                    sprites[spriteCount++]={dest,{UINT32(crop.left),UINT32(crop.top),UINT32(crop.right),UINT32(crop.bottom)}};
+                    return;
+                }
+            }
+            flush();
             const auto flip=[&]{
                 return D2D1::Matrix3x2F::Scale(style.flipX?-1.f:1.f,style.flipY?-1.f:1.f,
                     D2D1::Point2F(float(region.x+region.width/2),float(region.y+region.height/2)));
@@ -484,9 +526,7 @@ struct SkinRenderer::Impl {
             auto region=destination;
             if(style.kind==BeatorajaLayer::Kind::Slider){
                 // beatoraja angle 0 up, 1 right, 2 down, 3 left (screen y grows downward here).
-                const double offset=layer.rate*style.range;
-                if(style.direction==0)region.y-=offset;else if(style.direction==1)region.x+=offset;
-                else if(style.direction==2)region.y+=offset;else region.x-=offset;
+                region=sliderRegion(style,destination,layer.rate);
             }else{
                 if(layer.rate<=0)break;
                 if(style.direction==1){ // grows upward from the bottom edge
@@ -553,9 +593,17 @@ struct SkinRenderer::Impl {
             const auto step=style.flipX?-width:width;
             if(style.flipX)destination.x+=destination.width-width;
             destination.width=width;
+            std::array<unsigned,6> frames{};
+            unsigned sampled=0;
             const auto segment=[&](int slot,float alpha) {
                 const auto& atlas=style.atlases[slot];
-                cell(static_cast<std::size_t>(slot),destination,animationFrame(atlas,atlas.columns*atlas.rows,sceneAge),alpha);
+                const unsigned bit=1u<<(slot-kind);
+                auto& frame=frames[slot-kind];
+                if(!(sampled&bit)){
+                    frame=animationFrame(atlas,atlas.columns*atlas.rows,sceneAge);
+                    sampled|=bit;
+                }
+                cell(static_cast<std::size_t>(slot),destination,frame,alpha);
             };
             for(int i=1;i<=parts;++i){
                 const int below=i*100./parts<state.border?1:0;
@@ -568,6 +616,7 @@ struct SkinRenderer::Impl {
             break;
         }
         }
+        flush();
         if(transformChanged)target->SetTransform(transform);
     }
     ScreenKind screen{};
@@ -797,13 +846,20 @@ struct SkinRenderer::Impl {
                     if(recentRevision!=layer.graphRevision){
                         if(recentRevision<layer.graphRevision||!recent)layer.visualizerEma=0; // a new play
                         layer.graphRevision=recentRevision;
-                        layer.atlasBitmaps[0].Reset();
+                        auto& current=layer.atlasBitmaps[0];
                         if(recent){
-                            const auto image=bakeVisualizer(imported.visualizer,*recent,layer.visualizerEma);
-                            (void)target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels.data(),image.width*4,
-                                D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
-                                &layer.atlasBitmaps[0]);
-                        }
+                            bakeVisualizer(imported.visualizer,*recent,layer.visualizerEma,visualizerImage);
+                            const auto& image=visualizerImage;
+                            const bool reused=current&&current->GetPixelSize().width==image.width&&
+                                current->GetPixelSize().height==image.height&&
+                                SUCCEEDED(current->CopyFromMemory(nullptr,image.pixels.data(),image.width*4));
+                            if(!reused){
+                                current.Reset();
+                                if(SUCCEEDED(target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels.data(),image.width*4,
+                                    D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
+                                    &current)))++stats.visualizerBitmaps;
+                            }
+                        }else current.Reset();
                         contentChanged(layer);
                     }
                 }
@@ -1039,6 +1095,7 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         package=std::move(valid.package);
         if(!package->screens.contains(screen))detail::fail(ErrorCode::NotFound,"renderer","Skin does not support this screen");
         auto next=std::make_unique<Impl>();next->target=target;next->lua=package->lua;
+        if(package->beatoraja)next->spriteBatch.setTarget(target);
         if(package->beatoraja&&SUCCEEDED(target->QueryInterface(IID_PPV_ARGS(&next->modern))))
             next->modern->CreateEffect(CLSID_D2D1ColorMatrix,&next->colorMatrix);
         const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
@@ -1532,17 +1589,35 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             const double left=e.x+m.x,top=e.y+dh-m.y-m.height;
             if(!(p.x>=left&&p.x<left+m.width&&p.y>=top&&p.y<top+m.height))continue;
         }
+        D2D1_RECT_F importedClip{0,0,width,height};
+        const auto narrowClip=[&](const D2D1_RECT_F& bounds){
+            importedClip.left=std::max(importedClip.left,bounds.left);
+            importedClip.top=std::max(importedClip.top,bounds.top);
+            importedClip.right=std::min(importedClip.right,bounds.right);
+            importedClip.bottom=std::min(importedClip.bottom,bounds.bottom);
+        };
         if(cover){
             // The cover clip is the layer's own window rectangle: it moves with the layer's animated offset, so
             // full-screen art that slides in from off screen (beatoraja option panels) is not clipped away.
             const float dx=float(ax*base._11+ay*base._21),dy=float(ax*base._12+ay*base._22);
             drawTransform.set(D2D1::Matrix3x2F::Identity());
-            t->PushAxisAlignedClip(D2D1::RectF(cover->left+dx,cover->top+dy,cover->right+dx,cover->bottom+dy),D2D1_ANTIALIAS_MODE_ALIASED);
+            const auto bounds=D2D1::RectF(cover->left+dx,cover->top+dy,cover->right+dx,cover->bottom+dy);
+            t->PushAxisAlignedClip(bounds,D2D1_ANTIALIAS_MODE_ALIASED);
+            if(imported)narrowClip(bounds);
         }
         const bool textClip=(layer.text||layer.hud)&&e.textStyle.clip&&(!imported||imported->kind!=BeatorajaLayer::Kind::Digits);
         const bool hideClip=imported&&imported->cover&&imported->coverLine>=0;
         if(e.clip||textClip||hideClip)drawTransform.set(base);
-        if(e.clip)t->PushAxisAlignedClip(rect(*e.clip),D2D1_ANTIALIAS_MODE_ALIASED);
+        if(e.clip){
+            const auto bounds=rect(*e.clip);
+            t->PushAxisAlignedClip(bounds,D2D1_ANTIALIAS_MODE_ALIASED);
+            if(imported){
+                const auto first=base.TransformPoint({bounds.left,bounds.top});
+                const auto last=base.TransformPoint({bounds.right,bounds.bottom});
+                narrowClip({std::min(first.x,last.x),std::min(first.y,last.y),
+                            std::max(first.x,last.x),std::max(first.y,last.y)});
+            }
+        }
         if(textClip){
             const double clipScale=layer.judgementCombo?1:as;
             // beatoraja's overflow only limits the width: letters taller than the box (the font draws from the
@@ -1556,9 +1631,10 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             t->PushAxisAlignedClip(D2D1::RectF(-1e6f,-1e6f,1e6f,float(line)),D2D1_ANTIALIAS_MODE_ALIASED);
         }
         const auto pivot=D2D1::Point2F(float(e.x+dw*(imported?imported->pivotX:.5)),float(e.y+dh*(imported?imported->pivotY:.5)));
-        const auto transform=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
+        const auto local=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
             D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*
-            D2D1::Matrix3x2F::Translation(float(ax),float(ay))*base;
+            D2D1::Matrix3x2F::Translation(float(ax),float(ay));
+        const auto transform=local*base;
         if(impl_->screen==ScreenKind::Select&&imported&&(imported->selectBarClickable||imported->selectSearch||
            imported->selectSlider||imported->selectButton||imported->selectAction)){
             auto inverse=transform*old;
@@ -1597,25 +1673,34 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(imported){
             const float layerOpacity=float(ao*e.tint.a/255.);
             const double sceneAge=std::max(0.,now-impl_->luaSceneStart);
+            using Kind=BeatorajaLayer::Kind;
+            auto region=destination;
+            if(imported->kind==Kind::Slider)region=sliderRegion(*imported,region,layer.rate);
+            if(imported->kind==Kind::Distribution){region.x-=1;region.width+=2;}
+            const auto r=rect(region);
+            // A number's sign, spacing, alignment and fractional places can extend beyond its destination.
+            const bool bounded=imported->kind!=Kind::Digits;
+            bool clipped=false;
+            if(bounded&&transform._12==0&&transform._21==0){
+                const auto first=transform.TransformPoint({r.left,r.top});
+                const auto last=transform.TransformPoint({r.right,r.bottom});
+                clipped=std::max(first.x,last.x)<importedClip.left-1||std::min(first.x,last.x)>importedClip.right+1||
+                        std::max(first.y,last.y)<importedClip.top-1||std::min(first.y,last.y)>importedClip.bottom+1;
+            }
             // Design-space bounds of the layer (its transform without the design -> target base).
             D2D1_RECT_F bounds{};bool overlapsBga=false;
-            if(impl_->bgaZ>=0&&e.z<impl_->bgaZ){
-                const auto local=D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
-                    D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*D2D1::Matrix3x2F::Translation(float(ax),float(ay));
-                const auto r=rect(destination);
+            if(!clipped&&impl_->bgaZ>=0&&e.z<impl_->bgaZ){
                 const D2D1_POINT_2F corners[]{local.TransformPoint({r.left,r.top}),local.TransformPoint({r.right,r.top}),
                     local.TransformPoint({r.left,r.bottom}),local.TransformPoint({r.right,r.bottom})};
                 bounds={corners[0].x,corners[0].y,corners[0].x,corners[0].y};
                 for(const auto& c:corners){bounds.left=std::min(bounds.left,c.x);bounds.top=std::min(bounds.top,c.y);
                     bounds.right=std::max(bounds.right,c.x);bounds.bottom=std::max(bounds.bottom,c.y);}
-                // Only plain images and image sets stay inside their destination; others (sliders, gauges, text,
-                // digits) may draw beyond it, so they always take the cut.
-                const bool contained=(imported->kind==BeatorajaLayer::Kind::Plain&&!layer.text)||imported->kind==BeatorajaLayer::Kind::ImageSet;
-                if(!contained)bounds=D2D1::RectF(-1e5f,-1e5f,1e5f,1e5f);
+                if(!bounded)bounds=D2D1::RectF(-1e5f,-1e5f,1e5f,1e5f);
                 const auto& h=impl_->bgaHole;
                 overlapsBga=bounds.left<h.right&&bounds.right>h.left&&bounds.top<h.bottom&&bounds.bottom>h.top;
             }
-            if(!overlapsBga)impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge);
+            if(clipped)++impl_->stats.culledSprites;
+            else if(!overlapsBga)impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge);
             else {
                 // Draw everything except the BGA rectangle: bands above, below, left and right of it. The clips are
                 // in design units, so they are pushed with the base (design -> target) transform only.
@@ -1624,6 +1709,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                 const D2D1_RECT_F bands[]{{-outside,-outside,outside,h.top},{-outside,h.bottom,outside,outside},{-outside,h.top,h.left,h.bottom},{h.right,h.top,outside,h.bottom}};
                 for(const auto& band:bands){
                     if(!(bounds.left<band.right&&bounds.right>band.left&&bounds.top<band.bottom&&bounds.bottom>band.top))continue;
+                    ++impl_->stats.bgaBandDraws;
                     drawTransform.set(base);
                     t->PushAxisAlignedClip(band,D2D1_ANTIALIAS_MODE_ALIASED);
                     drawTransform.set(transform);
