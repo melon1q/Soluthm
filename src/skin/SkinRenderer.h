@@ -26,6 +26,7 @@ struct SkinRenderStats {
     std::size_t movieUploads{};
     std::size_t culledSprites{}, bgaBandDraws{}, visualizerBitmaps{}, batchedSprites{};
     std::size_t optionEvaluations{};
+    std::uint64_t blendCopyPixels{};
 };
 struct BeatorajaSelectControl {
     int row=-1,button{},action{},clickMode{},slider{};

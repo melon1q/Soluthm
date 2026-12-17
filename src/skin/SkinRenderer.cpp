@@ -339,7 +339,7 @@ struct SkinRenderer::Impl {
     }
     float pointerX=-1,pointerY=-1; // window pixels, for beatoraja mouseRect
     bool drawBackdropBlend(const D2D1_RECT_F& crop,const D2D1::Matrix3x2F& placement,
-                           D2D1_INTERPOLATION_MODE filter,int blend) const noexcept {
+                           D2D1_INTERPOLATION_MODE filter,int blend,const D2D1_RECT_F& clip) noexcept {
         if(!blendEffect)return false;
         ComPtr<ID2D1Image> current;
         ComPtr<ID2D1Bitmap1> rendered;
@@ -353,6 +353,11 @@ struct SkinRenderer::Impl {
             bounds.left=std::min(bounds.left,point.x);bounds.top=std::min(bounds.top,point.y);
             bounds.right=std::max(bounds.right,point.x);bounds.bottom=std::max(bounds.bottom,point.y);
         }
+        // Keep a pixel beyond the clip for fractional edges and effect sampling.
+        bounds.left=std::max(bounds.left,clip.left-1);
+        bounds.top=std::max(bounds.top,clip.top-1);
+        bounds.right=std::min(bounds.right,clip.right+1);
+        bounds.bottom=std::min(bounds.bottom,clip.bottom+1);
         const auto clamp=[](float v,UINT32 max){return static_cast<UINT32>(std::clamp(v,0.f,float(max)));};
         const auto region=D2D1::RectU(clamp(std::floor(bounds.left),size.width),clamp(std::floor(bounds.top),size.height),
             clamp(std::ceil(bounds.right),size.width),clamp(std::ceil(bounds.bottom),size.height));
@@ -367,6 +372,7 @@ struct SkinRenderer::Impl {
         }
         const auto zero=D2D1::Point2U();
         if(FAILED(modern->Flush())||FAILED(blendBackdrop->CopyFromBitmap(&zero,rendered.Get(),&region)))return false;
+        stats.blendCopyPixels+=std::uint64_t(extent.width)*extent.height;
         blendCrop->SetValue(D2D1_CROP_PROP_RECT,D2D1::Vector4F(crop.left,crop.top,crop.right,crop.bottom));
         blendPlacement->SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX,
             static_cast<D2D1_MATRIX_3X2_F>(placement*D2D1::Matrix3x2F::Translation(-float(region.left),-float(region.top))));
@@ -384,7 +390,7 @@ struct SkinRenderer::Impl {
     }
     void drawImported(const Layer& layer,SkinRect destination,D2D1_RECT_F source,
                       const D2D1::Matrix3x2F& transform,float opacity,double red,double green,double blue,
-                      double sceneAge) noexcept {
+                      double sceneAge,const D2D1_RECT_F& clip) noexcept {
         const auto& element=layer.element;
         const auto& style=*element.beatoraja;
         const auto bitmapFilter=style.linear?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
@@ -450,7 +456,7 @@ struct SkinRenderer::Impl {
             const auto placement=D2D1::Matrix3x2F::Translation(-crop.left,-crop.top)*
                 D2D1::Matrix3x2F::Scale(float(region.width)/(crop.right-crop.left),float(region.height)/(crop.bottom-crop.top))*
                 D2D1::Matrix3x2F::Translation(float(region.x),float(region.y))*flip()*transform;
-            if((style.blend!=3&&style.blend!=4)||!drawBackdropBlend(crop,placement,filter,style.blend)){
+            if((style.blend!=3&&style.blend!=4)||!drawBackdropBlend(crop,placement,filter,style.blend,clip)){
                 modern->SetTransform(D2D1::Matrix3x2F::Translation(crop.left,crop.top)*placement);
                 const auto origin=D2D1::Point2F();
                 modern->DrawImage(colorMatrix.Get(),&origin,&crop,filter,style.blend==2?D2D1_COMPOSITE_MODE_PLUS:
@@ -1739,7 +1745,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                 overlapsBga=bounds.left<h.right&&bounds.right>h.left&&bounds.top<h.bottom&&bounds.bottom>h.top;
             }
             if(clipped)++impl_->stats.culledSprites;
-            else if(!overlapsBga)impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge);
+            else if(!overlapsBga)impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge,importedClip);
             else {
                 // Draw everything except the BGA rectangle: bands above, below, left and right of it. The clips are
                 // in design units, so they are pushed with the base (design -> target) transform only.
@@ -1752,7 +1758,15 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
                     drawTransform.set(base);
                     t->PushAxisAlignedClip(band,D2D1_ANTIALIAS_MODE_ALIASED);
                     drawTransform.set(transform);
-                    impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge);
+                    const auto clip=importedClip;
+                    if(imported->blend==3||imported->blend==4){
+                        const auto first=base.TransformPoint({band.left,band.top});
+                        const auto last=base.TransformPoint({band.right,band.bottom});
+                        narrowClip({std::min(first.x,last.x),std::min(first.y,last.y),
+                                    std::max(first.x,last.x),std::max(first.y,last.y)});
+                    }
+                    impl_->drawImported(layer,destination,source,transform,layerOpacity,red,green,blue,sceneAge,importedClip);
+                    importedClip=clip;
                     drawTransform.set(transform);
                     t->PopAxisAlignedClip();
                 }

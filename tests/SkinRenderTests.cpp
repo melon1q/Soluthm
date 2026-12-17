@@ -89,6 +89,7 @@ void verifyBeatorajaAdditiveBlend(const std::filesystem::path& output,D3D_DRIVER
             {"id":"red","blend":2,"dst":[{"x":110,"y":10,"w":40,"h":40,"a":128}]},
             {"id":"black","dst":[{"x":160,"y":10,"w":40,"h":40}]},
             {"id":"black","blend":2,"dst":[{"x":210,"y":10,"w":60,"h":40}]},
+            {"id":"gray","blend":4,"dst":[{"x":235,"y":10,"w":30,"h":40}]},
             {"id":"gray","dst":[{"x":400,"y":10,"w":20,"h":20}]},
             {"id":"timing","dst":[{"x":10,"y":100,"w":100,"h":50}]},
             {"id":"bga","dst":[{"x":240,"y":10,"w":20,"h":40}]}],
@@ -122,9 +123,12 @@ void verifyBeatorajaAdditiveBlend(const std::filesystem::path& output,D3D_DRIVER
         if(!ignoreAlpha)std::cout<<"beatoraja: "<<stats.bgaBandDraws<<" BGA-band submissions, "<<stats.culledSprites
             <<" culled layer, "<<stats.visualizerBitmaps<<" bitmap for 6 visualizer updates\n";
         require(stats.visualizerBitmaps==1,"visualizer reuses one bitmap for six updates");
-        require(stats.culledSprites==1&&stats.bgaBandDraws==6,"skip offscreen image and unnecessary pre-BGA bands");
+        require(stats.culledSprites==1&&stats.bgaBandDraws==8,"skip offscreen image and unnecessary pre-BGA bands");
+        require(stats.blendCopyPixels==480,"multiply copied pixels beyond the BGA bands");
+        if(!ignoreAlpha)std::cout<<"Multiply backdrop: "<<stats.blendCopyPixels<<" copied pixels (2400 before clip intersection)\n";
         const auto at=[&](int x,int y,int c){return int(pixels[(std::size_t(y)*320+x)*4+c]);};
         const auto approx=[](int value,int expected){return std::abs(value-expected)<=3;};
+        require(approx(at(237,150,0),64)&&approx(at(262,150,0),64),"multiply uses the existing backdrop on both sides of BGA");
         require(approx(at(30,150,0),128)&&approx(at(30,150,2),128),"additive opaque black leaves the backdrop unchanged");
         require(approx(at(80,150,2),255)&&approx(at(80,150,1),128),"additive red adds to the backdrop");
         require(approx(at(130,150,2),192)&&approx(at(130,150,1),128),"additive alpha scales the added colour");

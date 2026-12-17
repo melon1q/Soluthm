@@ -2090,6 +2090,14 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                     bounds.left=std::min(bounds.left,point.x);bounds.top=std::min(bounds.top,point.y);
                     bounds.right=std::max(bounds.right,point.x);bounds.bottom=std::max(bounds.bottom,point.y);
                 }
+                if(output._12==0&&output._21==0){
+                    const auto first=output.TransformPoint({offsetX,offsetY});
+                    const auto last=output.TransformPoint({offsetX+w,offsetY+h});
+                    bounds.left=std::max(bounds.left,std::min(first.x,last.x)-1);
+                    bounds.top=std::max(bounds.top,std::min(first.y,last.y)-1);
+                    bounds.right=std::min(bounds.right,std::max(first.x,last.x)+1);
+                    bounds.bottom=std::min(bounds.bottom,std::max(first.y,last.y)+1);
+                }
                 const auto size=drawn->GetPixelSize();
                 const auto clamp=[](float value,UINT32 limit){return static_cast<UINT32>(std::clamp(value,0.f,float(limit)));};
                 const auto region=D2D1::RectU(clamp(std::floor(bounds.left),size.width),clamp(std::floor(bounds.top),size.height),
