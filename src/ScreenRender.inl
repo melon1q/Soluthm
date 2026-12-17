@@ -224,10 +224,11 @@ void captureBrowseBackdrop() {
     gResultBackdropValid = true;
 }
 
-void drawResultScreen(HDC dc) {
+void drawResultScreen(HDC dc,bool resultCovered=false) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    drawSkinOnly(dc);return;
+    drawSkinOnly(dc,resultCovered);return;
 #endif
+    (void)resultCovered;
     RECT client{}; GetClientRect(gWindow, &client);
     const int width = client.right - client.left;
     const int height = client.bottom - client.top;

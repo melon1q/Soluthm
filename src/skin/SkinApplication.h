@@ -68,6 +68,8 @@ public:
     bool drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass=SkinDrawPass::All) noexcept;
     // Finish the same gameplay frame after the notes, using the preceding BeforeNotes update.
     bool drawPreparedPlayDc(HDC destination,int width,int height) noexcept;
+    // Advance the GDI renderer while an opaque transition covers its output.
+    bool updateDc(int width,int height,const SkinDataSnapshot& snapshot) noexcept;
     // Update before BeginDraw, then draw inside the presenter's draw transaction.
     bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
     bool drawGpu(float width,float height) const noexcept;

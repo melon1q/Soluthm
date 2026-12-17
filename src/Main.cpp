@@ -978,9 +978,8 @@ void syncNativeResultNext() {
     else ShowWindow(gResultNext,SW_HIDE);
 }
 
-void drawResultFade(HDC dc) {
+void drawResultFade(HDC dc,ResultFade::Clock::time_point now=ResultFade::Clock::now()) {
     if (!gResultFade.active()) return;
-    const auto now = ResultFade::Clock::now();
     RECT client{}; GetClientRect(gWindow, &client);
     if (gResultFade.outgoing(now)) {
         if (!gResultFadePixels.empty()) {
@@ -992,8 +991,7 @@ void drawResultFade(HDC dc) {
         } else FillRect(dc, &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     }
     Gdiplus::Graphics graphics(dc);
-    const auto alpha = static_cast<BYTE>(std::lround(255 * gResultFade.darkness(now)));
-    Gdiplus::SolidBrush overlay(Gdiplus::Color(alpha, 0, 0, 0));
+    Gdiplus::SolidBrush overlay(Gdiplus::Color(gResultFade.alpha(now), 0, 0, 0));
     graphics.FillRectangle(&overlay, 0, 0, client.right, client.bottom);
 }
 

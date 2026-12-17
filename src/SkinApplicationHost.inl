@@ -266,9 +266,9 @@ void releaseBeatorajaResultGpu() {
     gBeatorajaResultSkin.releaseGpu();
     gBeatorajaCourseResultSkin.releaseGpu();
 }
-bool presentBeatorajaResult(int width,int height) {
+bool presentBeatorajaResult(int width,int height,ResultFade::Clock::time_point fadeNow=ResultFade::Clock::now()) {
     using namespace soluthm::skin;
-    if(!gShowingResult||gPlaying||gLoading||gStartupSplash||gResultFade.active()||
+    if(!gShowingResult||gPlaying||gLoading||gStartupSplash||gResultFade.outgoing(fadeNow)||
        !gCompositionEnabled||gGpuUnavailable||!gBackBufferPixels||!gBackBufferDc||width<=0||height<=0)return false;
     auto& skin=gCourseResultShown?gBeatorajaCourseResultSkin:gBeatorajaResultSkin;
     if(!skin.active())return false;
@@ -288,6 +288,7 @@ bool presentBeatorajaResult(int width,int height) {
     gGpuFrame=true;
     drawResourceUsageOverlay(gBackBufferDc);
     gGpuFrame=false;
+    gCompositionPresenter.rectangle(0,0,float(width),float(height),RGB(0,0,0),gResultFade.alpha(fadeNow)/255.f);
     gCompositionPresenter.setGpuTimingEnabled(gProfileRendering||gShowResourceUsage);
     struct ResultDraw {SkinApplication& skin;bool failed{};} draw{skin};
     const auto previous=gCompositionPresenter.submittedFrames();
@@ -302,13 +303,18 @@ bool presentBeatorajaResult(int width,int height) {
     if(gCompositionPresenter.submittedFrames()!=previous)notePresentSubmitted(true);
     return true;
 }
-bool drawSkinOnly(HDC dc){
+bool drawSkinOnly(HDC dc,bool resultCovered=false){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
-    if(gShowingResult&&gCourseResultShown&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaCourseResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&
-        gBeatorajaCourseResultSkin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return true;
+    const auto drawResult=[&](soluthm::skin::SkinApplication& skin){
+        if(!captureSoluthmSkinData(gSkinData))return false;
+        if(resultCovered)return skin.updateDc(gWindowWidth,gWindowHeight,gSkinData.snapshot());
+        return skin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+    };
+    if(gShowingResult&&gCourseResultShown&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaCourseResultSkin.active()&&
+       drawResult(gBeatorajaCourseResultSkin))return true;
     if(gShowingResult&&!gCourseResultShown&&gBeatorajaResultSkin.active())irSkinTimers(gBeatorajaResultSkin);
-    if(gShowingResult&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaResultSkin.active()&&captureSoluthmSkinData(gSkinData)&&
-        gBeatorajaResultSkin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return true;
+    if(gShowingResult&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaResultSkin.active()&&
+       drawResult(gBeatorajaResultSkin))return true;
     if(gSkinRetryPending||!gSkinApplication.active())return false;
     drawAppliedSkinDc(dc);return true;
 }

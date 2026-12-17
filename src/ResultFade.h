@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 
 // Presentation-only clock: never changes judgement or audio time.
 class ResultFade {
@@ -13,6 +15,7 @@ public:
     bool active() const { return active_; }
     bool outgoing(Clock::time_point now) const { return active_ && now - started_ < outDuration; }
     bool finished(Clock::time_point now) const { return active_ && now - started_ >= outDuration + inDuration; }
+    std::uint8_t alpha(Clock::time_point now) const { return static_cast<std::uint8_t>(std::lround(255 * darkness(now))); }
     double darkness(Clock::time_point now) const {
         if (!active_) return 0;
         const auto elapsed = now - started_;

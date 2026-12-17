@@ -539,6 +539,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         syncIrSkinButton(width);
         const int height = client.bottom - client.top;
         ensureBackBuffer(dc, width, height);
+        const auto resultFadeNow=gShowingResult&&gResultFade.active()?ResultFade::Clock::now():ResultFade::Clock::time_point{};
+        const bool resultCovered=gShowingResult&&gResultFade.outgoing(resultFadeNow);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(presentLr2Select(width,height)) {
             EndPaint(window,&ps);
@@ -649,7 +651,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             EndPaint(window,&ps);
             return 0;
         }
-        if(presentBeatorajaResult(width,height)) {
+        if(presentBeatorajaResult(width,height,resultFadeNow)) {
             EndPaint(window,&ps);
             return 0;
         }
@@ -727,13 +729,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if(!gStartupSplash&&!gLoading&&!(gPlaying&&gLr2PlayScene&&!gLr2GpuFailed))gLr2FrameHold.clear();
 #endif
             if (gPlaying) drawGameScreen(gBackBufferDc,upscale?&*upscale:nullptr);
-            else if (gShowingResult) drawResultScreen(gBackBufferDc);
+            else if (gShowingResult) drawResultScreen(gBackBufferDc,resultCovered);
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
             else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
-            if (!gStartupSplash&&!songEntryActive()&&!(gLoading&&gLoadResult.playback&&waitingForLr2Play()))
+            if (!resultCovered&&!gStartupSplash&&!songEntryActive()&&!(gLoading&&gLoadResult.playback&&waitingForLr2Play()))
                 drawResourceUsageOverlay(gBackBufferDc);
-            if (gShowingResult) drawResultFade(gBackBufferDc);
+            if (gShowingResult) drawResultFade(gBackBufferDc,resultFadeNow);
             {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
@@ -790,7 +792,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gGpuFrame = false;
         } else {
             if (gPlaying) drawGameScreen(dc);
-            else if (gShowingResult) { drawResultScreen(dc); drawResultFade(dc); }
+            else if (gShowingResult) { drawResultScreen(dc,resultCovered); drawResultFade(dc,resultFadeNow); }
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(dc);
             else if (gStartupSplash) drawStartupSplash(dc);
             else drawBrowseScreen(dc);

@@ -470,14 +470,17 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
 }
 void SkinApplication::releaseGpu() noexcept {if(impl_){impl_->gpu.unload();impl_->gpuResult.Reset();impl_->gpuTarget.Reset();impl_->gpuFailed=false;impl_->gpuEntered=false;}}
 bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinDataSnapshot& snapshot,SkinDrawPass pass) noexcept {
-    return snapshot.active()&&drawDcPass(destination,width,height,snapshot.screen(),&snapshot,pass);
+    return destination&&snapshot.active()&&drawDcPass(destination,width,height,snapshot.screen(),&snapshot,pass);
 }
 bool SkinApplication::drawPreparedPlayDc(HDC destination,int width,int height) noexcept {
-    return drawDcPass(destination,width,height,ScreenKind::Play,nullptr,SkinDrawPass::AfterNotes);
+    return destination&&drawDcPass(destination,width,height,ScreenKind::Play,nullptr,SkinDrawPass::AfterNotes);
+}
+bool SkinApplication::updateDc(int width,int height,const SkinDataSnapshot& snapshot) noexcept {
+    return snapshot.active()&&drawDcPass(nullptr,width,height,snapshot.screen(),&snapshot,SkinDrawPass::All);
 }
 bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind screen,
                                  const SkinDataSnapshot* snapshot,SkinDrawPass pass) noexcept {
-    if(!destination||!supports(screen))return false;
+    if(!supports(screen))return false;
     const bool resized=impl_->surface->width!=width||impl_->surface->height!=height;
     const auto index=static_cast<std::size_t>(screen);
     if(!snapshot&&(resized||impl_->cpuFailed||impl_->scene!=screen||!impl_->entered[index]))return false;
@@ -498,6 +501,7 @@ bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind
             renderer.setJudgementAnchor(impl_->anchorX,impl_->anchorY,impl_->anchorWidth,impl_->anchorHeight);
             if(auto error=renderer.update(snapshot))throw detail::Failure{*error};
         }
+        if(!destination)return true;
         const bool after=pass==SkinDrawPass::AfterNotes,before=pass==SkinDrawPass::BeforeNotes;
         const auto revision=renderer.contentRevision(after,before);
         auto& cache=impl_->overlays[static_cast<std::size_t>(pass)];

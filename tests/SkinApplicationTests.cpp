@@ -358,16 +358,19 @@ void verifyBeatorajaResultGpu(const std::filesystem::path& output) {
     // beatoraja destination y starts at the bottom of the canvas.
     require((cpu[400*640+40]&0xff0000u)!=0&&(cpu[400*640+80]&0xff00u)!=0,"GDI result fixture did not draw both layers");
 
-    const auto submitted=gCompositionPresenter.submittedFrames();
-    const auto gpuReadsBefore=skin.readbacks();
-    for(int attempt=0;gCompositionPresenter.submittedFrames()-submitted<frames&&attempt<frames*3;++attempt){
-        if(const auto ready=gCompositionPresenter.presentationWaitHandle()){
-            require(WaitForSingleObject(ready,1000)==WAIT_OBJECT_0&&gCompositionPresenter.acceptPresentationWake(ready),
-                "GPU result benchmark output queue did not become ready");
+    const auto submit=[&](int count,ResultFade::Clock::time_point fadeTime){
+        const auto submitted=gCompositionPresenter.submittedFrames();
+        for(int attempt=0;gCompositionPresenter.submittedFrames()-submitted<std::uint64_t(count)&&attempt<count*3;++attempt){
+            if(const auto ready=gCompositionPresenter.presentationWaitHandle()){
+                require(WaitForSingleObject(ready,1000)==WAIT_OBJECT_0&&gCompositionPresenter.acceptPresentationWake(ready),
+                    "GPU result benchmark output queue did not become ready");
+            }
+            require(presentBeatorajaResult(640,480,fadeTime),"GPU result benchmark presentation failed");
         }
-        require(presentBeatorajaResult(640,480),"GPU result benchmark presentation failed");
-    }
-    require(gCompositionPresenter.submittedFrames()-submitted==frames,"GPU result benchmark presented too few frames");
+        require(gCompositionPresenter.submittedFrames()-submitted==std::uint64_t(count),"GPU result benchmark presented too few frames");
+    };
+    const auto gpuReadsBefore=skin.readbacks();
+    submit(frames,ResultFade::Clock::time_point{});
     const auto gpuReads=skin.readbacks()-gpuReadsBefore;
     require(gpuReads==0,"GPU result synchronously read back the skin surface");
     std::cout<<"Animated beatoraja result, "<<frames<<" frames: GDI readbacks="<<cpuReads<<", GPU readbacks="<<gpuReads<<'\n';
@@ -378,6 +381,34 @@ void verifyBeatorajaResultGpu(const std::filesystem::path& output) {
         return true;
     };
     require(std::equal(cpu.begin(),cpu.end(),pixels.begin(),matchingColor),"GPU result changed GDI result pixels");
+
+    const auto started=ResultFade::Clock::now();
+    gResultFade.start(started);
+    gResultFadeWidth=640;gResultFadeHeight=480;
+    gResultFadePixels.assign(640*480,0xff204080);
+    const auto outgoing=started+ResultFade::outDuration/2;
+    const auto outgoingReads=skin.readbacks();
+    require(!presentBeatorajaResult(640,480,outgoing),"Result skin covered the outgoing gameplay image");
+    for(int frame=0;frame<frames;++frame){
+        drawResultScreen(gBackBufferDc,gResultFade.outgoing(outgoing));
+        drawResultFade(gBackBufferDc,outgoing);
+    }
+    GdiFlush();
+    require(matchingColor(dib[40*640+40],0x00102040),"Outgoing result fade changed the gameplay image");
+    require(skin.readbacks()==outgoingReads,"Outgoing result fade read back its covered skin");
+
+    const auto incoming=started+ResultFade::outDuration+ResultFade::inDuration/2;
+    drawResultScreen(gBackBufferDc);
+    drawResultFade(gBackBufferDc,incoming);
+    GdiFlush();
+    const std::vector<std::uint32_t> faded(dib,dib+640*480);
+    const auto incomingReads=skin.readbacks();
+    submit(frames,incoming);
+    require(skin.readbacks()==incomingReads,"Incoming GPU result fade read back the skin");
+    require(gCompositionPresenter.captureLastFrame(pixels,640,480)&&
+        std::equal(faded.begin(),faded.end(),pixels.begin(),matchingColor),"GPU result fade changed GDI fade pixels");
+    std::cout<<"Result fades: "<<2*frames<<" outgoing and incoming frames, 0 synchronous skin readbacks\n";
+    resetResultFade();
     skin.clear();gCompositionPresenter.reset();gShowingResult=false;gCompositionEnabled=composition;gGpuUnavailable=unavailable;
     gWindowWidth=windowWidth;gWindowHeight=windowHeight;
 }
