@@ -255,6 +255,40 @@ void verifyOverlayPassCache(const std::filesystem::path& output,D3D_DRIVER_TYPE 
             "split overlay did not share one Lua update or changed note stacking");
     }
     std::cout<<"GDI split gameplay: "<<frames<<" Lua frame callbacks across "<<2*frames<<" overlay passes\n";
+
+    const auto hidden=output/"hidden-overlay-animation.luaskin";
+    std::ofstream(hidden)<<R"(
+        if not skin_config then return {type=0,w=320,h=180} end
+        local calls=0
+        return {
+            source={{id=0,path="split-overlay-frame.png"}},
+            image={{id="red",src=0,x=0,y=0,w=1,h=1},{id="blue",src=0,x=1,y=0,w=1,h=1}},
+            destination={
+                {id="red",op={33},loop=-1,dst={{x=100,y=120,w=30,h=30},{time=100000}}},
+                {id="blue",draw=function() calls=calls+1; return calls==14 end,
+                    dst={{x=150,y=120,w=30,h=30}}}}
+        }
+    )";
+    require(!application.load(hidden,320,180),"hidden animation overlay failed to load");
+    const auto render=[&](int frame,bool visible){
+        BeatorajaPlayState state;state.autoplay=visible?1:0;state.gauge=frame;
+        data.beginFrame(ScreenKind::Play);data.setBeatorajaPlay(state);data.endFrame();
+        PatBlt(destination.dc,0,0,320,180,BLACKNESS);
+        draw(SkinDrawPass::All);
+        GdiFlush();
+        require(GetPixel(destination.dc,110,40)==(visible?RGB(255,0,0):RGB(0,0,0))&&
+            GetPixel(destination.dc,160,40)==(visible?RGB(0,0,255):RGB(0,0,0)),
+            "hidden overlay suppressed state updates or retained stale pixels");
+    };
+    render(0,false);
+    const auto first=application.readbacks();
+    for(int frame=1;frame<=12;++frame)render(frame,false);
+    const auto hiddenReads=application.readbacks()-first;
+    require(first==1&&hiddenReads==0,"hidden animations invalidated the cached overlay");
+    render(13,true);
+    render(14,false);
+    require(application.readbacks()==first+2,"visibility transitions did not invalidate the cached overlay");
+    std::cout<<"Hidden GDI animations: 12 frames, "<<hiddenReads<<" additional synchronous readbacks\n";
 }
 
 void verify(Surface& surface,const Bytes& pixels) {

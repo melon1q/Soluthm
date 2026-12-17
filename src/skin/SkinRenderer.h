@@ -60,7 +60,8 @@ public:
     // Pointer in window pixels for beatoraja mouseRect objects; a negative coordinate means none.
     void setPointer(float x,float y) noexcept;
     void setGearState(const SkinGearState& state) noexcept;
-    bool animating(bool foregroundOnly=false,bool skipForeground=false) const noexcept;
+    bool animating() const noexcept;
+    bool overlayAnimating(bool foregroundOnly,bool skipForeground) const noexcept;
     std::size_t contentRevision(bool foregroundOnly,bool skipForeground) const noexcept;
     bool scrolling() const noexcept;
     void setJudgementOffset(double offset) noexcept;

@@ -303,7 +303,24 @@ struct SkinRenderer::Impl {
         const bool native=layer.nativeForeground;
         return screen==ScreenKind::Play&&(gear.mode==0?layer.element.afterPlayfield.value_or(native):native);
     }
-    void contentChanged(const Layer& layer) noexcept {contentRevisions[foreground(layer)]=++revision;}
+    static bool passesConditions(const Layer& layer) noexcept {
+        return layer.luaVisible&&(!layer.element.beatoraja||(layer.conditionsMet&&layer.bindingConditionsMet));
+    }
+    void invalidateLayer(const Layer& layer) noexcept {contentRevisions[foreground(layer)]=++revision;}
+    void contentChanged(const Layer& layer) noexcept {if(passesConditions(layer))invalidateLayer(layer);}
+    bool layerAnimating(const Layer& layer) const noexcept {
+        if(animPaused)return false;
+        if(layer.element.lua||layer.video)return true;
+        if(const auto* imported=layer.element.beatoraja.get();imported&&
+           (imported->kind==BeatorajaLayer::Kind::Gauge||layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||
+            std::any_of(imported->atlases.begin(),imported->atlases.end(),[](const auto& atlas){return atlas.cycle>0;})))return true;
+        if(layer.element.spritePlayback)return true;
+        if(layer.beatorajaTimer<beatorajaTimerIds.size()){
+            const double age=beatorajaTimerAges[layer.beatorajaTimer];
+            return age>=0&&(layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||!layer.animations.empty());
+        }
+        return std::any_of(layer.animations.begin(),layer.animations.end(),[](const auto& track){return track.active;});
+    }
     float pointerX=-1,pointerY=-1; // window pixels, for beatoraja mouseRect
     bool drawBackdropBlend(const D2D1_RECT_F& crop,const D2D1::Matrix3x2F& placement,
                            D2D1_INTERPOLATION_MODE filter,int blend) const noexcept {
@@ -670,7 +687,9 @@ struct SkinRenderer::Impl {
                 const auto* flag=std::get_if<bool>(&value);
                 return flag&&*flag;
             });
-            if(std::exchange(layer.luaVisible,visible)!=visible)contentChanged(layer);
+            const bool wasVisible=passesConditions(layer);
+            layer.luaVisible=visible;
+            if(wasVisible!=passesConditions(layer))invalidateLayer(layer);
             if(!visible)continue;
             if(properties.timer){
                 const auto age=timerAge(properties.timer);
@@ -697,7 +716,9 @@ struct SkinRenderer::Impl {
             auto next = snapshot ? snapshot->beatorajaSelect() : nullptr;
             selectBarsChanged = firstUpdate || next != select;
             select = std::move(next);
-            selectScroll=snapshot?snapshot->beatorajaSelectScroll():0.f;
+            const float scroll=snapshot?snapshot->beatorajaSelectScroll():0.f;
+            const bool scrollChanged=std::exchange(selectScroll,scroll)!=scroll;
+            if(hasSelectBars&&(selectBarsChanged||scrollChanged))contentRevisions[0]=++revision;
             if (hasSelectBars && selectBarsChanged) {
                 selectDrawLayers.clear();
                 selectDrawLayers.reserve(layers.size());
@@ -724,19 +745,19 @@ struct SkinRenderer::Impl {
                 selectDrawLayers.push_back(layerIndex);
             if(e.beatoraja){
                 const auto& imported=*e.beatoraja;
+                const bool wasVisible=passesConditions(layer);
                 if(refreshConditions)layer.conditionsMet=std::all_of(imported.conditions.begin(),imported.conditions.end(),[&](int option){
                     return beatorajaOption(beatorajaState,option).value_or(true);
                 });
-                if(stateChanged&&(!imported.conditions.empty()||imported.judge>=0||imported.cover||
-                   imported.kind==BeatorajaLayer::Kind::Gauge))contentChanged(layer);
                 if(!layer.bindingConditions.empty()){
-                    const bool met=snapshot&&std::all_of(layer.bindingConditions.begin(),layer.bindingConditions.end(),
+                    layer.bindingConditionsMet=snapshot&&std::all_of(layer.bindingConditions.begin(),layer.bindingConditions.end(),
                         [&](const auto& condition){
                             const auto* flag=std::get_if<bool>(&snapshot->value(condition.first->id));
                             return flag&&*flag!=condition.second;
                         });
-                    if(std::exchange(layer.bindingConditionsMet,met)!=met)contentChanged(layer);
                 }
+                if(wasVisible!=passesConditions(layer))invalidateLayer(layer);
+                if(stateChanged&&(imported.judge>=0||imported.cover||imported.kind==BeatorajaLayer::Kind::Gauge))contentChanged(layer);
                 if(imported.barSlot>=0&&imported.barPart==BeatorajaLayer::BarPart::Bar){
                     const auto* bar=selectBar(imported.barSlot);
                     const int index=bar?bar->type:-1;
@@ -1356,9 +1377,8 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto& state=impl_->beatorajaState;
         const bool foreground=impl_->foreground(layer);
         if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||
-           (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty()&&!(imported&&imported->selectSearch))||!layer.luaVisible)continue;
+           (!layer.bitmap&&!layer.hud&&layer.atlasBitmaps.empty()&&!(imported&&imported->selectSearch))||!Impl::passesConditions(layer))continue;
         if(imported){
-            if(!layer.conditionsMet||!layer.bindingConditionsMet)continue;
             if(imported->judge>=0){
                 if(state.judgement<0||impl_->beatorajaTimerAges.age(46)<0)continue;
                 const auto grade=state.judgement==0&&state.gauge>=100&&layer.groupHasJudge6?6:state.judgement;
@@ -1706,11 +1726,22 @@ std::array<std::optional<double>,3> SkinRenderer::activateBeatorajaSelect(int ca
 
 bool SkinRenderer::hasBox(std::string_view mode) const noexcept {if(impl_)for(const auto& layer:impl_->layers)if(layer.element.kind==ElementKind::Box&&layer.element.boxMode==mode)return true;return false;}
 bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height) noexcept {
- if(!impl_||!pixels||!width||!height||width>8192||height>8192||std::uint64_t(width)*height>limits_.imagePixels)return false;
- bool updated=false;for(auto& layer:impl_->layers)if(layer.element.kind==ElementKind::Box&&layer.element.boxMode==mode){
- auto size=layer.bitmap->GetPixelSize();if(size.width!=width||size.height!=height){ComPtr<ID2D1Bitmap> bitmap;
- if(FAILED(impl_->target->CreateBitmap(D2D1::SizeU(width,height),pixels,width*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))return false;
- layer.bitmap=std::move(bitmap);layer.source=D2D1::RectF(0,0,float(width),float(height));}else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,pixels,width*4)))return false;updated=true;}return updated;
+    if(!impl_||!pixels||!width||!height||width>8192||height>8192||std::uint64_t(width)*height>limits_.imagePixels)return false;
+    bool updated=false;
+    for(auto& layer:impl_->layers){
+        if(layer.element.kind!=ElementKind::Box||layer.element.boxMode!=mode)continue;
+        const auto size=layer.bitmap->GetPixelSize();
+        if(size.width!=width||size.height!=height){
+            ComPtr<ID2D1Bitmap> bitmap;
+            const auto properties=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+            if(FAILED(impl_->target->CreateBitmap(D2D1::SizeU(width,height),pixels,width*4,properties,&bitmap)))return false;
+            layer.bitmap=std::move(bitmap);
+            layer.source=D2D1::RectF(0,0,float(width),float(height));
+        }else if(FAILED(layer.bitmap->CopyFromMemory(nullptr,pixels,width*4)))return false;
+        impl_->contentChanged(layer);
+        updated=true;
+    }
+    return updated;
 }
 std::size_t SkinRenderer::contentRevision(bool foregroundOnly,bool skipForeground) const noexcept {
     if(!impl_)return 0;
@@ -1718,23 +1749,16 @@ std::size_t SkinRenderer::contentRevision(bool foregroundOnly,bool skipForegroun
     if(skipForeground)return impl_->contentRevisions[0];
     return impl_->revision;
 }
-bool SkinRenderer::animating(bool foregroundOnly,bool skipForeground) const noexcept {
-    if(!impl_||impl_->animPaused)return false;
+bool SkinRenderer::animating() const noexcept {
+    return impl_&&!impl_->animPaused&&std::any_of(impl_->layers.begin(),impl_->layers.end(),
+        [&](const auto& layer){return impl_->layerAnimating(layer);});
+}
+bool SkinRenderer::overlayAnimating(bool foregroundOnly,bool skipForeground) const noexcept {
+    if(!impl_)return false;
     for(const auto& layer:impl_->layers){
         const bool foreground=impl_->foreground(layer);
-        if((foregroundOnly&&!foreground)||(skipForeground&&foreground))continue;
-        if(layer.element.lua||layer.video)return true;
-        if(const auto* imported=layer.element.beatoraja.get();imported&&
-           (imported->kind==BeatorajaLayer::Kind::Gauge||layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||
-            std::any_of(imported->atlases.begin(),imported->atlases.end(),[](const auto& atlas){return atlas.cycle>0;})))return true;
-        if(layer.element.spritePlayback)return true;
-        if(layer.beatorajaTimer<beatorajaTimerIds.size()){
-            const double age=impl_->beatorajaTimerAges[layer.beatorajaTimer];
-            if(age>=0&&(layer.beatorajaFirstFrame>0||layer.beatorajaLoopStart<0||!layer.animations.empty()))
-                return true;
-        } else if(std::any_of(layer.animations.begin(),layer.animations.end(),[](const auto& track){return track.active;})){
-            return true;
-        }
+        if((foregroundOnly&&!foreground)||(skipForeground&&foreground)||!Impl::passesConditions(layer))continue;
+        if(layer.overflow>0||impl_->layerAnimating(layer))return true;
     }
     return false;
 }

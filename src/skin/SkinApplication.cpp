@@ -501,7 +501,7 @@ bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind
         const bool after=pass==SkinDrawPass::AfterNotes,before=pass==SkinDrawPass::BeforeNotes;
         const auto revision=renderer.contentRevision(after,before);
         auto& cache=impl_->overlays[static_cast<std::size_t>(pass)];
-        if(cache.screen!=screen||cache.revision!=revision||renderer.animating(after,before)||renderer.scrolling()) {
+        if(cache.screen!=screen||cache.revision!=revision||renderer.overlayAnimating(after,before)) {
             if(!cache.pixels){auto pixels=std::make_unique<OverlayPixels>();pixels->create(width,height);cache.pixels=std::move(pixels);}
             auto* target=impl_->surface->target.Get();target->BeginDraw();target->Clear(D2D1::ColorF(0,0,0,0));
             const bool drawn=renderer.draw(float(width),float(height),after,before);
