@@ -305,6 +305,7 @@ struct SkinRenderer::Impl {
     std::vector<std::size_t> timerLayers;
     SkinRenderStats stats;
     VisualizerImage visualizerImage;
+    std::vector<std::uint32_t> bitmapTextPixels;
     SpriteBatch spriteBatch;
     std::array<std::size_t,2> contentRevisions{};
     std::size_t revision{};
@@ -990,7 +991,12 @@ struct SkinRenderer::Impl {
             if(const auto* font=e.beatoraja?e.beatoraja->bitmapFont.get():nullptr;font&&!layer.wide.empty()&&!layer.judgementCombo){
                 // beatoraja bitmap font: glyphs from the skin's own pages, scaled from the font's size to the text's.
                 // A string with a character the font lacks falls through to the system font below.
-                std::vector<std::uint32_t> pixels;int w{},h{};
+                auto& pixels=bitmapTextPixels;
+                struct TrimScratch {
+                    std::vector<std::uint32_t>& pixels;
+                    ~TrimScratch(){if(pixels.capacity()>(1u<<20))std::vector<std::uint32_t>{}.swap(pixels);}
+                } trim{pixels};
+                int w{},h{};
                 if(const auto text=font->codepoints(layer.wide);text&&bitmapFonts.compose(*font,*text,pixels,w,h,screen==ScreenKind::Select)){
                     const auto bytes=std::uint64_t(w)*h*4;
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");

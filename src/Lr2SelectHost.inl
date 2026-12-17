@@ -1113,6 +1113,7 @@ bool presentLr2Select(int width,int height) {
             gLr2SelectActive=false;
             resetLr2SelectControls();
             if(gLr2SelectScene)gLr2SelectScene->releaseDevice();
+            gBeatorajaSelectSkin.releaseGpu();
             // The LR2 decide screen draws on the same presenter; rebuilding it would only delay that screen.
             if(!lr2DecideShowing())gCompositionPresenter.reset();
         }
@@ -1168,6 +1169,7 @@ bool presentLr2Select(int width,int height) {
             resetLr2SelectControls();
             gLr2SelectGpuFailed=true;
             reportLr2Failure(ScreenType::Select,file,L"GPU 출력 실패");
+            gBeatorajaSelectSkin.releaseGpu();
             gCompositionPresenter.reset();
             InvalidateRect(gList,nullptr,FALSE);
         }

@@ -124,9 +124,12 @@ struct Surface {
     ComPtr<ID2D1Factory> factory;ComPtr<ID2D1RenderTarget> target;
     int width{},height{};
     ~Surface(){GdiFlush();if(context){context->ClearState();context->Flush();}}
-    void create(int w,int h,bool modern) {
+    static void validateSize(int w,int h) {
         if(w<=0||h<=0||w>8192||h>8192||std::uint64_t(w)*h>(16u<<20))
             detail::fail(ErrorCode::LimitExceeded,"skin application","Overlay viewport exceeds supported dimensions");
+    }
+    void create(int w,int h,bool modern) {
+        validateSize(w,h);
         auto result=D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context);
         if(FAILED(result))check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context),"Cannot create overlay device");
         D3D11_TEXTURE2D_DESC d{};d.Width=w;d.Height=h;d.MipLevels=1;d.ArraySize=1;
@@ -162,6 +165,9 @@ struct Surface {
 }
 struct SkinApplication::Impl {
     bool externalGear{};
+    bool deferredDc{};
+    int width{},height{};
+    float pointerX=-1,pointerY=-1;
     std::shared_ptr<const SkinPackage> package,source;
     SkinGearState gear;
     std::unique_ptr<Surface> surface;
@@ -209,6 +215,10 @@ struct SkinApplication::Impl {
         for(const auto& [kind,screen]:package->screens) {
             (void)screen;auto renderer=std::make_unique<SkinRenderer>();
             if(auto error=renderer->prepare(package,kind,next->target.Get()))throw detail::Failure{*error};
+            renderer->setPointer(pointerX,pointerY);
+            renderer->setAnimationPaused(beatorajaPausedAt!=Clock::time_point{});
+            if(deferredDc)for(const auto& [mode,box]:gpuBoxes)
+                if(box.screen==kind)renderer->updateBox(mode,box.pixels.data(),box.width,box.height);
             prepared[static_cast<std::size_t>(kind)]=std::move(renderer);
         }
         needsText=false;imageHud=false;playGraphs=false;
@@ -223,7 +233,8 @@ struct SkinApplication::Impl {
                     }
         if(play==package->screens.end())needsText=true;
         else for(const auto& e:play->second.elements)if(e.visible){if(e.binding=="play.judgement"||(e.binding=="play.judgementCombo"&&!e.hud.images()))needsText=true;if(e.binding=="play.judgementCombo"&&e.hud.images())imageHud=true;}
-        renderers=std::move(prepared);surface=std::move(next);GdiFlush();overlays={};cpuFailed=false;entered.fill(false);scene.reset();
+        width=w;height=h;renderers=std::move(prepared);surface=std::move(next);
+        GdiFlush();overlays={};cpuFailed=false;entered.fill(false);scene.reset();
     }
 };
 SkinApplication::SkinApplication()=default;
@@ -271,6 +282,7 @@ void SkinApplication::setAnimationPaused(bool paused) noexcept {
 }
 void SkinApplication::setPointer(float x,float y) noexcept {
     if(!impl_)return;
+    impl_->pointerX=x;impl_->pointerY=y;
     for(auto& r:impl_->renderers)if(r)r->setPointer(x,y);
     impl_->gpu.setPointer(x,y);
 }
@@ -327,15 +339,28 @@ bool SkinApplication::hasBeatorajaLaneCover() const noexcept {
 }
 bool SkinApplication::usesBeatorajaGraphs() const noexcept {return impl_&&impl_->playGraphs;}
 std::vector<std::uint32_t> SkinApplication::beatorajaGaugeGraphColors() const {return impl_?impl_->gaugeGraphColors:std::vector<std::uint32_t>{};}
-bool SkinApplication::animating() const noexcept {if(impl_)for(auto& r:impl_->renderers)if(r&&r->animating())return true;return false;}
+bool SkinApplication::animating() const noexcept {
+    if(!impl_)return false;
+    if(impl_->deferredDc&&impl_->gpu.animating())return true;
+    for(auto& r:impl_->renderers)if(r&&r->animating())return true;
+    return false;
+}
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->invalidateOverlays();}}
 void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl_->judgementOffset!=offset){impl_->judgementOffset=offset;impl_->invalidateOverlays();}}
 bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
-bool SkinApplication::hasBox(std::string_view mode,ScreenKind screen) const noexcept {return supports(screen)&&impl_->renderers[static_cast<std::size_t>(screen)]->hasBox(mode);}
+bool SkinApplication::hasBox(std::string_view mode,ScreenKind screen) const noexcept {
+    const auto* layout=screenLayout(screen);
+    if(!layout)return false;
+    if(const auto& renderer=impl_->renderers[static_cast<std::size_t>(screen)])return renderer->hasBox(mode);
+    return std::any_of(layout->elements.begin(),layout->elements.end(),[&](const auto& e){
+        return e.kind==ElementKind::Box&&e.boxMode==mode&&e.visible&&e.opacity!=0&&e.tint.a!=0;
+    });
+}
 void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixels,unsigned width,unsigned height,ScreenKind screen) noexcept {
     if(!supports(screen))return;
-    if(impl_->renderers[static_cast<std::size_t>(screen)]->updateBox(mode,pixels,width,height))impl_->invalidateOverlays();
+    if(const auto& renderer=impl_->renderers[static_cast<std::size_t>(screen)];
+       renderer&&renderer->updateBox(mode,pixels,width,height))impl_->invalidateOverlays();
     // Beatoraja screens other than Play draw on the GPU renderer, which is prepared later and again on a new target.
     if(!isBeatoraja()||screen==ScreenKind::Play||!pixels||!width||!height)return;
     try {
@@ -348,7 +373,8 @@ void SkinApplication::updateBox(std::string_view mode,const std::uint32_t* pixel
 void SkinApplication::enterScreen(ScreenKind screen) noexcept {
     if(!supports(screen))return;
     const auto index=static_cast<std::size_t>(screen);
-    impl_->renderers[index]->emit("screen.enter");impl_->entered[index]=true;impl_->invalidateOverlays();
+    if(const auto& renderer=impl_->renderers[index])renderer->emit("screen.enter");
+    impl_->entered[index]=true;impl_->invalidateOverlays();
     if(screen==ScreenKind::Play&&impl_->gpuTarget){impl_->gpu.emit("screen.enter");impl_->gpuEntered=true;}
     else if(screen!=ScreenKind::SongInformation&&screen!=ScreenKind::SettingsSummary)impl_->gpuEntered=false;
     if(screen!=ScreenKind::SongInformation&&screen!=ScreenKind::SettingsSummary)impl_->scene=screen;
@@ -416,7 +442,9 @@ std::optional<SkinError> SkinApplication::setHudModes(int judgement,int combo) n
                 if(judgement>=0)e.hud.judgementMode=judgement?"image":"font";if(combo>=0)e.hud.comboMode=combo?"image":"font";}
             auto next=std::make_unique<Impl>();next->source=impl_->source;next->package=std::move(package);next->gear=impl_->gear;
             next->judgementOffset=impl_->judgementOffset;next->judgementRainbow=impl_->judgementRainbow;next->anchorX=impl_->anchorX;next->anchorY=impl_->anchorY;next->anchorWidth=impl_->anchorWidth;next->anchorHeight=impl_->anchorHeight;
-            next->resize(impl_->surface->width,impl_->surface->height);impl_=std::move(next);
+            next->deferredDc=impl_->deferredDc;next->width=impl_->width;next->height=impl_->height;
+            if(impl_->surface)next->resize(next->width,next->height);
+            impl_=std::move(next);
         }
         judgementMode_=judgement;comboMode_=combo;return {};
     }catch(const detail::Failure& e){return e.error;}catch(...){return SkinError{ErrorCode::AllocationFailed,"HUD modes","Cannot prepare HUD mode"};}
@@ -428,8 +456,10 @@ const SkinPackage* SkinApplication::playfieldPackage() const noexcept {
 }
 bool SkinApplication::supports(ScreenKind screen) const noexcept {return impl_&&impl_->package->screens.contains(screen);}
 std::uint64_t SkinApplication::readbacks() const noexcept {return impl_?impl_->readbacks:0;}
+bool SkinApplication::hasDcSurface() const noexcept {return impl_&&impl_->surface;}
 std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file,int width,int height,ScreenKind beatorajaTarget) noexcept {
     try {
+        Surface::validateSize(width,height);
         // Beatoraja JSON and declarative Lua share the package model (docs/BeatorajaSkinSupport.md).
         std::vector<std::string> convertNotes;
         LoadResult loaded;
@@ -461,7 +491,10 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
         auto source=std::make_shared<const SkinPackage>(*runtime);
         for(auto& [kind,screen]:runtime->screens)if(kind==ScreenKind::Play)for(auto& e:screen.elements)if(e.binding=="play.judgementCombo"){
             if(judgementMode_>=0)e.hud.judgementMode=judgementMode_?"image":"font";if(comboMode_>=0)e.hud.comboMode=comboMode_?"image":"font";}
-        auto next=std::make_unique<Impl>();next->externalGear=externalGear;next->source=std::move(source);next->package=std::move(runtime);next->resize(width,height);
+        auto next=std::make_unique<Impl>();next->externalGear=externalGear;next->source=std::move(source);next->package=std::move(runtime);
+        next->width=width;next->height=height;
+        next->deferredDc=next->package->beatoraja&&(beatorajaTarget==ScreenKind::Select||beatorajaTarget==ScreenKind::SongIntro);
+        if(!next->deferredDc)next->resize(width,height);
         impl_=std::move(next);error_.reset();return {};
     }catch(const detail::Failure& e){error_=e.error;}
      catch(const std::bad_alloc&){error_=SkinError{ErrorCode::AllocationFailed,"skin application","Skin allocation failed"};}
@@ -481,19 +514,21 @@ bool SkinApplication::updateDc(int width,int height,const SkinDataSnapshot& snap
 bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind screen,
                                  const SkinDataSnapshot* snapshot,SkinDrawPass pass) noexcept {
     if(!supports(screen))return false;
-    const bool resized=impl_->surface->width!=width||impl_->surface->height!=height;
+    const bool resized=!impl_->surface||impl_->surface->width!=width||impl_->surface->height!=height;
     const auto index=static_cast<std::size_t>(screen);
     if(!snapshot&&(resized||impl_->cpuFailed||impl_->scene!=screen||!impl_->entered[index]))return false;
     if(impl_->cpuFailed&&impl_->attemptedWidth==width&&impl_->attemptedHeight==height)return false;
     if(impl_->cpuFailed){impl_->cpuFailed=false;impl_->invalidateOverlays();}
     impl_->attemptedWidth=width;impl_->attemptedHeight=height;
     try {
+        const bool inheritGpuScene=resized&&impl_->deferredDc&&impl_->gpuEntered&&impl_->gpuScreen==screen;
         if(resized)impl_->resize(width,height);
         if(impl_->cpuFailed)return false;
         auto& renderer=*impl_->renderers[index];
         if(snapshot){
             const bool overlay=screen==ScreenKind::SongInformation||screen==ScreenKind::SettingsSummary;
             if(!impl_->entered[index]||(!overlay&&impl_->scene!=screen))enterScreen(screen);
+            if(inheritGpuScene){renderer.inheritSceneTime(impl_->gpu);impl_->gpuEntered=true;}
             renderer.setGearState(impl_->gear);
             renderer.setBeatorajaTimerAges(impl_->beatorajaAges());
             renderer.setJudgementRainbow(impl_->judgementRainbow);
@@ -545,6 +580,7 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         }
     }
     if(impl_->gpuFailed)return false;
+    impl_->gpu.setPointer(impl_->pointerX,impl_->pointerY);
     impl_->gpu.setAnimationPaused(impl_->beatorajaPausedAt!=Impl::Clock::time_point{});
     if(!impl_->gpuEntered){
         impl_->gpu.emit("screen.enter");

@@ -305,6 +305,30 @@ void fontRenders(const std::filesystem::path& dir) {
     require(scene.prepare(recreated.drawing.Get()),"font fixture re-upload");
     recreated.render(scene,0);
     recreated.pixel(108,102,0,0,255,"glyph glyphSheets are rebuilt for a new device");
+
+    const auto many=dir/"cache.lr2skin";
+    {
+        std::ofstream skinFile(many);
+        skinFile<<"#INFORMATION,6,Font cache,Soluthm\n";
+        for(int i=0;i<98;++i){
+            const auto name="page"+std::to_string(i)+".lr2font";
+            std::ofstream(dir/"loose"/name)<<"#S,10,\n#T,0,cache.tga\n#R,65,0,0,0,2,2,\n";
+            skinFile<<"#LR2FONT,loose\\"<<name<<'\n';
+        }
+        std::ofstream(dir/"loose/cache.tga",std::ios::binary).write(
+            reinterpret_cast<const char*>(glyphSheet.data()),static_cast<std::streamsize>(glyphSheet.size()));
+        const auto layer=[&](int index){skinFile<<"#SRC_TEXT,0,"<<index<<",10,0\n#DST_TEXT,0,0,100,100,200,20,0,255,255,255,255\n";};
+        for(int i=1;i<98;++i){layer(i);layer(0);}
+    }
+    auto manyResult=parse(many,options);
+    PreviewScene cached;
+    song.songText[0]=L"A";
+    require(manyResult&&cached.load(*manyResult.document,manyResult.diagnostics,false,&song)&&
+        cached.prepare(output.drawing.Get()),"prepare LR2 font cache pressure fixture");
+    output.render(cached,0);
+    output.pixel(102,102,255,0,0,"hot glyph stays visible after cache eviction");
+    require(cached.fontSheetDecodes()==98,"cache eviction dropped the hot glyph sheet");
+    std::cout<<"LR2 font: 98 decodes for 98 sheets, including 97 draws of the hot sheet\n";
 }
 
 void colorKeyRenders(const std::filesystem::path& dir) {

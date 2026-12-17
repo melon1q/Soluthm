@@ -618,6 +618,37 @@ void renderBeatorajaDecide(const std::filesystem::path& skin,const std::filesyst
     for(std::size_t i=3;i<pixels.size();i+=4)pixels[i]=255;
     save(png,pixels,1920,1080);
 }
+void verifyLazyDcSurface(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    for(const auto screen:{ScreenKind::Select,ScreenKind::SongIntro}){
+        const auto path=output/(std::string(screenName(screen))+"-lazy-dc.json");
+        std::ofstream(path)<<"{\"type\":"<<(screen==ScreenKind::Select?5:6)<<R"(,"w":320,"h":180,
+            "destination":[{"id":"-100","dst":[{"x":20,"y":80,"w":100,"h":80}]}]})";
+        SkinApplication app;
+        require(!app.load(path,320,180,screen)&&app.hasBox("title",screen),"artwork box is known before creating any renderer");
+        app.enterScreen(screen);
+        const std::uint32_t blue=0xff0000ff;
+        app.updateBox("title",&blue,1,1,screen);
+        SkinDataProvider data;
+        data.beginFrame(screen);data.endFrame();
+        Surface gpu(320,180,driver,true);
+        require(app.prepareGpu(gpu.target.Get(),data.snapshot()),"prepare GPU-only screen");
+        gpu.target->BeginDraw();gpu.target->Clear(D2D1::ColorF(0,0,0,1));
+        require(app.drawGpuAll(320,180),"draw GPU-only screen");
+        hr(gpu.target->EndDraw());
+        require(!app.hasDcSurface()&&app.readbacks()==0,"GPU path allocated the fallback surface");
+        struct Destination {
+            HDC dc=CreateCompatibleDC(nullptr);
+            HBITMAP bitmap=CreateBitmap(320,180,1,32,nullptr);
+            HGDIOBJ previous=SelectObject(dc,bitmap);
+            ~Destination(){SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);}
+        } destination;
+        PatBlt(destination.dc,0,0,320,180,BLACKNESS);
+        require(app.drawDc(destination.dc,320,180,data.snapshot())&&app.hasDcSurface()&&app.readbacks()==1,
+            "first fallback draw must create the offscreen surface");
+        require(GetPixel(destination.dc,70,70)==RGB(0,0,255),"fallback retained the uploaded artwork");
+    }
+    std::cout<<"Select/SongIntro: 0 fallback surfaces on GPU, 1 per screen after a GDI draw\n";
+}
 int wmain(int argc,wchar_t** argv) {
     try {
         if ((argc == 3 || argc == 4) && std::wstring_view(argv[1]) == L"--beatoraja-scroll") {
@@ -671,6 +702,7 @@ int wmain(int argc,wchar_t** argv) {
         if(!preview){
             verifyOverlayPassCache(output,driver);
             verifyHiddenMovieUploads(output,driver);
+            verifyLazyDcSurface(output,driver);
             verifyLuaCallbacks(output,driver);
             verifyBeatorajaPlayObjects(output,driver);
             verifyBeatorajaSlideIn(output,driver);

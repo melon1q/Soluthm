@@ -83,6 +83,7 @@ public:
     // Non-fatal notes from the last load (e.g. a Gear folder image the skin cannot use).
     const std::vector<std::wstring>& warnings() const noexcept {return warnings_;}
     std::uint64_t readbacks() const noexcept;
+    bool hasDcSurface() const noexcept;
 private:
     bool drawDcPass(HDC destination,int width,int height,ScreenKind screen,const SkinDataSnapshot* snapshot,SkinDrawPass pass) noexcept;
     struct Impl;

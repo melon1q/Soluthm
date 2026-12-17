@@ -239,15 +239,17 @@ struct PreviewScene::Impl {
         std::array<float,3> chartColor{1.f,1.f,1.f};
     };
     // Glyph sheets are decoded and uploaded the first time a character on them is drawn.
+    struct FontSheet : Image {std::uint64_t lastUsed{};};
     struct LoadedFont {
         Font font;
-        std::unordered_map<int,Image> sheets;
+        std::unordered_map<int,FontSheet> sheets;
         std::unordered_set<int> unusable;
         ComPtr<ID2D1Effect> tint;
     };
     static constexpr std::size_t maxFontSheets=96;
     std::vector<std::optional<LoadedFont>> fonts;
     std::size_t fontSheets{},fontBytes{};
+    std::uint64_t fontClock{},fontDecodes{};
     struct BarTitleLayout { int font=-1; Destination key{}; };
     std::array<std::optional<BarTitleLayout>,2> barTitles;
     ID2D1Bitmap1* fontSheet(LoadedFont& loaded,int index);
@@ -315,7 +317,8 @@ struct PreviewScene::Impl {
 
 ID2D1Bitmap1* PreviewScene::Impl::fontSheet(LoadedFont& loaded,int index) {
     if(!context||loaded.unusable.contains(index))return nullptr;
-    const auto upload=[&](Image& image) -> ID2D1Bitmap1* {
+    const auto upload=[&](FontSheet& image) -> ID2D1Bitmap1* {
+        image.lastUsed=++fontClock;
         if(image.bitmap)return image.bitmap.Get();
         const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
@@ -344,17 +347,25 @@ ID2D1Bitmap1* PreviewScene::Impl::fontSheet(LoadedFont& loaded,int index) {
             pixels=detail::decodeImage(factory.Get(),resource,&hasAlpha);
         }
         if(!resource.width||!resource.height||pixels.size()<std::size_t(resource.width)*resource.height*4)return nullptr;
-        // A long song list can touch many sheets of a CJK font; start over rather than grow without bound.
+        // Keep recent glyph pages when a long song list touches more than the cache can retain.
         constexpr std::size_t fontBudget=32u<<20;
         if(pixels.size()>fontBudget)return nullptr;
-        if(fontSheets>=maxFontSheets||fontBytes>fontBudget-pixels.size()) {
-            for(auto& font:fonts)if(font)font->sheets.clear();
-            fontSheets=fontBytes=0;
+        while(fontSheets>=maxFontSheets||fontBytes>fontBudget-pixels.size()) {
+            LoadedFont* oldestFont=nullptr;
+            int oldestIndex{};
+            auto oldestAge=fontClock+1;
+            for(auto& font:fonts)if(font)for(const auto& [sheetIndex,sheet]:font->sheets)
+                if(sheet.lastUsed<oldestAge){oldestAge=sheet.lastUsed;oldestFont=&*font;oldestIndex=sheetIndex;}
+            const auto oldest=oldestFont->sheets.find(oldestIndex);
+            fontBytes-=oldest->second.pixels.size();
+            oldestFont->sheets.erase(oldest);
+            --fontSheets;
         }
-        auto& sheet=loaded.sheets.emplace(index,Image{resource.width,resource.height,std::move(pixels),{}}).first->second;
+        auto& sheet=loaded.sheets.emplace(index,FontSheet{Image{resource.width,resource.height,std::move(pixels),{}},0}).first->second;
         loaded.unusable.erase(index);
         fontBytes+=sheet.pixels.size();
         ++fontSheets;
+        ++fontDecodes;
         return upload(sheet);
     } catch(const std::exception&) {
         return nullptr;
@@ -387,6 +398,7 @@ int PreviewScene::skinSelectorRows() const noexcept {
 }
 bool PreviewScene::hasBga() const noexcept {return impl_->hasBga;}
 std::size_t PreviewScene::movieUploads() const noexcept {return impl_->movieUploads;}
+std::uint64_t PreviewScene::fontSheetDecodes() const noexcept {return impl_->fontDecodes;}
 double PreviewScene::bgaAspect() const noexcept {
     return impl_->bgaBoxWidth>0&&impl_->bgaBoxHeight>0?double(impl_->bgaBoxWidth)/impl_->bgaBoxHeight:1.0;
 }
@@ -1945,16 +1957,16 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(!tinted&&color.a==1&&impl_->spriteBatch.available()) {
             std::array<BatchedSprite,64> glyphs;
             std::size_t count=0;
-            ID2D1Bitmap* sheet=nullptr;
+            ComPtr<ID2D1Bitmap1> sheet;
             transform(Matrix3x2F::Identity());
             const auto flush=[&] {
                 if(!count)return;
-                if(!impl_->spriteBatch.draw(sheet,{glyphs.data(),count},D2D1_BITMAP_INTERPOLATION_MODE_LINEAR)) {
+                if(!impl_->spriteBatch.draw(sheet.Get(),{glyphs.data(),count},D2D1_BITMAP_INTERPOLATION_MODE_LINEAR)) {
                     for(std::size_t i=0;i<count;++i) {
                         const auto& glyph=glyphs[i];
                         const auto src=D2D1::RectF(float(glyph.source.left),float(glyph.source.top),
                             float(glyph.source.right),float(glyph.source.bottom));
-                        target->DrawBitmap(sheet,glyph.destination,1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,src);
+                        target->DrawBitmap(sheet.Get(),glyph.destination,1,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,src);
                     }
                 }
                 count=0;
@@ -1962,9 +1974,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             for(const wchar_t character:text) {
                 const auto& glyph=*font.glyph(character);
                 auto* texture=impl_->fontSheet(loaded,glyph.texture);
-                if(sheet!=texture||count==glyphs.size())flush();
+                if(sheet.Get()!=texture||count==glyphs.size())flush();
                 sheet=texture;
-                glyphs[count++]={D2D1::RectF(x,y,x+glyph.width*glyphScale*squeeze,y+glyph.height*glyphScale),
+                if(texture)glyphs[count++]={D2D1::RectF(x,y,x+glyph.width*glyphScale*squeeze,y+glyph.height*glyphScale),
                     D2D1::RectU(glyph.x,glyph.y,glyph.x+glyph.width,glyph.y+glyph.height)};
                 x+=(glyph.width+font.margin)*glyphScale*squeeze;
             }
