@@ -168,7 +168,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if (nextTempo != chart.tempos.begin()) tempo = &*std::prev(nextTempo);
     {
     BMS_PERF_SCOPE(hudMs);
-    for (int lane = 0; !lr2Play && !gChartOptions.crazy.contains(L"dark") && !gChartOptions.crazy.contains(L"dark2") && lane < layout.laneCount(); ++lane) {
+    // A beatoraja skin draws its own lane dividers, so the built-in setting would double them.
+    for (int lane = 0; !lr2Play && !beatorajaPlay && !gChartOptions.crazy.contains(L"dark") && !gChartOptions.crazy.contains(L"dark2") && lane < layout.laneCount(); ++lane) {
         const int index = layout.separatorIndex(lane);
         if (index < 0 || !gLaneSeparators[static_cast<size_t>(index)]) continue;
         const int x = layout.left(lane);
