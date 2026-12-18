@@ -359,11 +359,16 @@ int main(int argc, char** argv) {
             if (!warm.cached(chart.path) || !warm.cached(fallback.path) || warm.playing())
                 throw std::runtime_error("sequential background preview preparation failed or played without selection");
             std::filesystem::remove(wavePath);
-            warm.select(chart); warm.tick(0, 0, 256);
+            // The output opens on its own thread; the cached decode (its source file is gone) must still start.
+            const auto startWarm = [&] {
+                const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                do { warm.tick(0, 0, 256); Sleep(1); } while (!warm.playing() && std::chrono::steady_clock::now() < until);
+            };
+            warm.select(chart); startWarm();
             if (!warm.playing() || warm.chartTime(0) < 42) throw std::runtime_error("warm preview was decoded again on selection");
-            warm.reset(); warm.select(fallback); warm.tick(0, 0, 256);
+            warm.reset(); warm.select(fallback); startWarm();
             if (!warm.playing()) throw std::runtime_error("second sequentially prepared preview could not be reused");
-            warm.reset(); warm.select(chart); warm.tick(0, 0, 256);
+            warm.reset(); warm.select(chart); startWarm();
             if (!warm.playing()) throw std::runtime_error("returning to a cached preview lost prepared audio");
             warm.clearCache();
             if (warm.cached(chart.path) || warm.cached(fallback.path) || warm.playing())

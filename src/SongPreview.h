@@ -4,6 +4,7 @@
 #include <optional>
 #include <set>
 #include <deque>
+#include <future>
 #include <mfapi.h>
 
 // Sequential library prefetch and foreground requests share one decoder worker.
@@ -33,7 +34,12 @@ class SongPreview {
     std::shared_ptr<std::atomic_bool> cancelled_;
     std::shared_ptr<std::atomic_bool> inFlightCancellation_;
     std::optional<Prepared> active_;
-    bool retiring_{};
+    // Opening and closing an output device takes long enough to stall a select frame, so it runs on its own
+    // thread, one at a time. The engine belongs to that thread until the result is taken.
+    struct DeviceResult { std::shared_ptr<Prepared> item; bool closed{}, opened{}; std::wstring error; };
+    std::future<DeviceResult> device_;
+    bool restarting_{}; // the loop point reopens the output; the preview still counts as playing
+    double restartTime_{};
     std::wstring error_;
     bool stopping_{};
     void stopActive() {
@@ -43,7 +49,42 @@ class SongPreview {
         store(activeKey_, std::move(*active_));
         active_.reset();
         activeKey_.clear();
-        retiring_ = false;
+    }
+    template<class Work> static std::future<DeviceResult> onDeviceThread(Prepared&& prepared, Work work) {
+        auto item = std::make_shared<Prepared>(std::move(prepared)); // std::async needs a copyable task
+        return std::async(std::launch::async, [item, work] {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            DeviceResult result; result.item = item;
+            work(result);
+            if (SUCCEEDED(com)) CoUninitialize();
+            return result;
+        });
+    }
+    void closeActive() {
+        if (!active_) return;
+        active_->audio->setVolumes(0, 0, 0, 0);
+        device_ = onDeviceThread(std::move(*active_), [](DeviceResult& result) {
+            result.item->audio->stop();
+            result.closed = true;
+        });
+        active_.reset();
+    }
+    void openOutput(Prepared&& prepared) {
+        device_ = onDeviceThread(std::move(prepared), [](DeviceResult& result) {
+            auto& item = *result.item;
+            result.opened = item.length > 0 && item.audio->startAt(item.start, result.error);
+        });
+    }
+    // Takes the finished device work back, waiting for it if it is still running.
+    void finishDevice() {
+        if (!device_.valid()) return;
+        auto result = device_.get();
+        restarting_ = false;
+        if (result.opened) { active_ = std::move(*result.item); return; }
+        std::lock_guard lock(mutex_);
+        if (result.closed) store(activeKey_, std::move(*result.item));
+        else if (activeKey_ == desiredKey_) error_ = result.error.empty() ? L"재생할 미리보기 음원이 없습니다." : result.error;
+        activeKey_.clear();
     }
     void store(const std::wstring& key, Prepared result) {
         result.age = ++age_;
@@ -144,10 +185,14 @@ class SongPreview {
 public:
     static constexpr uint32_t fadeDurationMs = 150;
     ~SongPreview() { shutdown(); }
-    bool playing() const { return active_ && active_->audio->isRunning(); }
-    bool retiring() const noexcept { return retiring_; }
+    bool playing() const { return restarting_ || (active_ && active_->audio->isRunning()); }
+    // True while a device is opening or closing: tick() has a result to collect.
+    bool retiring() const noexcept { return device_.valid(); }
     std::wstring lastError() { std::lock_guard lock(mutex_); return error_; }
-    double chartTime(double fallback) const { return playing() ? active_->chartOffset + active_->audio->positionSeconds() : fallback; }
+    double chartTime(double fallback) const {
+        if (restarting_) return restartTime_;
+        return playing() ? active_->chartOffset + active_->audio->positionSeconds() : fallback;
+    }
     bool cached(const std::filesystem::path& path) { std::lock_guard lock(mutex_); return cache_.contains(path.wstring()) || (!activeKey_.empty() && activeKey_ == path.wstring()); }
     void setNormalization(const std::filesystem::path& cache){
         { std::lock_guard lock(mutex_);if(normalization_==cache)return;normalization_=cache; }
@@ -183,20 +228,15 @@ public:
         warmCancelled_ = std::make_shared<std::atomic_bool>(false); warmup_.clear(); cache_.clear();
     }
     void reset(bool deferStop = false) {
-        if (!deferStop) stopActive();
-        else if (active_ && !retiring_) {
-            // Let the worker exit before joining it. WASAPI objects are still released
-            // by the UI thread that opened them.
-            active_->audio->setVolumes(0, 0, 0, 0);
-            active_->audio->requestStop();
-            retiring_ = true;
-        }
+        // A deferred stop never waits: a device still opening is closed by the tick that collects it.
+        if (!deferStop) { finishDevice(); stopActive(); }
+        else if (!device_.valid()) closeActive();
         std::lock_guard lock(mutex_);
         if (cancelled_) *cancelled_ = true;
         requested_.reset();
         error_.clear();
         desiredKey_.clear();
-        if (!active_) activeKey_.clear();
+        if (!active_ && !device_.valid()) activeKey_.clear();
     }
     void select(const bms::Chart& chart) {
         reset(true);
@@ -207,33 +247,31 @@ public:
         changed_.notify_one();
     }
     void tick(int master, int volume, int buffer, uint32_t fadeInMs = 600) {
-        if (retiring_) {
-            if (!active_->audio->renderWorkerStopped()) return;
-            stopActive();
+        if (device_.valid()) {
+            if (device_.wait_for(std::chrono::seconds::zero()) != std::future_status::ready) return;
+            finishDevice();
         }
-        std::optional<Prepared> ready;
-        { std::lock_guard lock(mutex_); if (!active_) {
-            auto found = cache_.find(desiredKey_);
-            if (found != cache_.end()) { ready = std::move(found->second); cache_.erase(found); activeKey_ = desiredKey_; }
-        } }
-        if (ready) {
-            active_ = std::move(ready);
-            active_->audio->setVolumes(master, volume, volume, 0);
-            active_->audio->setMusicFadeIn(fadeInMs);
-            active_->audio->setBufferFrames(buffer);
-            std::wstring error;
-            if (active_->length <= 0 || !active_->audio->startAt(active_->start, error)) {
-                active_.reset(); std::lock_guard lock(mutex_);
-                activeKey_.clear();
-                error_ = error.empty() ? L"재생할 미리보기 음원이 없습니다." : error;
+        if (active_ && activeKey_ != desiredKey_) { closeActive(); return; } // moved on while it was opening
+        if (!active_) {
+            std::optional<Prepared> ready;
+            { std::lock_guard lock(mutex_);
+              auto found = cache_.find(desiredKey_);
+              if (found != cache_.end()) { ready = std::move(found->second); cache_.erase(found); activeKey_ = desiredKey_; } }
+            if (ready) {
+                ready->audio->setVolumes(master, volume, volume, 0);
+                ready->audio->setMusicFadeIn(fadeInMs);
+                ready->audio->setBufferFrames(buffer);
+                openOutput(std::move(*ready));
             }
+            return;
         }
-        if (!active_) return;
         active_->audio->setVolumes(master, volume, volume, 0);
         if (active_->audio->positionSeconds() >= active_->start + active_->length) {
-            std::wstring error;
+            restartTime_ = active_->chartOffset + active_->start;
+            restarting_ = true;
             active_->audio->setBufferFrames(buffer);
-            if (!active_->audio->startAt(active_->start, error)) active_.reset();
+            openOutput(std::move(*active_));
+            active_.reset();
         }
     }
     void shutdown() {
