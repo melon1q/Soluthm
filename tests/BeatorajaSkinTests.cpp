@@ -1038,6 +1038,79 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
                 lua.loaded.package->screens.at(ScreenKind::Play).elements[0].binding == "play.accuracyLimitText",
                 "soluthm block from a Lua skin");
         }
+        // .soluthmskin package: a zipped beatoraja skin folder plus soluthmskin.json.
+        {
+            const auto crc = [](const std::string& data) {
+                std::uint32_t value = 0xffffffffu;
+                for (const unsigned char c : data) { value ^= c; for (int i = 0; i < 8; ++i) value = (value >> 1) ^ (0xedb88320u & (0u - (value & 1u))); }
+                return ~value;
+            };
+            const auto zip = [&](const std::vector<std::pair<std::string, std::string>>& files) {
+                std::string out, central;
+                const auto u16 = [](std::string& s, unsigned v) { s += char(v & 255); s += char(v >> 8 & 255); };
+                const auto u32 = [&](std::string& s, std::uint32_t v) { u16(s, v & 0xffff); u16(s, v >> 16); };
+                for (const auto& [name, data] : files) {
+                    const auto offset = static_cast<std::uint32_t>(out.size());
+                    u32(out, 0x04034b50); u16(out, 10); u16(out, 0); u16(out, 0); u32(out, 0); u32(out, crc(data));
+                    u32(out, std::uint32_t(data.size())); u32(out, std::uint32_t(data.size())); u16(out, unsigned(name.size())); u16(out, 0);
+                    out += name; out += data;
+                    u32(central, 0x02014b50); u16(central, 20); u16(central, 10); u16(central, 0); u16(central, 0); u32(central, 0);
+                    u32(central, crc(data)); u32(central, std::uint32_t(data.size())); u32(central, std::uint32_t(data.size()));
+                    u16(central, unsigned(name.size())); u16(central, 0); u16(central, 0); u16(central, 0); u16(central, 0);
+                    u32(central, 0); u32(central, offset); central += name;
+                }
+                const auto directory = static_cast<std::uint32_t>(out.size());
+                out += central;
+                u32(out, 0x06054b50); u16(out, 0); u16(out, 0); u16(out, unsigned(files.size())); u16(out, unsigned(files.size()));
+                u32(out, std::uint32_t(central.size())); u32(out, directory); u16(out, 0);
+                return out;
+            };
+            const std::string image(reinterpret_cast<const char*>(png), sizeof png);
+            const std::string entry = R"({
+  "type": 0, "w": 1280, "h": 720, "name": "Packaged",
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "image": [{"id": "bg", "src": 0, "x": 0, "y": 0, "w": 8, "h": 4}],
+  "destination": [{"id": "bg", "dst": [{"x": 0, "y": 0, "w": 10, "h": 10}]}],
+  "soluthm": {"version": 1,
+    "text": [{"id": "label", "size": 24, "ref": "play.accuracyLimitText"}],
+    "destination": [{"id": "label", "op": ["play.accuracyLimitActive"], "dst": [{"x": 0, "y": 0, "w": 100, "h": 20}]}]},
+  "property": [{"name": "Mode", "item": [{"name": "A", "op": 900}, {"name": "B", "op": 901}]}]
+})";
+            const auto cache = root / L"PackageCache";
+            _wputenv_s(L"SOLUTHM_SKIN_CACHE", cache.c_str());
+            const auto package = root / L"pack" / L"sample.soluthmskin";
+            write(package, zip({{"soluthmskin.json", R"({"format": 1, "entry": "play/skin.json"})"},
+                                {"play/skin.json", entry}, {"play/parts/frame-a.png", image}}));
+            write(root / L"pack" / L"sample-flat.soluthmskin", zip({{"soluthmskin.json", R"({"format": 1, "entry": "skin.json"})"},
+                                {"skin.json", entry}, {"parts/frame-a.png", image}}));
+            check(beatoraja::isBeatorajaSkin(root / L"pack" / L"sample-flat.soluthmskin"), "package recognized");
+            const auto header = beatoraja::readHeader(root / L"pack" / L"sample-flat.soluthmskin");
+            check(header && header->name == "Packaged" && header->type == 0, "package header");
+            const auto packaged = beatoraja::convert(root / L"pack" / L"sample-flat.soluthmskin");
+            check(bool(packaged.loaded), "package loads");
+            const auto& items = packaged.loaded.package->screens.at(ScreenKind::Play).elements;
+            check(items.size() == 2 && items[1].binding == "play.accuracyLimitText", "package soluthm block applied");
+            check(bool(beatoraja::convert(package).loaded), "entry in a subfolder resolves its images relative to itself");
+            auto custom = beatoraja::readCustomization(root / L"pack" / L"sample-flat.soluthmskin");
+            check(custom && custom->options.size() == 1, "package customization read");
+            if (custom) {
+                custom->options[0].selected = 1;
+                check(beatoraja::saveCustomization(root / L"pack" / L"sample-flat.soluthmskin", *custom), "package settings saved");
+                check(std::filesystem::exists(root / L"pack" / L"sample-flat.soluthmskin.options.json"), "settings stored beside the package");
+                const auto again = beatoraja::readCustomization(root / L"pack" / L"sample-flat.soluthmskin");
+                check(again && again->options[0].selected == 1, "package settings round-trip");
+            }
+            write(root / L"pack" / L"bad-exe.soluthmskin", zip({{"soluthmskin.json", R"({"format": 1, "entry": "skin.json"})"},
+                                {"skin.json", entry}, {"tool.exe", "MZ"}}));
+            check(!bool(beatoraja::convert(root / L"pack" / L"bad-exe.soluthmskin").loaded), "executable entry rejected");
+            write(root / L"pack" / L"bad-path.soluthmskin", zip({{"soluthmskin.json", R"({"format": 1, "entry": "skin.json"})"},
+                                {"../skin.json", entry}}));
+            check(!bool(beatoraja::convert(root / L"pack" / L"bad-path.soluthmskin").loaded), "path traversal rejected");
+            write(root / L"pack" / L"newer.soluthmskin", zip({{"soluthmskin.json", R"({"format": 9, "entry": "skin.json"})"}, {"skin.json", entry}}));
+            check(!bool(beatoraja::convert(root / L"pack" / L"newer.soluthmskin").loaded), "newer package format rejected");
+            write(root / L"pack" / L"no-manifest.soluthmskin", zip({{"skin.json", entry}}));
+            check(!bool(beatoraja::convert(root / L"pack" / L"no-manifest.soluthmskin").loaded), "manifest required");
+        }
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;
     } catch (const std::exception& e) {

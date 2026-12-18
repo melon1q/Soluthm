@@ -507,11 +507,11 @@ std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2CourseResultFile;
-// A Beatoraja skin (.json/.luaskin) may sit in an LR2 slot (7KEY play, result) so the skin select screen can apply it.
+// A Beatoraja skin (.json/.luaskin, or a .soluthmskin package of one) may sit in an LR2 slot (7KEY play, result) so the skin select screen can apply it.
 // The LR2 runtime skips such a slot; SkinApplicationHost.inl applies it through the Beatoraja converter instead.
 bool beatorajaSkinFile(const std::filesystem::path& file) {
     const auto ext=file.extension().wstring();
-    return _wcsicmp(ext.c_str(),L".json")==0||_wcsicmp(ext.c_str(),L".luaskin")==0;
+    return _wcsicmp(ext.c_str(),L".json")==0||_wcsicmp(ext.c_str(),L".luaskin")==0||_wcsicmp(ext.c_str(),L".soluthmskin")==0;
 }
 bool lr2SlotActive(const std::filesystem::path& file) {return !file.empty()&&!beatorajaSkinFile(file);}
 // Key mode whose play slot decides the Beatoraja play skin: the last chart started, 7KEY before any.

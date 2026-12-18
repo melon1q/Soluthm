@@ -11,6 +11,7 @@ struct Entry { std::string path; std::uint16_t flags{},method{}; std::uint32_t c
 class Zip {
     Bytes bytes_;
     const Limits& limits_;
+    ZipProfile profile_;
     void need(std::size_t at,std::size_t count) const {
         if(at>bytes_.size() || count>bytes_.size()-at) fail(ErrorCode::InvalidZip,"","Truncated ZIP range");
     }
@@ -30,7 +31,13 @@ class Zip {
     void allowed(const Entry& e) const {
         const auto& p=e.path;
         if(e.directory) return;
-        const auto ext=p.substr(p.find_last_of('.')==std::string::npos?p.size():p.find_last_of('.'));
+        auto ext=p.substr(p.find_last_of('.')==std::string::npos?p.size():p.find_last_of('.'));
+        if(profile_==ZipProfile::Package) {
+            for(auto& c:ext)if(c>='A'&&c<='Z')c+=32;
+            static const std::set<std::string> ok{".json",".luaskin",".lua",".txt",".csv",".png",".jpg",".jpeg",".bmp",".gif",".ttf",".otf",".fnt",".wav",".ogg",".mp3",".mpg",".mpeg",".mp4",".avi",".wmv"};
+            if(!ok.contains(ext)) fail(ErrorCode::UnsupportedResource,p,"Unsupported entry type for a .soluthmskin package");
+            return;
+        }
         const bool valid = p=="manifest.json" || p=="assets/hit-splash.png" || (p.starts_with("licenses/")&&ext==".txt") ||
             (p.starts_with("screens/")&&ext==".json") || (p.starts_with("animations/")&&ext==".json") ||
             ((p.starts_with("assets/images/")||p.starts_with("assets/sprites/")) && (ext==".png"||ext==".jpg"||ext==".jpeg")) ||
@@ -38,7 +45,7 @@ class Zip {
         if(!valid) fail(ErrorCode::UnsupportedResource,p,"Unsupported entry; v1 accepts JSON, PNG, JPEG, TTF and OTF only (no video/scripts/DDS)");
     }
 public:
-    Zip(const std::filesystem::path& file,const Limits& limits):limits_(limits) {
+    Zip(const std::filesystem::path& file,const Limits& limits,ZipProfile profile):limits_(limits),profile_(profile) {
         std::ifstream input(file,std::ios::binary|std::ios::ate);
         if(!input) fail(ErrorCode::Io,"","Cannot open skin package");
         const auto size=input.tellg();
@@ -139,5 +146,5 @@ public:
     }
 };
 }
-Archive readZip(const std::filesystem::path& file,const Limits& limits) { return Zip(file,limits).read(); }
+Archive readZip(const std::filesystem::path& file,const Limits& limits,ZipProfile profile) { return Zip(file,limits,profile).read(); }
 }
