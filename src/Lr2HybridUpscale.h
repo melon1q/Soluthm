@@ -14,11 +14,14 @@ class Lr2HybridUpscale {
     Ptr<ID3D11ShaderResourceView> input_;
     Ptr<ID3D11RenderTargetView> output_;
     bool failed_{};
+    bool easuOnly_{};
 
     bool prepareShaders(ID3D11Device* device) {
 #if BMS_HAS_LR2_HYBRID
+        const auto* bytecode = easuOnly_ ? lr2Hybrid_easu : lr2Hybrid_pixel;
+        const auto bytecodeSize = easuOnly_ ? sizeof(lr2Hybrid_easu) : sizeof(lr2Hybrid_pixel);
         if (FAILED(device->CreateVertexShader(lr2Hybrid_vertex,sizeof(lr2Hybrid_vertex),nullptr,&vertex_)) ||
-            FAILED(device->CreatePixelShader(lr2Hybrid_pixel,sizeof(lr2Hybrid_pixel),nullptr,&pixel_))) return false;
+            FAILED(device->CreatePixelShader(bytecode,bytecodeSize,nullptr,&pixel_))) return false;
         D3D11_SAMPLER_DESC sampler{};
         sampler.Filter=D3D11_FILTER_MIN_MAG_MIP_POINT;
         sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -41,10 +44,12 @@ class Lr2HybridUpscale {
 #endif
     }
 public:
+    Lr2HybridUpscale() = default;
+    explicit Lr2HybridUpscale(bool easuOnly) : easuOnly_(easuOnly) {}
     void releaseInput() { input_.Reset(); }
     bool enabled() const { return !failed_; }
     void disable() {
-        if (!failed_) OutputDebugStringW(L"LR2 hybrid upscale unavailable. Using Bicubic.\n");
+        if (!failed_ && !easuOnly_) OutputDebugStringW(L"LR2 hybrid upscale unavailable. Using Bicubic.\n");
         failed_=true;
     }
     bool prepare(ID3D11Device* device,ID3D11Texture2D* input,ID3D11Texture2D* output) {

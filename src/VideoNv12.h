@@ -56,43 +56,12 @@ inline void toBgra(const uint8_t* source, int width, int height, Matrix matrix, 
 inline bool pack(const uint8_t* buffer, size_t length, size_t pitch, int width, int height, int alignedHeight,
                  std::vector<uint8_t>& out, int outputWidth = 0, int outputHeight = 0) {
     if (!outputWidth && !outputHeight) { outputWidth = width; outputHeight = height; }
-    if (outputWidth <= 0 || outputHeight <= 0 || outputWidth > 16384 || outputHeight > 16384 ||
-        uint64_t(outputWidth) * outputHeight * 4 > 256ull * 1024 * 1024 ||
+    if (outputWidth <= 0 || outputHeight <= 0 || outputWidth > width || outputHeight > height ||
         (outputWidth & 1) || (outputHeight & 1)) return false;
     if (width <= 0 || height <= 0 || (width & 1) || (height & 1) || pitch < static_cast<size_t>(width) || alignedHeight < height) return false;
     const size_t chromaOffset = pitch * static_cast<size_t>(alignedHeight);
     if (length < chromaOffset + pitch * static_cast<size_t>(height / 2 - 1) + static_cast<size_t>(width)) return false;
     out.resize(bytes(outputWidth, outputHeight));
-    if (outputWidth > width || outputHeight > height) {
-        const auto interpolate = [pitch](const uint8_t* input, uint8_t* output, int sw, int sh,
-                                         int dw, int dh, int channels) {
-            constexpr int unit = 256;
-            const auto position = [](int index, int source, int target) {
-                const auto centered = (int64_t(2 * index + 1) * source * unit) / (2 * target) - unit / 2;
-                return static_cast<int>(std::clamp<int64_t>(centered, 0, int64_t(source - 1) * unit));
-            };
-            const auto mix = [](int a, int b, int weight) { return a * (unit - weight) + b * weight; };
-            for (int y = 0; y < dh; ++y) {
-                const int sy = position(y, sh, dh);
-                const int y0 = sy / unit, y1 = std::min(y0 + 1, sh - 1);
-                const auto* first = input + size_t(y0) * pitch;
-                const auto* second = input + size_t(y1) * pitch;
-                for (int x = 0; x < dw; ++x) {
-                    const int sx = position(x, sw, dw);
-                    const int x0 = sx / unit * channels, x1 = std::min(sx / unit + 1, sw - 1) * channels;
-                    for (int c = 0; c < channels; ++c) {
-                        const int top = mix(first[x0 + c], first[x1 + c], sx % unit);
-                        const int bottom = mix(second[x0 + c], second[x1 + c], sx % unit);
-                        *output++ = static_cast<uint8_t>((mix(top, bottom, sy % unit) + unit * unit / 2) / (unit * unit));
-                    }
-                }
-            }
-        };
-        interpolate(buffer, out.data(), width, height, outputWidth, outputHeight, 1);
-        interpolate(buffer + chromaOffset, out.data() + size_t(outputWidth) * outputHeight,
-                    width / 2, height / 2, outputWidth / 2, outputHeight / 2, 2);
-        return true;
-    }
     if (outputWidth != width || outputHeight != height) {
         // Nearest-neighbor reduction directly from the decoder's padded buffer.
         const auto decimate = [pitch, height, outputHeight](const uint8_t* input, uint8_t* output,

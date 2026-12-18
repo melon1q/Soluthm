@@ -1,5 +1,6 @@
 #pragma once
 #include "VideoBga.h"
+#include "BgaFsr1Upscaler.h"
 #include "BgaRaster.h"
 #include <atomic>
 #include <chrono>
@@ -149,8 +150,10 @@ public:
                 if (video.open(path, scalePercent)) {
                     const bms::VideoFrameSize native{video.width(), video.height()};
                     const auto rgbSize = bms::scaleBgaVideoSize(native.width, native.height, scalePercent, false);
-                    VideoFrameScaler rgbReducer;
-                    std::vector<uint32_t> reducedRgb;
+                    const bool enlarge = scalePercent > 100 && rgbSize != native;
+                    BgaFsr1Upscaler fsr1;
+                    VideoFrameScaler rgbResampler;
+                    std::vector<uint32_t> resampledRgb;
                     // Worker-owned strong references keep normal frame destruction
                     // off the rendering thread. Never write into a published frame:
                     // use_count==1 means this worker's pool is the only owner.
@@ -175,7 +178,7 @@ public:
                         const bool updated = video.update(time*(overrideFps>0?overrideFps/video.frameRate():1),loop);
                         std::shared_ptr<Frame> frame;
                         if (video.ready() && (updated || width != scaledWidth || height != scaledHeight)) {
-                            auto plane = video.sharedNv12();
+                            auto plane = enlarge ? nullptr : video.sharedNv12();
                             if (!legacyFrames && width > 0 && height > 0 &&
                                 VideoBga::fitsSlot(uint64_t(width)*height, plane ? plane->capacity() : 0)) {
                                 for(auto& slot:frames){
@@ -225,11 +228,20 @@ public:
                             bool scaled = true;
                             if (!frame->partial) {
                                 const auto& pixels = video.pixels();
-                                if (!frame->plane && rgbSize != native && bms::VideoFrameSize{width, height} != rgbSize) {
-                                    scaled = rgbReducer.scale(native.width, native.height, pixels,
-                                                              rgbSize.width, rgbSize.height, reducedRgb);
+                                if (enlarge) {
+                                    // A canvas resize can reuse the same enlarged source frame.
+                                    if (updated || resampledRgb.empty()) {
+                                        scaled = fsr1.scale(native, rgbSize, pixels, resampledRgb) ||
+                                                 rgbResampler.scale(native.width, native.height, pixels,
+                                                                    rgbSize.width, rgbSize.height, resampledRgb);
+                                        if (!scaled) resampledRgb.clear();
+                                    }
                                     if (scaled)
-                                        scaled = scaler.scale(source.width, source.height, reducedRgb, width, height, frame->pixels);
+                                        scaled = scaler.scale(source.width, source.height, resampledRgb, width, height, frame->pixels);
+                                } else if (!frame->plane && rgbSize != native && bms::VideoFrameSize{width, height} != rgbSize) {
+                                    scaled = rgbResampler.scale(native.width, native.height, pixels,
+                                                                 rgbSize.width, rgbSize.height, resampledRgb) &&
+                                             scaler.scale(source.width, source.height, resampledRgb, width, height, frame->pixels);
                                 } else {
                                     const auto input = frame->plane ? source : native;
                                     scaled = scaler.scale(input.width, input.height, pixels, width, height, frame->pixels);

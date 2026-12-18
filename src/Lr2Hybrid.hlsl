@@ -21,6 +21,14 @@ float4 vertexMain(uint id : SV_VertexID) : SV_Position {
     return float4(id == 2 ? 3 : -1, id == 1 ? -3 : 1, 0, 1);
 }
 
+float4 easuMain(float4 screen : SV_Position) : SV_Target {
+    uint4 con0, con1, con2, con3;
+    FsrEasuCon(con0, con1, con2, con3, inputSize.x, inputSize.y, inputSize.x, inputSize.y, outputSize.x, outputSize.y);
+    float3 color;
+    FsrEasuF(color, uint2(screen.xy), con0, con1, con2, con3);
+    return float4(color, 1);
+}
+
 float4 cubicWeights(float t) {
     return float4(-0.5*t + t*t - 0.5*t*t*t, 1 - 2.5*t*t + 1.5*t*t*t,
                   0.5*t + 2*t*t - 1.5*t*t*t, -0.5*t*t + 0.5*t*t*t);

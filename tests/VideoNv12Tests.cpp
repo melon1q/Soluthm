@@ -39,9 +39,7 @@ int main() { try {
           packed == std::vector<uint8_t>{1, 3, 11, 13, 102, 103}, "scaled padded NV12 layout");
     check(!pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 3, 2), "odd output width accepted");
     using bms::VideoFrameSize;
-    check(pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 8, 4) &&
-          packed.size() == bytes(8, 4) && packed[8] == 3 && packed[31] == 13 &&
-          packed[34] == 101 && packed[35] == 102, "bilinear padded NV12 layout");
+    check(!pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 8, 4), "NV12 pack must not enlarge");
     using bms::scaleBgaVideoSize;
     check(scaleBgaVideoSize(1920, 1080, 50, true) == VideoFrameSize{960, 540}, "0.5x HD scale");
     check(scaleBgaVideoSize(320, 240, 50, true) == VideoFrameSize{160, 120}, "0.5x SD scale");

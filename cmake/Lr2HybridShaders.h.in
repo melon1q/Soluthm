@@ -3,4 +3,5 @@
 #if BMS_HAS_LR2_HYBRID
 #include "Lr2Hybrid_vertex.h"
 #include "Lr2Hybrid_pixel.h"
+#include "Lr2Hybrid_easu.h"
 #endif

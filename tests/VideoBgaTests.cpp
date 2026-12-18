@@ -24,6 +24,24 @@ int wmain(int argc, wchar_t** argv) {
     AVIFileInit();
     int result = 0;
     try {
+#if BMS_HAS_LR2_HYBRID
+        {
+            // WARP makes the vendored EASU shader test independent of GPU hardware.
+            constexpr bms::VideoFrameSize source{16, 16}, target{32, 32};
+            std::vector<uint32_t> sourcePixels(source.width * source.height);
+            for (int y = 0; y < source.height; ++y)
+                for (int x = 0; x < source.width; ++x)
+                    sourcePixels[y * source.width + x] = x > y / 2 + 3 ? 0xffdfab51u : 0xff18385au;
+            BgaFsr1Upscaler fsr1(D3D_DRIVER_TYPE_WARP);
+            VideoFrameScaler bilinear;
+            std::vector<uint32_t> actual, reference;
+            require(fsr1.scale(source, target, sourcePixels, actual), "FSR1 EASU pass failed");
+            require(bilinear.scale(source.width, source.height, sourcePixels, target.width, target.height, reference),
+                    "bilinear reference failed");
+            require(actual.size() == reference.size() && actual.front() == sourcePixels.front() &&
+                    actual.back() == sourcePixels.back() && actual != reference, "FSR1 EASU edge or color output incorrect");
+        }
+#endif
         bool longMpeg=false;
         for(int i=2;i<argc;++i)if(std::wstring_view(argv[i])==L"--long-mpeg")longMpeg=true;
         const auto root = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path(L"Validation/VideoTests");
@@ -132,7 +150,7 @@ int wmain(int argc, wchar_t** argv) {
                     require(video.waitUntilPrepared(), "upscaled video did not prepare");
                     const auto enlarged = video.frame();
                     require(enlarged && enlarged->sourceWidth == 800 && enlarged->sourceHeight == 600 &&
-                            enlarged->width == 320 && enlarged->height == 240 &&
+                            enlarged->width == 320 && enlarged->height == 240 && !enlarged->plane &&
                             ((enlarged->cpuPixels()[0] >> 16) & 255) > 240, "upscale changed the canvas or first frame");
                 }
                 VideoBga::nv12Output = false;
