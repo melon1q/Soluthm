@@ -5,6 +5,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
     const int scalePercent = gPlaybackJob.bgaVideoScalePercent = gBgaVideoScalePercent;
     const int sharpening = gPlaybackJob.bgaSharpening = gBgaSharpening;
+    const int fpsLimit = gPlaybackJob.bgaVideoFps = gBgaVideoFps;
     const auto replay=gReplay;
     const auto retry=gRetry;
     const auto pitch=gPlayPitch;
@@ -20,7 +21,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     // LR2 can suppress BGA in its play skin. The UI will know after the scene is loaded.
     const bool prepareVideo=playBgaImagesVisible()&&!waitingForLr2Play();
     const auto cache=gNormalizePlay?gSettingsFile.parent_path():std::filesystem::path{};
-    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,scalePercent,sharpening,loader=gAudio.makeSongLoader()]() mutable {
+    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,scalePercent,sharpening,fpsLimit,loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -56,13 +57,13 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 const auto chart=std::make_shared<const bms::Chart>(std::move(parsed));gPlaybackJob.publish(chart);
                 PostMessageW(gWindow,WM_PLAY_CHART_READY,generation,0);
                 begin=PlaybackLoadJob::Clock::now();
-                gBgaVideos.configure(*chart,scalePercent,sharpening);
+                gBgaVideos.configure(*chart,scalePercent,sharpening,fpsLimit);
                 if(prepareVideo&&!gLoadCancelled){
                     gBgaVideos.start(width,height);
                     gBgaVideos.waitUntilPrepared(&gLoadCancelled);
                     if(gBgaVideos.failures())gPlaybackJob.partial+=L"디코딩할 수 없는 BGA 영상 "+std::to_wstring(gBgaVideos.failures())+L"개 ";
                     if(!gLoadCancelled&&!gBgaVideos.declared()&&!chart->fallbackVideo.empty())
-                        gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps,0,scalePercent,sharpening);
+                        gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps,0,scalePercent,sharpening,fpsLimit);
                 }else gPlaybackJob.videoDeferred=gBgaVideos.declared()||!chart->fallbackVideo.empty();
                 gPlaybackJob.videoMs=PlaybackLoadJob::elapsed(begin);
                 size_t failures{};begin=PlaybackLoadJob::Clock::now();

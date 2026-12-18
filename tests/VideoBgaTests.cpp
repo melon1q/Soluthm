@@ -24,6 +24,24 @@ int wmain(int argc, wchar_t** argv) {
     AVIFileInit();
     int result = 0;
     try {
+        {
+            using namespace std::chrono_literals;
+            using Cadence = bms::BgaVideoCadence;
+            const auto start = Cadence::Clock::time_point{} + 1s;
+            for (int fps : bms::bgaVideoFpsOptions) {
+                Cadence cadence(fps);
+                int requests = 0;
+                for (int i = 0; i < 240; ++i)
+                    requests += cadence.shouldRequest(i / 120.0, start + 1'000'000'000ns * i / 240);
+                require(requests == (fps ? fps : 240), "video FPS cap did not follow the wall clock");
+            }
+            Cadence cadence(15);
+            require(cadence.shouldRequest(0.5, start) && !cadence.shouldRequest(0.51, start + 1ms),
+                    "limited video accepted an early update");
+            require(cadence.shouldRequest(0.0, start + 2ms), "rewind was throttled");
+            require(cadence.shouldRequest(0.0, start + 3ms, true), "forced video resize or event was throttled");
+            require(cadence.shouldRequest(3.0, start + 4ms), "forward seek was throttled");
+        }
 #if BMS_HAS_LR2_HYBRID
         {
             // WARP makes the vendored EASU shader test independent of GPU hardware.

@@ -26,6 +26,7 @@ struct PlaybackLoadJob {
     size_t peakWorkingSet{},peakPrivate{},pcmBytes{};
     int bgaVideoScalePercent = 100;
     int bgaSharpening{};
+    int bgaVideoFps{};
     bool active{},applied{},consumed{},gpuReady{},painted{},reported{},serial{},videoDeferred{};
     void begin(const std::filesystem::path& file){
         // Previous worker must already be joined before reuse.

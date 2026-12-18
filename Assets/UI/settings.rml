@@ -69,6 +69,7 @@
 <div class="description" id="help-text-lane-hidden">판정선 위의 노트를 가립니다.</div>
 <div class="row"><label for="bga-video-resolution">BGA 영상 해상도 배율</label><div class="ctl"><select id="bga-video-resolution"></select></div></div>
 <div class="row"><label for="bga-sharpening">BGA 샤프닝 강도</label><div class="ctl"><select id="bga-sharpening"></select></div></div>
+<div class="row"><label for="bga-video-fps">BGA 영상 FPS 제한</label><div class="ctl"><select id="bga-video-fps"></select></div></div>
 <div class="row"><label for="game-brightness">BGA 밝기</label><div class="ctl"><input id="game-brightness" type="range" min="0" max="100" step="10" value="0" /><div id="game-brightness-value" class="range-value">0%</div></div></div>
 <h3>레인 · 보조 옵션</h3>
 <div class="row"><label for="game-lane-option">레인 옵션 (1P)</label><div class="ctl"><select id="game-lane-option"></select></div></div>
@@ -100,6 +101,10 @@
 <div class="row"><label for="graphics-fps">목표 FPS</label><div class="ctl"><select id="graphics-fps"></select></div></div>
 <div class="row"><label for="custom-fps">사용자 지정 FPS</label><div class="ctl"><input id="custom-fps" type="range" min="1" max="1500" step="1" /><div id="custom-fps-value" class="range-value"></div></div></div>
 <div class="row"><label for="select-fps">선곡 화면 FPS</label><div class="ctl"><select id="select-fps"></select></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-select-power-saving">선곡 화면 절전 모드 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="select-power-saving"></select></div></div>
+<div class="description" id="help-text-select-power-saving">선곡 화면에서 입력이 없으면 FPS를 낮추고, 입력하면 정상 FPS로 복귀합니다.</div>
+<div class="row"><label for="select-power-delay">절전 모드 작동 대기 시간</label><div class="ctl"><select id="select-power-delay"></select></div></div>
+<div class="row"><label for="select-power-fps">절전 모드 FPS 제한</label><div class="ctl"><select id="select-power-fps"></select></div></div>
 <div class="row"><label>저지연 기능</label><div class="ctl"><select id="low-latency" style="display:none"></select><div class="seg"><button id="low-latency:0">끔</button><button id="low-latency:1">NVIDIA Reflex</button></div></div></div>
 <h3>렌더링</h3>
 <div class="row"><label for="gpu-enabled">GPU 사용</label><div class="ctl"><input id="gpu-enabled" type="checkbox" /></div></div>

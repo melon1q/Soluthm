@@ -15,6 +15,10 @@ int readSettingValue(int id) {
     case ID_GAUGE_AUTO_SHIFT: return gGaugeAutoShift;
     case ID_GAUGE_SHIFT_BOTTOM: return gGaugeShiftBottom;
     case ID_SELECT_FPS: return gSelectFrameClock.setting();
+    case ID_SELECT_POWER_SAVING: return gSelectPowerSaving;
+    case ID_SELECT_POWER_DELAY: return gSelectPowerDelay;
+    case ID_SELECT_POWER_FPS: return gSelectPowerFps;
+    case ID_BGA_VIDEO_FPS: return gBgaVideoFps;
     case ID_SKIN_JUDGEMENT_MODE:return gSkinJudgementMode;
     case ID_SKIN_COMBO_MODE:return gSkinComboMode;
     case ID_JUDGE_POSITION: return gJudgeLineOffset;
@@ -101,6 +105,10 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_GAUGE_AUTO_SHIFT: gGaugeAutoShift = value; break; // takes effect from the next play
     case ID_GAUGE_SHIFT_BOTTOM: gGaugeShiftBottom = value; break;
     case ID_SELECT_FPS: gSelectFrameClock.setFps(value); gSelectMonitorCheck = {}; break;
+    case ID_SELECT_POWER_SAVING: gSelectPowerSaving = value != 0; break;
+    case ID_SELECT_POWER_DELAY: gSelectPowerDelay = value; break;
+    case ID_SELECT_POWER_FPS: gSelectPowerFps = value; break;
+    case ID_BGA_VIDEO_FPS: gBgaVideoFps = value; break;
     case ID_SKIN_JUDGEMENT_MODE:case ID_SKIN_COMBO_MODE:
         value=1;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -243,7 +251,9 @@ HWND settingControl(int id) {
     switch (id) {
     case ID_FPS: return gFpsChoice; case ID_SPEED: return gSpeedChoice;
     case ID_JUDGE_POSITION: return gJudgePosition; case ID_LANE_TRANSPARENCY: return gLaneTransparencySlider;
-    case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: return GetDlgItem(gSettingsWindow, id);
+    case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
+    case ID_SELECT_POWER_SAVING: case ID_SELECT_POWER_DELAY: case ID_SELECT_POWER_FPS:
+        return GetDlgItem(gSettingsBody, id);
     case ID_BGA_DARKNESS: return gBgaDarknessChoice; case ID_LANE_COVER: return gLaneCoverSlider;
     case ID_SCREEN_MODE: return gScreenModeChoice; case ID_GEAR_POSITION: return gGearChoice;
     case ID_COMPOSITION: return gCompositionChoice; case ID_DIRECT_COMPOSITION: return gDirectCompositionChoice;
@@ -319,6 +329,11 @@ void refreshSettingControls(int id) {
         if (id == ID_NOTE_HEIGHT) option = 0;
         if (id == ID_SCREEN_MODE) option = 2 - value;
         if (id == ID_SOUND_BUFFER) option = int(std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), value) - SOUND_BUFFER_OPTIONS.begin());
+        if (id == ID_BGA_VIDEO_FPS || id == ID_SELECT_POWER_DELAY || id == ID_SELECT_POWER_FPS) {
+            const auto count = SendMessageW(control, CB_GETCOUNT, 0, 0);
+            for (int i = 0; i < count; ++i)
+                if (SendMessageW(control, CB_GETITEMDATA, i, 0) == value) { option = i; break; }
+        }
         if (id == ID_BGA_VIDEO_RESOLUTION) {
             const auto found = std::find_if(bms::bgaVideoScaleOptions.begin(), bms::bgaVideoScaleOptions.end(),
                                             [value](const auto& entry) { return entry.first == value; });

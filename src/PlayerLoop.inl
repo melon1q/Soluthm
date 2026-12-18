@@ -43,7 +43,7 @@ bool handleSettingsShortcut(const MSG& message) {
 bool selectSceneAnimating() {
     return gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        || gLr2SelectActive
+        || gLr2SelectActive || (gSelectFrameClock.idle() && gSkinApplication.animating())
 #endif
         ;
 }
@@ -51,6 +51,7 @@ bool selectSceneAnimating() {
 int runPlayerLoop() {
     MSG message{};
     bool running = true;
+    std::optional<POINT> lastPointerPosition;
     while (running) {
         auto& latencyControl = gCompositionPresenter.lowLatency();
         bool latencyFrame = false;
@@ -66,6 +67,17 @@ int runPlayerLoop() {
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
+            if (gSelectPowerSaving && !gPlaying && !gShowingResult && !gLoading) {
+                if (message.message == WM_MOUSEMOVE || message.message == WM_NCMOUSEMOVE) {
+                    if (!lastPointerPosition || message.pt.x != lastPointerPosition->x || message.pt.y != lastPointerPosition->y)
+                        gLastSelectActivity = SelectFrameClock::Clock::now();
+                    lastPointerPosition = message.pt;
+                } else if ((message.message >= WM_KEYFIRST && message.message <= WM_KEYLAST) ||
+                           (message.message >= WM_MOUSEFIRST && message.message <= WM_MOUSELAST) ||
+                           message.message == WM_INPUT || message.message == WM_ACTIVATE) {
+                    gLastSelectActivity = SelectFrameClock::Clock::now();
+                }
+            }
             if (handleSettingsShortcut(message)) continue;
             if (handleScreenshotShortcut(message)) continue;
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }
@@ -143,18 +155,27 @@ int runPlayerLoop() {
             // consume the reserved permit itself. Never invoke SDK Sleep twice.
             if (!latencyFrame && (gPaused || !gFramePacer.due())) retryPendingGpuOutput();
         }
-        if (!gPlaying && !gShowingResult && !gLoading) {
+        const bool browsing = !gPlaying && !gShowingResult && !gLoading;
+        const bool listMoving = browsing && songListMoving();
+        int idleFps = 0;
+        if (browsing) {
+            const auto selectNow = SelectFrameClock::Clock::now();
+            const bool eligible = gSelectPowerSaving && !gStartupSplash && !gSettingsWindow && !listMoving && !gControls.pending();
+            if (!eligible || gLastSelectActivity == SelectFrameClock::Clock::time_point{}) gLastSelectActivity = selectNow;
+            idleFps = SelectFrameClock::idleLimit(selectNow, gLastSelectActivity, eligible, gSelectPowerDelay, gSelectPowerFps);
+            gSelectFrameClock.setIdleFps(idleFps);
             tickBrowseMedia();
             // Select frames follow the select FPS setting (60, 120 or the monitor), not the play frame target.
             // The same clock drives held UP/DOWN and the list slide, so the list moves before it is drawn.
             followSelectMonitor();
-            const bool listMoving = songListMoving();
             if ((listMoving || selectSceneAnimating()) && gSelectFrameClock.due(SelectFrameClock::Clock::now())) {
                 gSelectFrameClock.advance(SelectFrameClock::Clock::now());
                 if (listMoving) tickSongListAnimations();
                 if (selectSceneAnimating()) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
             }
         } else {
+            gLastSelectActivity = {};
+            gSelectFrameClock.setIdleFps(0);
             if (gSongListHeldKey || gSongListScroll.animating) tickSongListAnimations(); // drops both
             gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();
         }
@@ -201,15 +222,17 @@ int runPlayerLoop() {
             MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
 #endif
         } else {
-            const bool hasFrameDrivenBrowseWork = gSongPreviewEnabled || selectSceneAnimating() ||
-                (!gPlaying && !gShowingResult && !gLoading && songListMoving());
+            const bool hasFrameDrivenBrowseWork = browsing && (selectSceneAnimating() || listMoving);
             const bool browseWorkerPending = !gLoading && !gShowingResult &&
                 (gSongPreview.retiring() || !gBrowseReplayLookup.empty() || gReplayStore.hasPendingDisplaySlots() ||
                  (!gSettingsWindow && gSongIndexWorker.hasPending()));
-            const bool hasPeriodicBrowseWork = hasFrameDrivenBrowseWork || browseWorkerPending;
-            DWORD waitMs = hasFrameDrivenBrowseWork ? std::min<DWORD>(33, gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now())) :
-                browseWorkerPending ? 33 :
+            const bool previewPolling = browsing && gSongPreviewEnabled;
+            const bool hasPeriodicBrowseWork = hasFrameDrivenBrowseWork || browseWorkerPending || previewPolling;
+            DWORD waitMs = hasFrameDrivenBrowseWork ? gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now()) :
                 gShowResourceUsage ? 500 : INFINITE;
+            if (idleFps && !waitMs && !gSelectFrameClock.due(SelectFrameClock::Clock::now())) waitMs = 1;
+            if (previewPolling) waitMs = std::min<DWORD>(waitMs, idleFps ? 33 : 16);
+            if (browseWorkerPending) waitMs = std::min<DWORD>(waitMs, 33);
             if (gControls.pending()) waitMs = std::min<DWORD>(waitMs, 10); // a held option button repeats
             // A frame Present rejected has no handle to wait on; offer it again shortly.
             const bool rejected = selectSkinOnScreen() && gCompositionPresenter.presentationRejected();

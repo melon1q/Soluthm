@@ -314,6 +314,7 @@ constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_STA
 constexpr int ID_AUTO_SCRATCH_2P=1300,ID_BGA_AUTO_ONLY=1301;
 constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304,ID_DP_OPTION=1305;
 constexpr int ID_GAUGE_AUTO_SHIFT=1306,ID_GAUGE_SHIFT_BOTTOM=1307,ID_BGA_VIDEO_RESOLUTION=1308,ID_BGA_SHARPENING=1309;
+constexpr int ID_BGA_VIDEO_FPS=1310,ID_SELECT_POWER_SAVING=1311,ID_SELECT_POWER_DELAY=1312,ID_SELECT_POWER_FPS=1313;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -693,6 +694,7 @@ std::wstring gFullscreenDevice;
 int gBgaBrightness = 50;
 int gBgaVideoScalePercent = 100;
 int gBgaSharpening{};
+int gBgaVideoFps{};
 bool gBgaAutoOnly{}; // LR2 button 72's AUTOPLAY ONLY: a play shows the BGA only when it is an autoplay
 int bgaShownBrightness() { return gBgaAutoOnly && !gAutoplay ? 0 : gBgaBrightness; }
 std::array<HWND, 8> gColorChoices{};
@@ -1051,6 +1053,10 @@ constexpr auto titleFadeDuration = std::chrono::milliseconds(250);
 double gNoteSpeed = 1.0;
 bms::HiSpeedFix gHiSpeedFix{bms::HiSpeedFix::Off};
 SelectFrameClock gSelectFrameClock;
+SelectFrameClock::Clock::time_point gLastSelectActivity{};
+bool gSelectPowerSaving{};
+int gSelectPowerDelay = SelectFrameClock::defaultPowerSavingDelay;
+int gSelectPowerFps = SelectFrameClock::defaultPowerSavingFps;
 // Hi-speed of the play: the practice override or the setting, times the HI-SPEED FIX scale of the chart.
 double playHiSpeedScale(const bms::Chart& chart) {
     static const bms::Chart* cached{};static std::size_t cachedNotes{};static bms::HiSpeedFix cachedFix{};static double scale=1;
@@ -1566,6 +1572,14 @@ void loadDisplaySettings() {
     gNoteSpeed = std::clamp(static_cast<double>(speed) / 4.0, 0.5, 10.0);
     gHiSpeedFix = static_cast<bms::HiSpeedFix>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"HiSpeedFix", 0, gSettingsFile.c_str())), 0, bms::hiSpeedFixCount - 1));
     gSelectFrameClock.setFps(static_cast<int>(GetPrivateProfileIntW(L"Display", L"SelectFPS", SelectFrameClock::defaultFps, gSettingsFile.c_str())));
+    gSelectPowerSaving = GetPrivateProfileIntW(L"Display", L"SelectPowerSaving", 0, gSettingsFile.c_str()) != 0;
+    const auto readOption = [&](const wchar_t* key, const auto& options, int fallback) {
+        const int value = static_cast<int>(GetPrivateProfileIntW(L"Display", key, fallback, gSettingsFile.c_str()));
+        return std::find(options.begin(), options.end(), value) == options.end() ? fallback : value;
+    };
+    gSelectPowerDelay = readOption(L"SelectPowerDelay", SelectFrameClock::powerSavingDelays, SelectFrameClock::defaultPowerSavingDelay);
+    gSelectPowerFps = readOption(L"SelectPowerFPS", SelectFrameClock::powerSavingRates, SelectFrameClock::defaultPowerSavingFps);
+    gBgaVideoFps = bms::normalizeBgaVideoFps(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BgaVideoFPS", 0, gSettingsFile.c_str())));
     gJudgementProfile = JudgementProfile::Normal;
     gGrooveGaugeMode = static_cast<GrooveGaugeMode>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GrooveGaugeMode", 0, gSettingsFile.c_str())), 0, grooveGaugeModeCount - 1));
     gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
@@ -1678,6 +1692,10 @@ void saveDisplaySettings() {
     profile.write(L"Display", L"SpeedSteps", speed.c_str());
     profile.write(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str());
     profile.write(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.setting()).c_str());
+    profile.write(L"Display", L"SelectPowerSaving", gSelectPowerSaving ? L"1" : L"0");
+    profile.write(L"Display", L"SelectPowerDelay", std::to_wstring(gSelectPowerDelay).c_str());
+    profile.write(L"Display", L"SelectPowerFPS", std::to_wstring(gSelectPowerFps).c_str());
+    profile.write(L"Display", L"BgaVideoFPS", std::to_wstring(gBgaVideoFps).c_str());
     profile.write(L"Gameplay", L"JudgementProfile", judgementProfile.c_str());
     profile.write(L"Gameplay", L"GrooveGaugeMode", grooveGaugeMode.c_str());
     profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
@@ -3713,7 +3731,7 @@ void startDeferredPlayBgaVideo(const bms::Chart& chart,int width,int height) {
     try{
         if(gBgaVideos.declared())gBgaVideos.start(width,height,gPlayhead,gPoorBgaStart);
         else if(!chart.fallbackVideo.empty())gVideoBga.open(chart.fallbackVideo,width,height,true,chart.videoFps,
-            std::max(0.0,gPlayhead-gBgaVideoStartSeconds),gPlaybackJob.bgaVideoScalePercent,gPlaybackJob.bgaSharpening);
+            std::max(0.0,gPlayhead-gBgaVideoStartSeconds),gPlaybackJob.bgaVideoScalePercent,gPlaybackJob.bgaSharpening,gPlaybackJob.bgaVideoFps);
     }catch(const std::exception&){OutputDebugStringW(L"Soluthm: deferred BGA video could not start.\n");}
 }
 bool deferredBgaRaster{};

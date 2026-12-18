@@ -394,7 +394,7 @@ void resetPlayState(const bms::Chart& chart) {
     const auto bgaCanvas=playBgaCanvas();
     startPlayBgaRaster(chart, false);
     if (playBgaImagesVisible() && !chart.fallbackVideo.empty()) {
-        gVideoBga.request(std::max(0.0, gPlayhead - gBgaVideoStartSeconds), bgaCanvas.right, bgaCanvas.bottom);
+        gVideoBga.request(std::max(0.0, gPlayhead - gBgaVideoStartSeconds), bgaCanvas.right, bgaCanvas.bottom, true);
         gVideoBga.waitUntilPrepared();
     }
     releaseBgaBackplate();

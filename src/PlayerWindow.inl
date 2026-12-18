@@ -466,7 +466,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
-        if(wParam==ID_SKIN_ANIMATION){if(!gPlaying)InvalidateRect(window,nullptr,FALSE);return 0;}
+        if (wParam == ID_SKIN_ANIMATION) {
+            // The select clock owns idle animation redraws. Other screens keep this timer.
+            if (!gPlaying && (!gSelectFrameClock.idle() || gLoading || gShowingResult))
+                InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         if(wParam==ID_LR2_SELECT_FADE) {
             KillTimer(window,ID_LR2_SELECT_FADE);
             // The song starts only if it is still the one chosen; otherwise the select screen comes back.

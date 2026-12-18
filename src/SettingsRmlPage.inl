@@ -58,6 +58,13 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_SELECT_FPS) { add(60,L"60 FPS"); add(120,L"120 FPS"); add(SelectFrameClock::monitorFps,L"모니터 주사율"); }
     else if (id == ID_BGA_VIDEO_RESOLUTION) { for (const auto& [value, label] : bms::bgaVideoScaleOptions) add(value, label); }
     else if (id == ID_BGA_SHARPENING) { for (int i = 0; i <= bms::bgaSharpeningMax; ++i) add(i, bms::bgaSharpeningLabels[i]); }
+    else if (id == ID_BGA_VIDEO_FPS) { for (int fps : bms::bgaVideoFpsOptions) add(fps, fps ? std::to_wstring(fps)+L" FPS" : L"원본"); }
+    else if (id == ID_SELECT_POWER_SAVING) { add(0,L"끔"); add(1,L"켬"); }
+    else if (id == ID_SELECT_POWER_DELAY) {
+        for (int seconds : SelectFrameClock::powerSavingDelays)
+            options.emplace_back(std::to_string(seconds), std::to_string(seconds) + settingsText("초"));
+    }
+    else if (id == ID_SELECT_POWER_FPS) { for (int fps : SelectFrameClock::powerSavingRates) add(fps,std::to_wstring(fps)+L" FPS"); }
     else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");
     else if (id == ID_NOTE_HEIGHT) add(36,L"36 px");
     else if (id == ID_JUDGEMENT_PROFILE) { int i=0; for(auto s:{L"BASIC",L"EASY",L"NORMAL",L"HARD"}) add(i++,s); }

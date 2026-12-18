@@ -476,6 +476,16 @@ int main(int argc, char** argv) {
             clock.advance(frame);
             clock.followMonitor(240);
             require(!clock.due(frame),"an unchanged monitor rate keeps the frame grid");
+            using namespace std::chrono_literals;
+            require(SelectFrameClock::idleLimit(frame+29s,frame,true,30,15)==0 &&
+                    SelectFrameClock::idleLimit(frame+30s,frame,true,30,15)==15 &&
+                    SelectFrameClock::idleLimit(frame+60s,frame,false,30,15)==0,"idle timeout and eligibility");
+            clock.setIdleFps(15);
+            require(clock.fps()==15 && clock.setting()==SelectFrameClock::monitorFps && clock.due(frame),"power saving keeps the configured FPS");
+            clock.advance(frame);
+            require(!clock.due(frame+65ms) && clock.due(frame+67ms),"15 FPS idle cadence");
+            clock.setIdleFps(0);
+            require(clock.fps()==240 && clock.due(frame+1ms),"input can restore monitor cadence immediately");
             clock.setFps(120);
             const auto start=SelectFrameClock::Clock::now();
             require(clock.fps()==120&&clock.due(start)&&clock.waitMilliseconds(start)==0,"first select frame is due at once");

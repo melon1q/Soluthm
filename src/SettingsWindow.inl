@@ -44,7 +44,7 @@ void scrollSettings(HWND window, int position) {
     const int viewportHeight = std::max(1, static_cast<int>(client.bottom) - 174);
     MoveWindow(gSettingsBody, 0, 96, client.right, viewportHeight, TRUE);
     const int pageHeight = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-        gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530;
+        gSettingsCategory == 1 ? 660 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530;
     const int contentHeight = pageHeight - 96;
     gSettingsScroll = std::clamp(position, 0, std::max(0, contentHeight - viewportHeight));
     SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
@@ -250,7 +250,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         case SB_THUMBTRACK: case SB_THUMBPOSITION: position = info.nTrackPos; break;
         case SB_TOP: position = 0; break;
         case SB_BOTTOM: position = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-            gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530; break;
+            gSettingsCategory == 1 ? 660 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530; break;
         }
         scrollSettings(window, position); return 0;
     }
@@ -285,6 +285,18 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(slider, TBM_SETPOS, TRUE, value);
             display = settingsControl(window, L"STATIC", (std::to_wstring(value) + L"%").c_str(), 0, 0, 650, y + 32, 70, 24);
         };
+        const auto performanceChoice = [&](const wchar_t* title, int id, int x, int y, const auto& values, const auto& label) {
+            settingsControl(window,L"STATIC",title,0,0,x,y,250,24);
+            const HWND combo = settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,id,x,y+26,250,160);
+            for (int value : values) {
+                const auto name = label(value);
+                const auto index = SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name.c_str()));
+                if (index < 0) continue;
+                SendMessageW(combo,CB_SETITEMDATA,index,value);
+                if (value == readSettingValue(id)) SendMessageW(combo,CB_SETCURSEL,index,0);
+            }
+        };
+        const auto fpsLabel = [](int fps) { return fps ? std::to_wstring(fps)+L" FPS" : L"원본"; };
         heading(L"화면", 24, 96, 710);
         settingsControl(window, L"STATIC", L"프레임 목표", 0, 0, 24, 140, 250, 24);
         gFpsChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_FPS, 24, 166, 250, 220);
@@ -346,6 +358,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         for(const auto* label:lr2UpscaleLabels)
             SendMessageW(gLr2UpscaleChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
         SendMessageW(gLr2UpscaleChoice,CB_SETCURSEL,int(gLr2UpscaleFilter),0);
+        performanceChoice(L"선곡 화면 절전 모드",ID_SELECT_POWER_SAVING,400,478,std::array{0,1},
+                          [](int on) { return std::wstring(on ? L"켬" : L"끔"); });
+        performanceChoice(L"절전 모드 작동 대기 시간",ID_SELECT_POWER_DELAY,24,542,SelectFrameClock::powerSavingDelays,
+                          [](int seconds) { return std::to_wstring(seconds)+L"초"; });
+        performanceChoice(L"절전 모드 FPS 제한",ID_SELECT_POWER_FPS,400,542,SelectFrameClock::powerSavingRates,fpsLabel);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -368,6 +385,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         for (const auto* label : bms::bgaSharpeningLabels)
             SendMessageW(bgaSharpening, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
         SendMessageW(bgaSharpening, CB_SETCURSEL, gBgaSharpening, 0);
+        performanceChoice(L"BGA 영상 FPS 제한",ID_BGA_VIDEO_FPS,24,385,bms::bgaVideoFpsOptions,fpsLabel);
         settingsControl(window, L"STATIC", L"노트 배속", 0, 0, 400, 194, 330, 24);
         gSpeedChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_SPEED, 400, 220, 330, 300);
         for (int steps = 2; steps <= 40; ++steps) {
@@ -648,6 +666,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             else if (id == ID_BGA_VIDEO_RESOLUTION) {
                 if (selection >= static_cast<int>(bms::bgaVideoScaleOptions.size())) return 0;
                 value = bms::bgaVideoScaleOptions[selection].first;
+            }
+            else if (id == ID_BGA_VIDEO_FPS || id == ID_SELECT_POWER_DELAY || id == ID_SELECT_POWER_FPS) {
+                const auto data = SendMessageW(reinterpret_cast<HWND>(lParam),CB_GETITEMDATA,selection,0);
+                if (data == CB_ERR) return 0;
+                value = static_cast<int>(data);
             }
             else if (id == ID_SCREEN_MODE) value = 2 - selection;
             else if (id == ID_SOUND_BUFFER) {

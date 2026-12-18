@@ -462,6 +462,8 @@ void feedController(const bms::controller::State& state) {
     const bool any = state.start || state.select || state.scratch[0] || state.scratch[1] ||
         std::any_of(state.lanes.begin(), state.lanes.end(), [](bool held) { return held; });
     if (!any && !fed) return;
+    if (gSelectPowerSaving && !gPlaying && !gShowingResult && !gLoading)
+        gLastSelectActivity = SelectFrameClock::Clock::now();
     fed = any;
     bms::input::Commands commands;
     syncControlScreen(commands);

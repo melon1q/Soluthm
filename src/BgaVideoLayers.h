@@ -5,6 +5,8 @@
 #include "ChartOptions.h"
 #include <array>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -17,10 +19,10 @@ class BgaVideoLayers {
     std::thread worker_;
     mutable std::mutex mutex_;
     std::condition_variable changed_;
-    bool stop_{true},declared_{};
+    bool stop_{true},declared_{},forceFrame_{};
     std::atomic_bool stopping_{true};
     double time_{},poorTime_=-1;
-    int width_{},height_{},scalePercent_{100},sharpening_{};
+    int width_{},height_{},scalePercent_{100},sharpening_{},fpsLimit_{};
     uint64_t request_{},completed_{};
     size_t failures_{},resident_{};
     const bms::BgaEvent* active(int layer,double time) const {
@@ -36,9 +38,10 @@ class BgaVideoLayers {
         std::array<std::unordered_map<std::wstring,Player>,4> players;
         std::unordered_set<std::wstring> failed;
         const int mode=bms::forcedOptions(*chart_).bgaMode;
+        std::array<std::optional<double>, 4> previousStart;
         for(;;){
-            double time,poor;int width,height;uint64_t serial;
-            {std::unique_lock lock(mutex_);changed_.wait(lock,[&]{return stop_||request_!=completed_;});if(stop_)break;time=time_;poor=poorTime_;width=width_;height=height_;serial=request_;}
+            double time,poor;int width,height;uint64_t serial;bool forceFrame;
+            {std::unique_lock lock(mutex_);changed_.wait(lock,[&]{return stop_||request_!=completed_;});if(stop_)break;time=time_;poor=poorTime_;width=width_;height=height_;serial=request_;forceFrame=std::exchange(forceFrame_,false);}
             std::array<std::vector<std::wstring>,4> wanted;
             for(int layer=0;layer<4;++layer){
                 const auto add=[&](const std::wstring& id){const auto file=chart_->bitmaps.find(id);if(file!=chart_->bitmaps.end()&&isVideo(file->second)&&std::find(wanted[layer].begin(),wanted[layer].end(),id)==wanted[layer].end())wanted[layer].push_back(id);};
@@ -56,7 +59,7 @@ class BgaVideoLayers {
                 auto& player=players[layer][id];
                 if(!player){
                     auto candidate=std::make_unique<AsyncVideoBga>();
-                    const auto prepare=[&](const std::filesystem::path& path){candidate->open(path,1,1,false,chart_->videoFps,0,scalePercent_,sharpening_);return candidate->waitUntilPrepared(&stopping_);};
+                    const auto prepare=[&](const std::filesystem::path& path){candidate->open(path,1,1,false,chart_->videoFps,0,scalePercent_,sharpening_,fpsLimit_);return candidate->waitUntilPrepared(&stopping_);};
                     const auto original=chart_->bitmaps.at(id);bool ok=prepare(original);
                     if(stopping_.load())return;
                     if(!ok)for(const auto* ext:{L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpeg",L".mpg",L".m1v",L".m2v"}){
@@ -70,9 +73,13 @@ class BgaVideoLayers {
                 const auto* event=active(layer,time);const double start=layer==1&&poor>=0?poor:(event?event->timeSeconds:0);
                 int w=width,h=height;
                 if(mode>0)if(const auto frame=player->frame()){const double scale=mode==2?.8:1;w=std::max(1,int(frame->nativeWidth*scale));h=std::max(1,int(frame->nativeHeight*scale));}
-                player->request(std::max(0.0,time-start),w,h);player->waitUntilPrepared(&stopping_);
+                player->request(std::max(0.0,time-start),w,h,forceFrame||previousStart[layer]!=start);
+                player->waitUntilPrepared(&stopping_);
+                previousStart[layer]=start;
                 output[layer]={id,start,player->frame()};
             }
+            for (size_t layer = 0; layer < output.size(); ++layer)
+                if (!output[layer].frame) previousStart[layer].reset();
             {std::lock_guard lock(mutex_);output_=std::move(output);resident_=0;for(const auto& layer:players)resident_+=layer.size();completed_=serial;}
             changed_.notify_all();
         }
@@ -86,12 +93,13 @@ public:
     bool declared()const{return declared_;}
     void reset(){
         stopping_=true;{std::lock_guard lock(mutex_);stop_=true;}changed_.notify_all();if(worker_.joinable())worker_.join();
-        chart_.reset();for(auto& e:events_)e.clear();output_={};failures_=resident_=0;declared_=false;request_=completed_=0;poorTime_=-1;
+        chart_.reset();for(auto& e:events_)e.clear();output_={};failures_=resident_=0;declared_=false;request_=completed_=0;poorTime_=-1;forceFrame_=false;
     }
-    void configure(const bms::Chart& chart, int scalePercent = 100, int sharpening = 0){
+    void configure(const bms::Chart& chart, int scalePercent = 100, int sharpening = 0, int fpsLimit = 0){
         reset();
         scalePercent_ = scalePercent;
         sharpening_ = sharpening;
+        fpsLimit_ = fpsLimit;
         const auto add=[&](const bms::BgaEvent& event){
             events_[static_cast<int>(event.layer)].push_back(event);
             const auto file=chart.bitmaps.find(bms::assetId(chart,event.imageId));
@@ -130,7 +138,7 @@ public:
         }
         std::unique_lock lock(mutex_);
         const bool fresh=wait||time_!=time||width_!=width||height_!=height||poorTime_!=poorTime;
-        time_=time;width_=width;height_=height;poorTime_=poorTime;
+        time_=time;width_=width;height_=height;poorTime_=poorTime;forceFrame_|=wait;
         const auto serial=fresh?++request_:request_;
         if(fresh)changed_.notify_all();
         if(wait)changed_.wait(lock,[&]{return stop_||completed_>=serial;});

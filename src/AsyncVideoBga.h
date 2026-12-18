@@ -1,6 +1,7 @@
 #pragma once
 #include "VideoBga.h"
 #include "BgaFsr1Upscaler.h"
+#include "BgaVideoCadence.h"
 #include "BgaRaster.h"
 #include <atomic>
 #include <chrono>
@@ -124,8 +125,19 @@ private:
     bool stopping_{true}, finished_{};
     double desiredTime_{};
     int desiredWidth_{}, desiredHeight_{};
+    bms::BgaVideoCadence cadence_;
     uint64_t request_{}, completed_{}, observed_{};
     std::shared_ptr<const Frame> latest_;
+
+    bool enqueue(double time, int width, int height, bool force) {
+        const bool urgent = force || width != desiredWidth_ || height != desiredHeight_;
+        if (!cadence_.shouldRequest(time, bms::BgaVideoCadence::Clock::now(), urgent)) return false;
+        desiredTime_ = time;
+        desiredWidth_ = width;
+        desiredHeight_ = height;
+        ++request_;
+        return true;
+    }
 public:
     ~AsyncVideoBga() { reset(); }
     void reset() {
@@ -137,10 +149,14 @@ public:
         finished_ = false;
     }
     bool open(const std::filesystem::path& path, int width = 1280, int height = 720, bool loop = true,
-              double overrideFps = 0, double initialTime = 0, int scalePercent = 100, int sharpening = 0) {
+              double overrideFps = 0, double initialTime = 0, int scalePercent = 100, int sharpening = 0, int fpsLimit = 0) {
         reset();
-        { std::lock_guard lock(mutex_); stopping_ = false; desiredTime_ = initialTime;
-          desiredWidth_ = width; desiredHeight_ = height; ++request_; }
+        {
+            std::lock_guard lock(mutex_);
+            stopping_ = false;
+            cadence_ = bms::BgaVideoCadence(fpsLimit);
+            enqueue(initialTime, width, height, true);
+        }
         worker_ = std::thread([this, path, loop, overrideFps, scalePercent, sharpening] {
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             if (SUCCEEDED(initialized)) try {
@@ -276,16 +292,18 @@ public:
         });
         return true;
     }
-    void request(double time, int width, int height) {
-        { std::lock_guard lock(mutex_); desiredTime_ = time; desiredWidth_ = width; desiredHeight_ = height; ++request_; }
-        changed_.notify_all();
+    void request(double time, int width, int height, bool force = false) {
+        bool queued;
+        { std::lock_guard lock(mutex_); queued = enqueue(time, width, height, force); }
+        if (queued) changed_.notify_all();
     }
     bool update(double time) {
-        bool changed;
-        { std::lock_guard lock(mutex_); desiredTime_ = time; ++request_;
+        bool changed, queued;
+        { std::lock_guard lock(mutex_); queued = enqueue(time, desiredWidth_, desiredHeight_, false);
           const uint64_t generation = latest_ ? latest_->generation : 0;
           changed = generation != observed_; observed_ = generation; }
-        changed_.notify_all(); return changed;
+        if (queued) changed_.notify_all();
+        return changed;
     }
     // Called by the loading worker (or before restarting audio), never by the
     // gameplay frame loop. Opening the reader alone does not prepare a frame.
