@@ -193,6 +193,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     gBgaActiveImages.fill(L"");gBgaActiveImages[1]=L"00";
     updateBgaState(gCharts[static_cast<size_t>(index)], gPlayhead);
     gFramePacer.reset(gTargetFps);
+    gGpuLimitMonitorHz = 0; gGpuSubmitLimiter.reset(); // the refresh rate may have changed
     InvalidateRect(gWindow, nullptr, TRUE);
     return true;
 }

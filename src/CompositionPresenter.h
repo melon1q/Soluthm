@@ -956,7 +956,15 @@ private:
                 brush_->SetOpacity(hybridDarkness_);
                 drawingTarget_->FillRectangle(D2D1::RectF(0, 0, float(width_), float(height_)), brush_.Get());
             }
-            if (hybridLaneOpacity_ > 0) {
+            // A CPU region that covers the lane is opaque, drawn on top and already shaded.
+            const RECT screen{0, 0, width_, height_};
+            RECT shown{};
+            const bool laneHidden = IntersectRect(&shown, &hybridLane_, &screen) &&
+                std::any_of(hybridRegions_.begin(), hybridRegions_.end(), [&](const auto& region) {
+                    return region.bitmap && region.rect.left <= shown.left && region.rect.top <= shown.top &&
+                        region.rect.right >= shown.right && region.rect.bottom >= shown.bottom;
+                });
+            if (hybridLaneOpacity_ > 0 && !laneHidden) {
                 brush_->SetOpacity(hybridLaneOpacity_);
                 drawingTarget_->FillRectangle(D2D1::RectF(float(hybridLane_.left), float(hybridLane_.top),
                     float(hybridLane_.right), float(hybridLane_.bottom)), brush_.Get());

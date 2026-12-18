@@ -696,11 +696,6 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 gCompositionPresenter.lowLatency().request(gReflexRequested && !gPaused ? latency::Mode::Reflex : latency::Mode::Off,
                     gTargetFps == uncappedFps ? 0u : static_cast<uint32_t>((1'000'000 + limit - 1) / limit));
             }
-            if (gPlaying && gGpuFrame && !shouldRenderGpuFrame()) {
-                gGpuFrame = false;
-                EndPaint(window, &ps);
-                return 0;
-            }
             // Uncapped (test) keeps drawing while the queue is busy; present() then drops the frame.
             if (gGpuFrame && (gPlaying || gTargetFps == vsyncFps) && gTargetFps != uncappedFps && !gCompositionPresenter.canBeginHybridFrame()) {
                 // Aligned VSync found the queue still busy: paint on the ready signal (the
@@ -710,6 +705,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                 // CPU gear/HUD frames the compositor cannot accept yet.
                 BMS_PERF_SET(presentDeferred, true);
                 if (gPaused) SetTimer(window, ID_PAUSE_PRESENT_RETRY, 24, nullptr);
+                gGpuFrame = false;
+                EndPaint(window, &ps);
+                return 0;
+            }
+            // After the queue check, so that only frames that could be submitted count.
+            if (gPlaying && gGpuFrame && !shouldRenderGpuFrame()) {
                 gGpuFrame = false;
                 EndPaint(window, &ps);
                 return 0;

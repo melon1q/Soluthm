@@ -374,6 +374,18 @@ int main(int argc,char** argv) {
                 require(renderer.uploadedBytes() - beforeHidden == 8 * 8 * 4,
                     "disabled BGA still uploaded a backdrop");
             }
+            // Lane shade: skipped only when a CPU region hides the whole lane.
+            std::vector<uint32_t> white(output * output, 0xffffffff);
+            for (const RECT lane : {RECT{48, 48, 56, 56}, RECT{40, 48, 56, 56}}) {
+                require(renderer.prepare(window, output, output), "lane shade setup failed");
+                renderer.setBgaViewport({0, 0, output, output});
+                renderer.hybridBackground(white.data(), 3, 0, lane, 50, {{48, 48, 56, 56}});
+                const auto frame = GpuTestAccess::renderAndRead(renderer, cpu, overlay, output);
+                require((frame[52 * output + 52] & 0xffffff) == 0x224466, "lane shade changed the CPU region");
+                const unsigned shaded = frame[52 * output + 44] & 255;
+                require(lane.left == 48 ? shaded == 255 : shaded > 120 && shaded < 135,
+                    "uncovered lane lost its shade");
+            }
         } else if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
             GpuTestAccess::verifyLr2Upscale(window);
             GpuTestAccess::verifyLr2OutputNotes(window);

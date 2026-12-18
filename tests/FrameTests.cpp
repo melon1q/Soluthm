@@ -1,5 +1,6 @@
 #include "FramePacer.h"
 #include "AudioPositionClock.h"
+#include "GpuSubmitLimiter.h"
 #include <mmsystem.h>
 #include <iostream>
 #include <stdexcept>
@@ -61,6 +62,16 @@ int main() {
         FramePacerTestAccess::verifyVblankAlignment();
         FramePacerTestAccess::verifyUncapped();
         for(int fps:{600,1000})FramePacerTestAccess::verifyExpensiveCappedFrame(fps);
+        // The GPU limit counts submissions, however often the loop asks (here 240 Hz output).
+        for(const int attempts:{240,1500})for(const int percent:{10,50,99,100}){
+            GpuSubmitLimiter limiter;
+            const GpuSubmitLimiter::Clock::time_point start{std::chrono::seconds(100)};
+            int submitted=0;
+            for(int i=0;i<attempts*10;++i)
+                submitted+=limiter.due(start+std::chrono::nanoseconds(1'000'000'000LL*i/attempts),240,percent);
+            const int expected=percent==100?attempts*10:2400*percent/100;
+            require(std::abs(submitted-expected)<=24,"GPU limit did not follow the submit rate");
+        }
         AudioPositionClock clock;
         require(clock.update(0.0, 10.0) == 0.0, "clock started before audio output");
         double previous = 0;

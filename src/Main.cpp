@@ -88,6 +88,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "SettingsController.h"
 #include "TextMarquee.h"
 #include "FramePacer.h"
+#include "GpuSubmitLimiter.h"
 #include "HiSpeedFix.h"
 #include "IidxSpeedNumbers.h"
 #include "SelectFrameClock.h"
@@ -672,7 +673,9 @@ bool gSongInfoVisible{};std::wstring gSongInfoText;
 soluthm::skin::SkinDataProvider gSongInformationData;
 #endif
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
-int gGpuFrameAccumulator = 100;
+GpuSubmitLimiter gGpuSubmitLimiter;
+HMONITOR gGpuLimitMonitor{}; // the monitor whose rate gGpuLimitMonitorHz holds
+int gGpuLimitMonitorHz{};
 std::thread gLoadWorker;
 std::atomic_bool gLoadCancelled{};
 bool gLoading{};
@@ -3986,12 +3989,18 @@ void drawPracticeHud(HDC dc,int width) {
 
 #include "PracticeSetup.inl"
 
+// The limit is a share of the rate frames would otherwise reach the screen at:
+// the monitor rate, or the FPS cap when that is lower.
 bool shouldRenderGpuFrame() {
     if (gPaused || gGpuLimitPercent >= 100) return true;
-    gGpuFrameAccumulator += std::clamp(gGpuLimitPercent, 10, 100);
-    if (gGpuFrameAccumulator < 100) return false;
-    gGpuFrameAccumulator -= 100;
-    return true;
+    // Enumerating display modes is not a per-frame call: ask again only for another monitor.
+    const HMONITOR monitor = MonitorFromWindow(gWindow, MONITOR_DEFAULTTONEAREST);
+    if (monitor != gGpuLimitMonitor || !gGpuLimitMonitorHz) {
+        gGpuLimitMonitor = monitor;
+        gGpuLimitMonitorHz = monitorRefreshHz();
+    }
+    const int baseHz = gTargetFps > 0 ? std::min(gTargetFps, gGpuLimitMonitorHz) : gGpuLimitMonitorHz;
+    return gGpuSubmitLimiter.due(GpuSubmitLimiter::Clock::now(), baseHz, gGpuLimitPercent);
 }
 
 // Per-play presentation diagnostics (%APPDATA%\BmsPlayer\presentation-diagnostics.csv).

@@ -171,7 +171,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         break;
     }
     case ID_CPU_LIMIT: gCpuLimitPercent = value; break;
-    case ID_GPU_LIMIT: gGpuLimitPercent = value; gGpuFrameAccumulator = 100; break;
+    case ID_GPU_LIMIT: gGpuLimitPercent = value; gGpuSubmitLimiter.reset(); break;
     case ID_MEMORY_LIMIT:
         if (!gSystemResources.setMemoryLimitPercent(value, error)) { gMemoryLimitError = error; return false; }
         gMemoryLimitPercent = value; gMemoryLimitError.clear(); break;
@@ -219,7 +219,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_DIRECT_COMPOSITION:
         gDirectCompositionEnabled = value != 0; gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled); gGpuUnavailable = false; break;
     case ID_COMPOSITION:
-        gCompositionEnabled = value != 0; gGpuFrameAccumulator = 100; gGpuUnavailable = false; gCompositionPresenter.reset(); break;
+        gCompositionEnabled = value != 0; gGpuSubmitLimiter.reset(); gGpuUnavailable = false; gCompositionPresenter.reset(); break;
     case ID_RESOLUTION:
         if (value > int(gResolutionOptions.size())) { error = L"현재 사용할 수 없는 해상도입니다."; return false; }
         gResolutionConfigured = value != 0;
