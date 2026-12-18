@@ -549,6 +549,12 @@ int main(int argc,char** argv) {
             const uint32_t mixed=pixels[31*size+5];
             require(((mixed>>16)&255)==128 && ((mixed>>8)&255)==127 && (mixed&255)==0,
                 "GPU layer premultiplication differs from CPU blending");
+            // Darkness applies to the composited layer and backdrop, not to each of them.
+            renderer.hybridBackground(last->data(),5,50,{},0,{}, {last,last->data()},{overlay,overlay->data()});
+            pixels=GpuTestAccess::renderAndRead(renderer,cpu,empty,size);
+            const uint32_t dimmed=pixels[31*size+5];
+            require(((dimmed>>16)&255)>=63 && ((dimmed>>16)&255)<=65 && ((dimmed>>8)&255)>=62 && ((dimmed>>8)&255)<=65 &&
+                (dimmed&255)==0, "darkened BGA layer changed");
         }
         {
             std::vector<uint32_t> reflexBase(64*64, 0xff202020u);

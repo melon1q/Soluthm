@@ -947,14 +947,19 @@ private:
         if (hybridFrame_&&!scale) {
             drawingTarget_->Clear(D2D1::ColorF(0,0,0));
             const auto area=bgaViewport_.right>bgaViewport_.left&&bgaViewport_.bottom>bgaViewport_.top?D2D1::RectF(float(bgaViewport_.left),float(bgaViewport_.top),float(bgaViewport_.right),float(bgaViewport_.bottom)):D2D1::RectF(0,0,float(width_),float(height_));
-            if (videoActive_ && videoBitmap_) drawingTarget_->DrawBitmap(videoBitmap_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            else if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-            else if (hybridBackdrop_) drawingTarget_->DrawBitmap(hybridBackdrop_.Get(),area);
-            if (hybridLayer_) drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
+            // Drawing dimmer over the black clear equals darkening afterwards, without a second blend pass.
+            // A layer still needs the fill: dimming it and its backdrop separately gives other pixels.
+            const float brightness = hybridLayer_ ? 1.0f : 1.0f - hybridDarkness_;
+            if (videoActive_ && videoBitmap_) drawingTarget_->DrawBitmap(videoBitmap_.Get(), area, brightness, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            else if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, brightness, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            else if (hybridBackdrop_) drawingTarget_->DrawBitmap(hybridBackdrop_.Get(), area, brightness, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             brush_->SetColor(D2D1::ColorF(0, 0, 0));
-            if (hybridDarkness_ > 0) {
-                brush_->SetOpacity(hybridDarkness_);
-                drawingTarget_->FillRectangle(D2D1::RectF(0, 0, float(width_), float(height_)), brush_.Get());
+            if (hybridLayer_) {
+                drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
+                if (hybridDarkness_ > 0) {
+                    brush_->SetOpacity(hybridDarkness_);
+                    drawingTarget_->FillRectangle(area, brush_.Get()); // outside it is already black
+                }
             }
             // A CPU region that covers the lane is opaque, drawn on top and already shaded.
             const RECT screen{0, 0, width_, height_};
