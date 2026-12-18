@@ -83,13 +83,12 @@ void scanSkinCatalog() {
             if (++entries > 50000 || found >= 256) break;
             if (it.depth() >= 8) it.disable_recursion_pending();
             const auto& path = it->path();
-            const bool package = _wcsicmp(path.extension().c_str(), L".soluthmskin") == 0;
-            if (!package && _wcsicmp(path.extension().c_str(), L".json") != 0 && _wcsicmp(path.extension().c_str(), L".luaskin") != 0) continue;
+            if (_wcsicmp(path.extension().c_str(), L".json") != 0 && _wcsicmp(path.extension().c_str(), L".luaskin") != 0) continue;
             std::error_code status;
             if (!it->is_regular_file(status) || !soluthm::skin::beatoraja::isBeatorajaSkin(path)) continue;
             const auto header = soluthm::skin::beatoraja::readHeader(path);
             if (!header || !((header->type >= 0 && header->type <= 9) || header->type == 15)) continue;
-            skinCatalog.push_back({path, (package ? L"[soluthm] " : L"[beatoraja] ") + wideUtf8(header->name), header->type});
+            skinCatalog.push_back({path, L"[beatoraja] " + wideUtf8(header->name), header->type});
             ++found;
         }
     }
@@ -531,7 +530,7 @@ std::filesystem::path pickPath(const wchar_t* typeName,const wchar_t* pattern,bo
 }
 void pickSkinFile(){
     const int slot=currentSkinSlot();
-    const auto path=pickPath(L"LR2 / beatoraja skin",L"*.lr2skin;*.json;*.luaskin;*.soluthmskin",false,base/L"Assets/Skins");
+    const auto path=pickPath(L"LR2 / beatoraja skin",L"*.lr2skin;*.json;*.luaskin",false,base/L"Assets/Skins");
     if(path.empty())return;
     const auto& entry=launcherSkinSlots[size_t(slot)];
     if(soluthm::skin::beatoraja::isBeatorajaSkin(path)) {

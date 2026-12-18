@@ -234,7 +234,7 @@ void ensureLr2SkinsScanned() {
             if(!header||!((header->type>=0&&header->type<=9)||header->type==15))continue;
             soluthm::skin::lr2::SkinEntry entry{path,{}};
             entry.header.type=header->type;
-            entry.header.name=(_wcsicmp(path.extension().c_str(),L".soluthmskin")==0?"[soluthm] ":"[beatoraja] ")+header->name;
+            entry.header.name="[beatoraja] "+header->name;
             entry.header.author=header->author;
             gLr2Skins.push_back(std::move(entry));
             ++found;

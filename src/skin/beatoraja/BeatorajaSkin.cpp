@@ -46,92 +46,6 @@ std::wstring extension(const std::filesystem::path& file) {
     return name;
 }
 
-// ---- .soluthmskin package (docs/SoluthmSkinPackage-v1.md) ----
-// A ZIP of a beatoraja skin folder plus "soluthmskin.json" ({"format":1,"entry":"skin.json"}). It is unpacked once into a
-// per-package cache folder and then read like any beatoraja skin folder, so Lua, includes, images and options need no
-// second file layer. Customization is stored beside the package (<package>.options.json), not in the cache.
-constexpr std::uint32_t packageFormatVersion = 1;
-
-struct SkinFile { std::filesystem::path entry, optionsBase, fallbackName; };
-
-bool isPackage(const std::filesystem::path& file) { return extension(file) == L".soluthmskin"; }
-
-std::filesystem::path packageCacheRoot() {
-    wchar_t buffer[MAX_PATH]{};
-    if (const DWORD own = GetEnvironmentVariableW(L"SOLUTHM_SKIN_CACHE", buffer, MAX_PATH); own > 0 && own < MAX_PATH)
-        return std::filesystem::path(buffer); // tests and portable setups
-    buffer[0] = 0;
-    const DWORD length = GetEnvironmentVariableW(L"APPDATA", buffer, MAX_PATH);
-    if (length > 0 && length < MAX_PATH) return std::filesystem::path(buffer) / L"BmsPlayer" / L"SkinCache";
-    return std::filesystem::temp_directory_path() / L"SoluthmSkinCache";
-}
-
-std::filesystem::path unpackPackage(const std::filesystem::path& package, const Limits& limits) {
-    std::error_code error;
-    const auto absolute = std::filesystem::absolute(package, error);
-    const auto size = std::filesystem::file_size(package, error);
-    if (error) detail::fail(ErrorCode::Io, utf8(package.filename().wstring()), "Cannot read skin package");
-    const auto stamp = std::filesystem::last_write_time(package, error).time_since_epoch().count();
-    // FNV-1a over path, size and write time: editing or replacing the package changes the folder.
-    std::uint64_t hash = 14695981039346656037ull;
-    const auto mix = [&](const void* data, std::size_t count) {
-        for (std::size_t i = 0; i < count; ++i) { hash ^= static_cast<const unsigned char*>(data)[i]; hash *= 1099511628211ull; }
-    };
-    std::wstring key = absolute.wstring();
-    for (auto& c : key) c = static_cast<wchar_t>(towlower(c));
-    mix(key.data(), key.size() * sizeof(wchar_t));
-    mix(&size, sizeof size);
-    mix(&stamp, sizeof stamp);
-    std::wstring stem = package.stem().wstring();
-    for (auto& c : stem) if (c < 32 || std::wstring_view(L"<>:\"/\\|?*").find(c) != std::wstring_view::npos) c = L'_';
-    stem = stem.substr(0, 48);
-    wchar_t suffix[24];
-    swprintf(suffix, 24, L"-%016llx", static_cast<unsigned long long>(hash));
-    const auto root = packageCacheRoot();
-    const auto folder = root / (stem + suffix);
-    if (std::filesystem::is_regular_file(folder / L".complete", error)) return folder;
-
-    const auto archive = detail::readZip(package, limits, detail::ZipProfile::Package);
-    if (!archive.contains("soluthmskin.json")) detail::fail(ErrorCode::MissingFile, "soluthmskin.json", "Package manifest is missing");
-    auto staging = folder; staging += L".tmp";
-    std::filesystem::remove_all(staging, error);
-    for (const auto& [path, data] : archive) {
-        const auto target = staging / detail::wide(path, path);
-        std::filesystem::create_directories(target.parent_path(), error);
-        std::ofstream out(target, std::ios::binary | std::ios::trunc);
-        if (!out.write(reinterpret_cast<const char*>(data->data()), static_cast<std::streamsize>(data->size())))
-            { std::filesystem::remove_all(staging, error); detail::fail(ErrorCode::Io, path, "Cannot unpack skin package"); }
-    }
-    { std::ofstream marker(staging / L".complete", std::ios::binary); }
-    // Drop older unpackings of this package name (and leftovers of an interrupted unpack) before publishing the new one.
-    std::vector<std::filesystem::path> stale;
-    for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
-        const auto name = it->path().filename().wstring();
-        if (it->path() != staging && name.size() == stem.size() + 17 && name.starts_with(stem + L"-")) stale.push_back(it->path());
-    }
-    for (const auto& path : stale) std::filesystem::remove_all(path, error);
-    std::filesystem::remove_all(folder, error);
-    std::filesystem::rename(staging, folder, error);
-    if (error) { std::filesystem::remove_all(staging, error); detail::fail(ErrorCode::Io, "", "Cannot publish unpacked skin package"); }
-    return folder;
-}
-
-// The real skin file behind a path: a package is unpacked and its entry returned; anything else maps to itself.
-SkinFile resolveSkinFile(const std::filesystem::path& file, const Limits& limits) {
-    if (!isPackage(file)) return {file, file, file.stem()};
-    const auto folder = unpackPackage(file, limits);
-    const auto manifest = detail::json(readBoundedBytes(folder / L"soluthmskin.json", limits.jsonBytes), "soluthmskin.json", limits);
-    if (manifest[L"format"].num(0) < 1 || manifest[L"format"].num(0) > packageFormatVersion)
-        detail::fail(ErrorCode::UnsupportedVersion, "format", "Unsupported .soluthmskin format version");
-    const auto name = utf8(manifest[L"entry"].string);
-    if (name.empty()) detail::fail(ErrorCode::InvalidManifest, "entry", "Package manifest needs an entry file");
-    const auto entry = folder / detail::wide(detail::safePath(name), "entry");
-    const auto ext = extension(entry);
-    if (ext != L".json" && ext != L".luaskin") detail::fail(ErrorCode::InvalidManifest, "entry", "Package entry must be .json or .luaskin");
-    if (!std::filesystem::is_regular_file(entry)) detail::fail(ErrorCode::MissingFile, name, "Package entry file is missing");
-    return {entry, file, file.stem()};
-}
-
 bool relativeLuaPath(const std::wstring& name) {
     if (name.empty() || name.find_first_of(L":*?|\"<>") != std::wstring::npos ||
         std::any_of(name.begin(), name.end(), [](wchar_t c) { return c < 32; })) return false;
@@ -1024,9 +938,8 @@ const char* textBinding(int ref) noexcept {
     }
 }
 
-bool isBeatorajaSkin(const std::filesystem::path& original) noexcept {
+bool isBeatorajaSkin(const std::filesystem::path& file) noexcept {
     try {
-        const auto file = resolveSkinFile(original, Limits{}).entry;
         const auto ext = extension(file);
         if (ext == L".luaskin") return true;
         if (ext != L".json") return false;
@@ -1034,14 +947,12 @@ bool isBeatorajaSkin(const std::filesystem::path& original) noexcept {
     } catch (...) { return false; }
 }
 
-std::optional<SkinHeader> readHeader(const std::filesystem::path& original) noexcept {
+std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept {
     try {
-        Limits limits;
-        const auto resolved = resolveSkinFile(original, limits);
-        const auto& file = resolved.entry;
         const auto ext = extension(file);
         if (ext != L".luaskin" && ext != L".json") return {};
         if (file.filename().wstring().ends_with(L".options.json")) return {};
+        Limits limits;
         std::vector<std::string> notes;
         std::optional<LuaSkinFiles> lua;
         if (ext == L".luaskin") lua.emplace(file, limits);
@@ -1049,24 +960,22 @@ std::optional<SkinHeader> readHeader(const std::filesystem::path& original) noex
         if (!hasDestination(root) && root[L"type"].type == T::Null) return {};
         SkinHeader header;
         header.type = integer(root[L"type"], 0);
-        header.name = bounded(root[L"name"].string, utf8(resolved.fallbackName.wstring()));
+        header.name = bounded(root[L"name"].string, utf8(file.stem().wstring()));
         header.author = bounded(root[L"author"].string, "");
         return header;
     } catch (...) { return {}; }
 }
 
-std::optional<SkinCustomization> readCustomization(const std::filesystem::path& original) noexcept {
+std::optional<SkinCustomization> readCustomization(const std::filesystem::path& file) noexcept {
     try {
-        if (!readHeader(original)) return {};
+        if (!readHeader(file)) return {};
         Limits limits;
-        const auto resolved = resolveSkinFile(original, limits);
-        const auto& file = resolved.entry;
         std::vector<std::string> notes;
         std::optional<LuaSkinFiles> lua;
         if (extension(file) == L".luaskin") lua.emplace(file, limits);
         const auto root = lua ? lua->read(notes) : parse(file, limits);
         J settings;
-        auto optionsFile = resolved.optionsBase; optionsFile += L".options.json";
+        auto optionsFile = file; optionsFile += L".options.json";
         if (std::filesystem::exists(optionsFile))
             settings = detail::json(readBoundedBytes(optionsFile, limits.jsonBytes), utf8(optionsFile.filename().wstring()), limits);
         SkinCustomization out;
@@ -1160,7 +1069,7 @@ bool saveCustomization(const std::filesystem::path& file, const SkinCustomizatio
             separator = ",";
         }
         json += "\n  }\n}\n";
-        auto optionsFile = file; optionsFile += L".options.json"; // a package keeps it beside the .soluthmskin, as readCustomization does
+        auto optionsFile = file; optionsFile += L".options.json";
         auto temporary = optionsFile; temporary += L".tmp";
         {
             std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
@@ -1173,13 +1082,11 @@ bool saveCustomization(const std::filesystem::path& file, const SkinCustomizatio
     } catch (...) { return false; }
 }
 
-ConvertResult convert(const std::filesystem::path& original, Limits limits, ScreenKind target) noexcept {
+ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKind target) noexcept {
     ConvertResult result;
     auto& notes = result.notes;
     SkinLoader loader(limits);
     try {
-        const auto resolved = resolveSkinFile(original, limits);
-        const auto& file = resolved.entry;
         std::optional<LuaSkinFiles> lua;
         if (extension(file) == L".luaskin") lua.emplace(file, limits);
         auto root = lua ? lua->read(notes) : parse(file, limits);
@@ -1199,7 +1106,7 @@ ConvertResult convert(const std::filesystem::path& original, Limits limits, Scre
         if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
         const auto base = file.parent_path();
         J settings;
-        auto optionsFile=resolved.optionsBase;optionsFile+=L".options.json";
+        auto optionsFile=file;optionsFile+=L".options.json";
         if(std::filesystem::exists(optionsFile))
             settings=detail::json(readBoundedBytes(optionsFile,limits.jsonBytes),utf8(optionsFile.filename().wstring()),limits);
 
