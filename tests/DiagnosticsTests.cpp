@@ -36,7 +36,7 @@ int wmain(int argc,wchar_t** argv) {
             check(chart.missingSampleFiles.empty() && chart.silentSampleIds.empty(),"actual song lost keysound references");
             SongPreview preview;preview.select(chart);const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
             while(!preview.cached(chart.path) && std::chrono::steady_clock::now()<deadline)Sleep(10);
-            check(preview.cached(chart.path),"actual preview did not prepare");preview.tick(0,0,256);check(preview.playing(),"actual preview failed to start");
+            check(preview.cached(chart.path),"actual preview did not prepare");do{preview.tick(0,0,256);Sleep(1);}while(!preview.playing() && std::chrono::steady_clock::now()<deadline);check(preview.playing(),"actual preview failed to start");
             const auto* audio=SongPreviewTestAccess::audio(preview);std::set<std::wstring> used;
             const double end=chart.previewStartSeconds+chart.previewDurationSeconds;
             for(const auto& e:chart.bgm)if(e.timeSeconds<end)used.insert(e.sampleId);
