@@ -211,11 +211,18 @@ int runPlayerLoop() {
                 browseWorkerPending ? 33 :
                 gShowResourceUsage ? 500 : INFINITE;
             if (gControls.pending()) waitMs = std::min<DWORD>(waitMs, 10); // a held option button repeats
+            // A frame Present rejected has no handle to wait on; offer it again shortly.
+            const bool rejected = selectSkinOnScreen() && gCompositionPresenter.presentationRejected();
+            if (rejected) waitMs = std::min<DWORD>(waitMs, 1);
             const HANDLE output = pendingSelectOutputHandle();
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(output ? 1 : 0, output ? &output : nullptr, waitMs,
                 QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (output && waitResult == WAIT_OBJECT_0 && gCompositionPresenter.acceptPresentationWake(output)) {
                 InvalidateRect(gWindow, nullptr, FALSE);
+                UpdateWindow(gWindow);
+            }
+            if (rejected && !gCompositionPresenter.resubmitRejectedFrame()) {
+                InvalidateRect(gWindow, nullptr, FALSE); // the device is gone; paint rebuilds it
                 UpdateWindow(gWindow);
             }
             if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {

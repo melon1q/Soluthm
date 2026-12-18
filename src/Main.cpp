@@ -1221,10 +1221,20 @@ std::wstring number(double value, int precision = 1) {
     return buffer;
 }
 
+// A select skin covers the whole window and redraws on the select clock. Asking for another paint under
+// it only presents a second frame off that clock, which can push the next one out of the output queue.
+bool selectSkinOnScreen() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    return gLr2SelectActive && !gPlaying && !gShowingResult && !gLoading;
+#else
+    return false;
+#endif
+}
+
 void setText(HWND control, const std::wstring& text) {
     if (!control) return;
     SetWindowTextW(control, text.c_str());
-    if (gWindow && (control == gFolder || control == gInfo || control == gStatus)) {
+    if (gWindow && !selectSkinOnScreen() && (control == gFolder || control == gInfo || control == gStatus)) {
         RECT bounds{};
         if (GetWindowRect(control, &bounds)) {
             POINT origin{bounds.left, bounds.top};
@@ -2457,7 +2467,7 @@ void updateSelection() {
         setText(gInfo, !gLoading && !gCharts.empty() && !gShowHiddenCharts && gHiddenChartCount == gCharts.size() ?
             L"실행 가능한 채보가 없습니다. 숨겨진 파일 보기에서 차단 이유를 확인하세요." :
             L"곡을 선택한 뒤 → 키나 Enter로 플레이하세요. ← 는 폴더를 닫습니다.");
-        InvalidateRect(gWindow, nullptr, FALSE);
+        if (!selectSkinOnScreen()) InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
     auto& store = replayStore();
@@ -2465,7 +2475,7 @@ void updateSelection() {
     setText(gInfo, store.hasCachedReplay(gBrowseReplayLookup) ?
         L"리플레이 보기: 7번 건반 · 최고 기록/최근 플레이 전환: 6번 건반" : L"");
     InvalidateRect(gList, nullptr, FALSE);
-    InvalidateRect(gWindow, nullptr, FALSE);
+    if (!selectSkinOnScreen()) InvalidateRect(gWindow, nullptr, FALSE);
 }
 
 void showSelectedChartErrors() {
@@ -4143,11 +4153,7 @@ HANDLE pendingGpuOutputHandle() {
 // Set while a select skin's last frame found the output queue full and was not drawn. The select loop
 // paints it again once there is room, instead of holding the old picture until the next select frame.
 HANDLE pendingSelectOutputHandle() {
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    if (!gPlaying && !gShowingResult && !gLoading && gLr2SelectActive)
-        return gCompositionPresenter.presentationWaitHandle();
-#endif
-    return nullptr;
+    return selectSkinOnScreen() ? gCompositionPresenter.presentationWaitHandle() : nullptr;
 }
 
 DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {

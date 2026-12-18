@@ -535,6 +535,9 @@ public:
         return true;
     }
     bool hasPendingFrame() const { return pendingFrame_; }
+    // Present itself turned a finished back buffer down; it can be submitted again without drawing.
+    bool presentationRejected() const { return presentationDeferred_ && pendingFrame_ && copiedForPresent_; }
+    bool resubmitRejectedFrame() { return !presentationRejected() || submitBackBuffer(); }
     void rectangle(float left, float top, float right, float bottom, COLORREF color, float opacity = 1.0f) {
         if (left < right && top < bottom && opacity > 0) rectangles_.push_back({{left, top, right, bottom}, color, {}, std::min(opacity, 1.0f)});
     }
