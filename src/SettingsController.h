@@ -36,7 +36,7 @@ public:
         if(id>=1302&&id<=1304)return value==0||value==1;                              // BPM guide, hidden / processed notes.
         if(id==1305)return value>=0&&value<=3;          // DP option: off, FLIP, BATTLE, L-ASSIST.
         if(id==1306)return value>=0&&value<=4;          // Gauge auto shift: off, continue, survival to groove, best clear, select to under.
-        if(id==1308)return value==0||bgaVideoHeightLimit(value)==value;
+        if(id==1308)return normalizeBgaVideoScalePercent(value)==value;
         if(id==1307)return value>=0&&value<=2;          // Bottom shiftable gauge: ASSIST EASY, EASY, NORMAL.
         if(id==1098)return value>=800&&value<=1500;
         if(id==1099)return value>=0&&value<=2;

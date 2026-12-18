@@ -116,7 +116,7 @@ int wmain(int argc, wchar_t** argv) {
                 for (const bool useNv12 : {true, false}) {
                     VideoBga::nv12Output = useNv12;
                     AsyncVideoBga video;
-                    video.open(largeClip, 320, 240, true, 0, 0, 360);
+                    video.open(largeClip, 320, 240, true, 0, 0, 75);
                     require(video.waitUntilPrepared(), "limited video did not prepare");
                     const auto first = video.frame();
                     require(first && first->nativeWidth == 640 && first->nativeHeight == 480 &&
@@ -127,14 +127,20 @@ int wmain(int argc, wchar_t** argv) {
                     require(((first->cpuPixels()[0] >> 16) & 255) > 240, "limited video lost first frame color");
                     video.request(1.1, 320, 240);
                     require(video.waitUntilPrepared() && ((video.frame()->cpuPixels()[0] >> 8) & 255) > 240,
-                            "limited video did not follow the chart clock");
+                            "scaled video did not follow the chart clock");
+                    video.open(largeClip, 320, 240, true, 0, 0, 125);
+                    require(video.waitUntilPrepared(), "upscaled video did not prepare");
+                    const auto enlarged = video.frame();
+                    require(enlarged && enlarged->sourceWidth == 800 && enlarged->sourceHeight == 600 &&
+                            enlarged->width == 320 && enlarged->height == 240 &&
+                            ((enlarged->cpuPixels()[0] >> 16) & 255) > 240, "upscale changed the canvas or first frame");
                 }
                 VideoBga::nv12Output = false;
                 bms::Chart chart;
                 chart.bitmaps[L"01"] = largeClip;
                 chart.bga = {{0, bms::BgaLayer::Base, L"01"}, {0, bms::BgaLayer::Poor, L"01"}};
                 BgaVideoLayers layers;
-                layers.configure(chart, 360);
+                layers.configure(chart, 75);
                 layers.start(320, 240);
                 layers.waitUntilPrepared();
                 const auto frames = layers.frames(0b0011, 0, 320, 240, true);

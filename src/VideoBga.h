@@ -170,7 +170,7 @@ public:
 
     // Set once at startup (SOLUTHM_VIDEO_NV12); read by decode workers.
     inline static bool nv12Output = false;
-    bool open(const std::filesystem::path& path, int heightLimit = 0) {
+    bool open(const std::filesystem::path& path, int scalePercent = 100) {
         reset();
         const auto native=[&](bool wantNv12) -> bool {
             ComPtr<IMFAttributes> attributes;
@@ -196,7 +196,7 @@ public:
                     width_ = UINT32(aperture.Area.cx) & ~1u; height_ = UINT32(aperture.Area.cy) & ~1u;
                 }
                 if ((width_ & 1) || (height_ & 1) || width_ == 0 || height_ == 0) { reset(); return false; }
-                nv12Size_ = bms::limitBgaVideoSize(int(width_), int(height_), heightLimit, true);
+                nv12Size_ = bms::scaleBgaVideoSize(int(width_), int(height_), scalePercent, true);
                 nv12_ = true;
                 const UINT32 matrix = MFGetAttributeUINT32(actual.Get(), MF_MT_YUV_MATRIX, MFVideoTransferMatrix_Unknown);
                 matrix_ = matrix == MFVideoTransferMatrix_BT601 || (matrix != MFVideoTransferMatrix_BT709 && height_ < 720) ? nv12::Matrix::Bt601 : nv12::Matrix::Bt709;

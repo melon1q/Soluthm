@@ -56,7 +56,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     // Display order differs from the stored value: off, then BPM bases from lowest to highest, then constant.
     else if (id == ID_HI_SPEED_FIX) { add(0,L"끔");add(1,L"시작 BPM");add(4,L"최소 BPM");add(3,L"주 BPM");add(2,L"최대 BPM");add(5,L"일정 (BPM 변화 무시)"); }
     else if (id == ID_SELECT_FPS) { add(60,L"60 FPS"); add(120,L"120 FPS"); add(SelectFrameClock::monitorFps,L"모니터 주사율"); }
-    else if (id == ID_BGA_VIDEO_RESOLUTION) { for (const auto& [value, label] : bgaVideoResolutionOptions) add(value, label); }
+    else if (id == ID_BGA_VIDEO_RESOLUTION) { for (const auto& [value, label] : bms::bgaVideoScaleOptions) add(value, label); }
     else if (id == ID_BGA_DARKNESS) for(int i=0;i<=100;i+=10) add(i,std::to_wstring(i)+L"%");
     else if (id == ID_NOTE_HEIGHT) add(36,L"36 px");
     else if (id == ID_JUDGEMENT_PROFILE) { int i=0; for(auto s:{L"BASIC",L"EASY",L"NORMAL",L"HARD"}) add(i++,s); }

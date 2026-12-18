@@ -136,19 +136,19 @@ public:
         finished_ = false;
     }
     bool open(const std::filesystem::path& path, int width = 1280, int height = 720, bool loop = true,
-              double overrideFps = 0, double initialTime = 0, int heightLimit = 0) {
+              double overrideFps = 0, double initialTime = 0, int scalePercent = 100) {
         reset();
         { std::lock_guard lock(mutex_); stopping_ = false; desiredTime_ = initialTime;
           desiredWidth_ = width; desiredHeight_ = height; ++request_; }
-        worker_ = std::thread([this, path, loop, overrideFps, heightLimit] {
+        worker_ = std::thread([this, path, loop, overrideFps, scalePercent] {
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             if (SUCCEEDED(initialized)) try {
                 VideoBga video;
                 VideoFrameScaler scaler;
                 auto plan = std::make_shared<CpuPlan>();
-                if (video.open(path, heightLimit)) {
+                if (video.open(path, scalePercent)) {
                     const bms::VideoFrameSize native{video.width(), video.height()};
-                    const auto rgbSize = bms::limitBgaVideoSize(native.width, native.height, heightLimit, false);
+                    const auto rgbSize = bms::scaleBgaVideoSize(native.width, native.height, scalePercent, false);
                     VideoFrameScaler rgbReducer;
                     std::vector<uint32_t> reducedRgb;
                     // Worker-owned strong references keep normal frame destruction

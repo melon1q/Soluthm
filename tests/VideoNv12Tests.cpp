@@ -39,13 +39,19 @@ int main() { try {
           packed == std::vector<uint8_t>{1, 3, 11, 13, 102, 103}, "scaled padded NV12 layout");
     check(!pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 3, 2), "odd output width accepted");
     using bms::VideoFrameSize;
-    using bms::limitBgaVideoSize;
-    check(limitBgaVideoSize(1920, 1080, 720, true) == VideoFrameSize{1280, 720}, "720p limit");
-    check(limitBgaVideoSize(1920, 1080, 480, false) == VideoFrameSize{853, 480}, "480p RGB limit");
-    check(limitBgaVideoSize(1920, 1080, 360, true) == VideoFrameSize{640, 360}, "360p limit");
-    check(limitBgaVideoSize(320, 240, 720, true) == VideoFrameSize{320, 240}, "small video was enlarged");
-    check(limitBgaVideoSize(1080, 1920, 720, true) == VideoFrameSize{404, 720}, "portrait NV12 alignment");
-    check(limitBgaVideoSize(1920, 1080, 999, false) == VideoFrameSize{1920, 1080}, "invalid limit");
+    check(pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 8, 4) &&
+          packed.size() == bytes(8, 4) && packed[8] == 3 && packed[31] == 13 &&
+          packed[34] == 101 && packed[35] == 102, "bilinear padded NV12 layout");
+    using bms::scaleBgaVideoSize;
+    check(scaleBgaVideoSize(1920, 1080, 50, true) == VideoFrameSize{960, 540}, "0.5x HD scale");
+    check(scaleBgaVideoSize(320, 240, 50, true) == VideoFrameSize{160, 120}, "0.5x SD scale");
+    check(scaleBgaVideoSize(1920, 1080, 125, true) == VideoFrameSize{2400, 1350}, "1.25x scale");
+    check(scaleBgaVideoSize(1920, 1080, 100, true) == VideoFrameSize{1920, 1080}, "1x scale");
+    check(scaleBgaVideoSize(1080, 1920, 75, true) == VideoFrameSize{810, 1440}, "portrait NV12 scale");
+    check(scaleBgaVideoSize(26, 10, 25, true) == VideoFrameSize{6, 2}, "even NV12 dimensions");
+    check(scaleBgaVideoSize(26, 10, 25, false) == VideoFrameSize{6, 2}, "fractional RGB dimensions");
+    check(scaleBgaVideoSize(8192, 8192, 200, false) == VideoFrameSize{8192, 8192}, "oversized frame");
+    check(scaleBgaVideoSize(1920, 1080, 999, false) == VideoFrameSize{1920, 1080}, "invalid scale");
     {   // Informational: CPU cost of one 1080p conversion (decode worker, not the frame loop).
         std::vector<uint8_t> big(bytes(1920, 1080), 128); std::vector<uint32_t> rgb(1920 * 1080);
         const auto start = std::chrono::steady_clock::now();

@@ -20,7 +20,7 @@ int readSettingValue(int id) {
     case ID_JUDGE_POSITION: return gJudgeLineOffset;
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
-    case ID_BGA_VIDEO_RESOLUTION: return gBgaVideoHeightLimit;
+    case ID_BGA_VIDEO_RESOLUTION: return gBgaVideoScalePercent;
     case ID_LANE_COVER: return gLaneCoverPercent;
     case ID_LANE_HIDDEN: return gLaneHiddenPercent;
     case ID_SCREEN_MODE: return gScreenMode;
@@ -126,7 +126,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         else gSkinMirrorUi=false;
 #endif
         gGearPosition = value; gBgaBackplateDirty = true; break;
-    case ID_BGA_VIDEO_RESOLUTION: gBgaVideoHeightLimit = value; break;
+    case ID_BGA_VIDEO_RESOLUTION: gBgaVideoScalePercent = value; break;
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
     case ID_LANE_COVER: gLaneCoverPercent = value; break;
@@ -318,9 +318,9 @@ void refreshSettingControls(int id) {
         if (id == ID_SCREEN_MODE) option = 2 - value;
         if (id == ID_SOUND_BUFFER) option = int(std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), value) - SOUND_BUFFER_OPTIONS.begin());
         if (id == ID_BGA_VIDEO_RESOLUTION) {
-            const auto found = std::find_if(bgaVideoResolutionOptions.begin(), bgaVideoResolutionOptions.end(),
+            const auto found = std::find_if(bms::bgaVideoScaleOptions.begin(), bms::bgaVideoScaleOptions.end(),
                                             [value](const auto& entry) { return entry.first == value; });
-            option = static_cast<int>(found - bgaVideoResolutionOptions.begin());
+            option = static_cast<int>(found - bms::bgaVideoScaleOptions.begin());
         }
         SendMessageW(control, CB_SETCURSEL, option, 0);
         HWND summary = id == ID_FPS ? gSummaryFps : id == ID_SPEED ? gSummarySpeed : id == ID_BGA_DARKNESS ? gSummaryBga :

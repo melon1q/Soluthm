@@ -355,12 +355,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             SendMessageW(gBgaDarknessChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
         }
         SendMessageW(gBgaDarknessChoice, CB_SETCURSEL, gBgaBrightness / 10, 0);
-        settingsControl(window, L"STATIC", L"BGA 영상 해상도", 0, 0, 24, 262, 250, 24);
+        settingsControl(window, L"STATIC", L"BGA 영상 해상도 배율", 0, 0, 24, 262, 250, 24);
         const HWND bgaResolution = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
                                                    ID_BGA_VIDEO_RESOLUTION, 24, 288, 250, 140);
-        for (const auto& [value, label] : bgaVideoResolutionOptions) {
+        for (const auto& [value, label] : bms::bgaVideoScaleOptions) {
             const auto index = SendMessageW(bgaResolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-            if (value == gBgaVideoHeightLimit) SendMessageW(bgaResolution, CB_SETCURSEL, index, 0);
+            if (value == gBgaVideoScalePercent) SendMessageW(bgaResolution, CB_SETCURSEL, index, 0);
         }
         settingsControl(window, L"STATIC", L"노트 배속", 0, 0, 400, 194, 330, 24);
         gSpeedChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_SPEED, 400, 220, 330, 300);
@@ -640,8 +640,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             else if (id == ID_NOTE_HEIGHT) value = kFixedNoteHeight;
             else if (id == ID_BGA_DARKNESS) value = selection * 10;
             else if (id == ID_BGA_VIDEO_RESOLUTION) {
-                if (selection >= static_cast<int>(bgaVideoResolutionOptions.size())) return 0;
-                value = bgaVideoResolutionOptions[selection].first;
+                if (selection >= static_cast<int>(bms::bgaVideoScaleOptions.size())) return 0;
+                value = bms::bgaVideoScaleOptions[selection].first;
             }
             else if (id == ID_SCREEN_MODE) value = 2 - selection;
             else if (id == ID_SOUND_BUFFER) {

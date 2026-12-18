@@ -1,6 +1,8 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <utility>
 
 namespace bms {
 
@@ -9,20 +11,30 @@ struct VideoFrameSize {
     bool operator==(const VideoFrameSize&) const = default;
 };
 
-constexpr int bgaVideoHeightLimit(int height) {
-    return height == 720 || height == 480 || height == 360 ? height : 0;
+inline constexpr std::array<std::pair<int, const wchar_t*>, 7> bgaVideoScaleOptions{{
+    {25, L"0.25x"}, {50, L"0.5x"}, {75, L"0.75x"}, {100, L"1x"},
+    {125, L"1.25x"}, {150, L"1.5x"}, {200, L"2x"}
+}};
+
+constexpr int normalizeBgaVideoScalePercent(int percent) {
+    for (const auto& option : bgaVideoScaleOptions)
+        if (option.first == percent) return percent;
+    return 100;
 }
 
-constexpr VideoFrameSize limitBgaVideoSize(int width, int height, int limit, bool even) {
-    limit = bgaVideoHeightLimit(limit);
-    if (!limit || width <= 0 || height <= 0) return {width, height};
-    const int maxWidth = limit == 480 ? 854 : limit * 16 / 9;
-    if (width <= maxWidth && height <= limit) return {width, height};
+constexpr VideoFrameSize scaleBgaVideoSize(int width, int height, int percent, bool even) {
+    percent = normalizeBgaVideoScalePercent(percent);
+    if (percent == 100 || width <= 0 || height <= 0) return {width, height};
     const int alignment = even ? 2 : 1;
-    const auto align = [alignment](int size) { return std::max(alignment, size / alignment * alignment); };
-    if (int64_t(width) * limit > int64_t(height) * maxWidth)
-        return {maxWidth, align(int(int64_t(height) * maxWidth / width))};
-    return {align(int(int64_t(width) * limit / height)), limit};
+    const auto scale = [percent, alignment](int size) {
+        return std::max<int64_t>(alignment, (int64_t(size) * percent / (100 * alignment)) * alignment);
+    };
+    const auto scaledWidth = scale(width), scaledHeight = scale(height);
+    // Keep within the D3D11 texture dimension and the existing BGRA frame budget.
+    if (scaledWidth > 16384 || scaledHeight > 16384 ||
+        scaledWidth * scaledHeight * 4 > 256ll * 1024 * 1024)
+        return {width, height};
+    return {int(scaledWidth), int(scaledHeight)};
 }
 
 } // namespace bms
