@@ -211,7 +211,13 @@ int runPlayerLoop() {
                 browseWorkerPending ? 33 :
                 gShowResourceUsage ? 500 : INFINITE;
             if (gControls.pending()) waitMs = std::min<DWORD>(waitMs, 10); // a held option button repeats
-            const DWORD waitResult = MsgWaitForMultipleObjectsEx(0, nullptr, waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            const HANDLE output = pendingSelectOutputHandle();
+            const DWORD waitResult = MsgWaitForMultipleObjectsEx(output ? 1 : 0, output ? &output : nullptr, waitMs,
+                QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            if (output && waitResult == WAIT_OBJECT_0 && gCompositionPresenter.acceptPresentationWake(output)) {
+                InvalidateRect(gWindow, nullptr, FALSE);
+                UpdateWindow(gWindow);
+            }
             if (gShowResourceUsage && !hasPeriodicBrowseWork && waitResult == WAIT_TIMEOUT) {
                 gSystemResources.sample();
                 InvalidateRect(gWindow, nullptr, FALSE);

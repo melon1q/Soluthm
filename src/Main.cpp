@@ -4140,6 +4140,16 @@ HANDLE pendingGpuOutputHandle() {
     return gPlaying && gCompositionEnabled && !gGpuUnavailable ? gCompositionPresenter.presentationWaitHandle() : nullptr;
 }
 
+// Set while a select skin's last frame found the output queue full and was not drawn. The select loop
+// paints it again once there is room, instead of holding the old picture until the next select frame.
+HANDLE pendingSelectOutputHandle() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (!gPlaying && !gShowingResult && !gLoading && gLr2SelectActive)
+        return gCompositionPresenter.presentationWaitHandle();
+#endif
+    return nullptr;
+}
+
 DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {
     BMS_PERF_SCOPE(waitMs);HUD_SCOPE(PacerWait);
     std::array<HANDLE, 2> handles{};
