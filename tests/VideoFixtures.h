@@ -33,8 +33,7 @@ inline void writeVideo(const std::filesystem::path& path, LONG startFrame = 0) {
 
 // H.264 MP4 through the OS encoder (decoders output NV12). Same colors and timing as
 // writeVideo(); returns false when this Windows has no H.264 encoder.
-inline bool writeH264(const std::filesystem::path& path) {
-    constexpr UINT32 width = 64, height = 48;
+inline bool writeH264(const std::filesystem::path& path, UINT32 width = 64, UINT32 height = 48) {
     ComPtr<IMFSinkWriter> writer;
     if (FAILED(MFCreateSinkWriterFromURL(path.c_str(), nullptr, nullptr, &writer))) return false;
     ComPtr<IMFMediaType> output, input;

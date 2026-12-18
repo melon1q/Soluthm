@@ -20,6 +20,7 @@ int readSettingValue(int id) {
     case ID_JUDGE_POSITION: return gJudgeLineOffset;
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
+    case ID_BGA_VIDEO_RESOLUTION: return gBgaVideoHeightLimit;
     case ID_LANE_COVER: return gLaneCoverPercent;
     case ID_LANE_HIDDEN: return gLaneHiddenPercent;
     case ID_SCREEN_MODE: return gScreenMode;
@@ -125,6 +126,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         else gSkinMirrorUi=false;
 #endif
         gGearPosition = value; gBgaBackplateDirty = true; break;
+    case ID_BGA_VIDEO_RESOLUTION: gBgaVideoHeightLimit = value; break;
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
     case ID_LANE_COVER: gLaneCoverPercent = value; break;
@@ -239,6 +241,7 @@ HWND settingControl(int id) {
     switch (id) {
     case ID_FPS: return gFpsChoice; case ID_SPEED: return gSpeedChoice;
     case ID_JUDGE_POSITION: return gJudgePosition; case ID_LANE_TRANSPARENCY: return gLaneTransparencySlider;
+    case ID_BGA_VIDEO_RESOLUTION: return GetDlgItem(gSettingsWindow, id);
     case ID_BGA_DARKNESS: return gBgaDarknessChoice; case ID_LANE_COVER: return gLaneCoverSlider;
     case ID_SCREEN_MODE: return gScreenModeChoice; case ID_GEAR_POSITION: return gGearChoice;
     case ID_COMPOSITION: return gCompositionChoice; case ID_DIRECT_COMPOSITION: return gDirectCompositionChoice;
@@ -314,6 +317,11 @@ void refreshSettingControls(int id) {
         if (id == ID_NOTE_HEIGHT) option = 0;
         if (id == ID_SCREEN_MODE) option = 2 - value;
         if (id == ID_SOUND_BUFFER) option = int(std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), value) - SOUND_BUFFER_OPTIONS.begin());
+        if (id == ID_BGA_VIDEO_RESOLUTION) {
+            const auto found = std::find_if(bgaVideoResolutionOptions.begin(), bgaVideoResolutionOptions.end(),
+                                            [value](const auto& entry) { return entry.first == value; });
+            option = static_cast<int>(found - bgaVideoResolutionOptions.begin());
+        }
         SendMessageW(control, CB_SETCURSEL, option, 0);
         HWND summary = id == ID_FPS ? gSummaryFps : id == ID_SPEED ? gSummarySpeed : id == ID_BGA_DARKNESS ? gSummaryBga :
             id == ID_JUDGEMENT_PROFILE ? gSummaryJudgement : id == ID_SCREEN_MODE ? gSummaryScreenMode : id == ID_GROOVE_GAUGE ? gSummaryGauge : id == ID_ACCURACY_LIMIT ? gSummaryAccuracyLimit : nullptr;

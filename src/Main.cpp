@@ -313,7 +313,7 @@ constexpr int ID_PREVIEW_START=1099;
 constexpr int ID_HI_SPEED_FIX=1290,ID_SELECT_FPS=1291,ID_LANE_OPTION=1295,ID_START_WAIT=1296,ID_LANE_OPTION_2P=1297,ID_AUTO_SCRATCH=1298;
 constexpr int ID_AUTO_SCRATCH_2P=1300,ID_BGA_AUTO_ONLY=1301;
 constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304,ID_DP_OPTION=1305;
-constexpr int ID_GAUGE_AUTO_SHIFT=1306,ID_GAUGE_SHIFT_BOTTOM=1307;
+constexpr int ID_GAUGE_AUTO_SHIFT=1306,ID_GAUGE_SHIFT_BOTTOM=1307,ID_BGA_VIDEO_RESOLUTION=1308;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -691,6 +691,10 @@ constexpr int SETTINGS_CONTENT_HEIGHT = 1570;
 WINDOWPLACEMENT gWindowedPlacement{sizeof(WINDOWPLACEMENT)};
 std::wstring gFullscreenDevice;
 int gBgaBrightness = 50;
+int gBgaVideoHeightLimit{};
+constexpr std::array<std::pair<int, const wchar_t*>, 4> bgaVideoResolutionOptions{{
+    {0, L"원본"}, {720, L"720p"}, {480, L"480p"}, {360, L"360p"}
+}};
 bool gBgaAutoOnly{}; // LR2 button 72's AUTOPLAY ONLY: a play shows the BGA only when it is an autoplay
 int bgaShownBrightness() { return gBgaAutoOnly && !gAutoplay ? 0 : gBgaBrightness; }
 std::array<HWND, 8> gColorChoices{};
@@ -1566,6 +1570,8 @@ void loadDisplaySettings() {
     gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
     // Before the sides were separate one value covered both, so a missing 2P value follows it.
     gAutoScratch2P=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch2P",gAutoScratch?1:0,gSettingsFile.c_str())!=0;
+    gBgaVideoHeightLimit = bms::bgaVideoHeightLimit(static_cast<int>(
+        GetPrivateProfileIntW(L"Display", L"BgaVideoHeightLimit", 0, gSettingsFile.c_str())));
     gBgaAutoOnly=GetPrivateProfileIntW(L"Display",L"BgaAutoplayOnly",0,gSettingsFile.c_str())!=0;
     gBpmGuide=GetPrivateProfileIntW(L"Gameplay",L"BpmGuide",0,gSettingsFile.c_str())!=0;
     gShowHiddenNotes=GetPrivateProfileIntW(L"Gameplay",L"ShowHiddenNote",0,gSettingsFile.c_str())!=0;
@@ -1675,6 +1681,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str());
     profile.write(L"Gameplay",L"AutoScratch",std::to_wstring(gAutoScratch).c_str());
     profile.write(L"Gameplay",L"AutoScratch2P",std::to_wstring(gAutoScratch2P).c_str());
+    profile.write(L"Display", L"BgaVideoHeightLimit", std::to_wstring(gBgaVideoHeightLimit).c_str());
     profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());
     profile.write(L"Gameplay",L"BpmGuide",std::to_wstring(gBpmGuide).c_str());
     profile.write(L"Gameplay",L"ShowHiddenNote",std::to_wstring(gShowHiddenNotes).c_str());
@@ -3695,7 +3702,7 @@ void startDeferredPlayBgaVideo(const bms::Chart& chart,int width,int height) {
     try{
         if(gBgaVideos.declared())gBgaVideos.start(width,height,gPlayhead,gPoorBgaStart);
         else if(!chart.fallbackVideo.empty())gVideoBga.open(chart.fallbackVideo,width,height,true,chart.videoFps,
-            std::max(0.0,gPlayhead-gBgaVideoStartSeconds));
+            std::max(0.0,gPlayhead-gBgaVideoStartSeconds),gPlaybackJob.bgaVideoHeightLimit);
     }catch(const std::exception&){OutputDebugStringW(L"Soluthm: deferred BGA video could not start.\n");}
 }
 bool deferredBgaRaster{};
@@ -4430,7 +4437,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         int videoWidth=width,videoHeight=height;
         if(gChartOptions.bgaMode>0)if(const auto current=gVideoBga.frame()) {
             const double scale=gChartOptions.bgaMode==2?.8:1;
-            videoWidth=std::max(1,static_cast<int>(current->sourceWidth*scale));videoHeight=std::max(1,static_cast<int>(current->sourceHeight*scale));
+            videoWidth=std::max(1,static_cast<int>(current->nativeWidth*scale));videoHeight=std::max(1,static_cast<int>(current->nativeHeight*scale));
         }
         gVideoBga.request(bgaTime,videoWidth,videoHeight);
     }

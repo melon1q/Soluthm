@@ -21,6 +21,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"auto-scratch",ID_AUTO_SCRATCH,RmlSettingBinding::Select},
         {"auto-scratch-2p",ID_AUTO_SCRATCH_2P,RmlSettingBinding::Select},
         {"bga-auto-only",ID_BGA_AUTO_ONLY,RmlSettingBinding::Select},
+        {"bga-video-resolution",ID_BGA_VIDEO_RESOLUTION,RmlSettingBinding::Select},
         {"bpm-guide",ID_BPM_GUIDE,RmlSettingBinding::Select},
         {"hidden-note",ID_HIDDEN_NOTE,RmlSettingBinding::Select},
         {"processed-note",ID_PROCESSED_NOTE,RmlSettingBinding::Select},

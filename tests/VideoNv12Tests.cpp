@@ -1,4 +1,5 @@
 #include "VideoNv12.h"
+#include "BgaVideoResolution.h"
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -34,6 +35,17 @@ int main() { try {
     check(packed[0] == 0 && packed[5] == 11 && packed[8] == 100 && packed[11] == 103, "pack layout wrong");
     check(!pack(buffer.data(), buffer.size(), pitch, 3, 2, aligned, packed), "odd width accepted");
     check(!pack(buffer.data(), 10, pitch, w, h, aligned, packed), "short buffer accepted");
+    check(pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 2, 2) &&
+          packed == std::vector<uint8_t>{1, 3, 11, 13, 102, 103}, "scaled padded NV12 layout");
+    check(!pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 3, 2), "odd output width accepted");
+    using bms::VideoFrameSize;
+    using bms::limitBgaVideoSize;
+    check(limitBgaVideoSize(1920, 1080, 720, true) == VideoFrameSize{1280, 720}, "720p limit");
+    check(limitBgaVideoSize(1920, 1080, 480, false) == VideoFrameSize{853, 480}, "480p RGB limit");
+    check(limitBgaVideoSize(1920, 1080, 360, true) == VideoFrameSize{640, 360}, "360p limit");
+    check(limitBgaVideoSize(320, 240, 720, true) == VideoFrameSize{320, 240}, "small video was enlarged");
+    check(limitBgaVideoSize(1080, 1920, 720, true) == VideoFrameSize{404, 720}, "portrait NV12 alignment");
+    check(limitBgaVideoSize(1920, 1080, 999, false) == VideoFrameSize{1920, 1080}, "invalid limit");
     {   // Informational: CPU cost of one 1080p conversion (decode worker, not the frame loop).
         std::vector<uint8_t> big(bytes(1920, 1080), 128); std::vector<uint32_t> rgb(1920 * 1080);
         const auto start = std::chrono::steady_clock::now();

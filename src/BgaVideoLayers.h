@@ -20,7 +20,7 @@ class BgaVideoLayers {
     bool stop_{true},declared_{};
     std::atomic_bool stopping_{true};
     double time_{},poorTime_=-1;
-    int width_{},height_{};
+    int width_{},height_{},heightLimit_{};
     uint64_t request_{},completed_{};
     size_t failures_{},resident_{};
     const bms::BgaEvent* active(int layer,double time) const {
@@ -56,7 +56,7 @@ class BgaVideoLayers {
                 auto& player=players[layer][id];
                 if(!player){
                     auto candidate=std::make_unique<AsyncVideoBga>();
-                    const auto prepare=[&](const std::filesystem::path& path){candidate->open(path,1,1,false,chart_->videoFps);return candidate->waitUntilPrepared(&stopping_);};
+                    const auto prepare=[&](const std::filesystem::path& path){candidate->open(path,1,1,false,chart_->videoFps,0,heightLimit_);return candidate->waitUntilPrepared(&stopping_);};
                     const auto original=chart_->bitmaps.at(id);bool ok=prepare(original);
                     if(stopping_.load())return;
                     if(!ok)for(const auto* ext:{L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpeg",L".mpg",L".m1v",L".m2v"}){
@@ -69,7 +69,7 @@ class BgaVideoLayers {
                 if(id!=idAt(layer,time))continue;
                 const auto* event=active(layer,time);const double start=layer==1&&poor>=0?poor:(event?event->timeSeconds:0);
                 int w=width,h=height;
-                if(mode>0)if(const auto frame=player->frame()){const double scale=mode==2?.8:1;w=std::max(1,int(frame->sourceWidth*scale));h=std::max(1,int(frame->sourceHeight*scale));}
+                if(mode>0)if(const auto frame=player->frame()){const double scale=mode==2?.8:1;w=std::max(1,int(frame->nativeWidth*scale));h=std::max(1,int(frame->nativeHeight*scale));}
                 player->request(std::max(0.0,time-start),w,h);player->waitUntilPrepared(&stopping_);
                 output[layer]={id,start,player->frame()};
             }
@@ -88,8 +88,9 @@ public:
         stopping_=true;{std::lock_guard lock(mutex_);stop_=true;}changed_.notify_all();if(worker_.joinable())worker_.join();
         chart_.reset();for(auto& e:events_)e.clear();output_={};failures_=resident_=0;declared_=false;request_=completed_=0;poorTime_=-1;
     }
-    void configure(const bms::Chart& chart){
+    void configure(const bms::Chart& chart, int heightLimit = 0){
         reset();
+        heightLimit_ = heightLimit;
         const auto add=[&](const bms::BgaEvent& event){
             events_[static_cast<int>(event.layer)].push_back(event);
             const auto file=chart.bitmaps.find(bms::assetId(chart,event.imageId));

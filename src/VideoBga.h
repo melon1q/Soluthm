@@ -15,6 +15,7 @@
 #include <vector>
 #include "Mpeg1Video.h"
 #include "VideoNv12.h"
+#include "BgaVideoResolution.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -40,7 +41,7 @@ private:
     // a plane retained by the presenter or by an external frame snapshot.
     std::array<std::shared_ptr<Plane>, 5> planes_;
     std::shared_ptr<Plane> acquirePlane() {
-        const size_t bytes = nv12::bytes(width_, height_);
+        const size_t bytes = nv12::bytes(nv12Size_.width, nv12Size_.height);
         if (bytes > slotBytes) return std::make_shared<Plane>();
         size_t remaining = cacheBytes;
         std::shared_ptr<Plane>* vacant = nullptr;
@@ -61,6 +62,7 @@ private:
     Frame current_, pending_;
     bool hasPending_{};
     UINT32 width_{}, height_{};
+    bms::VideoFrameSize nv12Size_{};
     int stride_{};
     LONGLONG duration_{};
     double frameRate_=30;
@@ -92,7 +94,7 @@ private:
             if (nv12_) {
                 frame.plane.reset();
                 frame.plane = acquirePlane();
-                frame.plane->resize(nv12::bytes(width_, height_));
+                frame.plane->resize(nv12::bytes(nv12Size_.width, nv12Size_.height));
             }
             BYTE* bytes{}; DWORD maximum{}, length{};
             if (FAILED(buffer->Lock(&bytes, &maximum, &length))) return false;
@@ -106,7 +108,8 @@ private:
                 const int reported = int(std::max(planeHeight_, height_));
                 const int derived = pitch ? int(length / pitch * 2 / 3) : 0;
                 const int alignedHeight = derived >= reported && derived <= reported + 64 ? derived : reported;
-                const bool packed = nv12::pack(bytes, length, pitch, int(width_), int(height_), alignedHeight, *frame.plane);
+                const bool packed = nv12::pack(bytes, length, pitch, int(width_), int(height_), alignedHeight, *frame.plane,
+                    nv12Size_.width, nv12Size_.height);
                 buffer->Unlock();
                 if (!packed) return false;
                 frame.converted = false; // Keep the old allocation until CPU pixels are requested.
@@ -161,13 +164,13 @@ public:
     }
     void reset() {
         reader_.Reset();mpeg1_.reset(); planes_ = {}; current_ = {}; pending_ = {}; hasPending_ = false;
-        width_ = height_ = 0; stride_ = 0; duration_ = 0; nv12_ = false; fullRange_ = false; matrix_ = nv12::Matrix::Bt709; planeHeight_ = 0;
+        width_ = height_ = 0; nv12Size_ = {}; stride_ = 0; duration_ = 0; nv12_ = false; fullRange_ = false; matrix_ = nv12::Matrix::Bt709; planeHeight_ = 0;
         timestampOrigin_ = 0; hasTimestampOrigin_ = false;frameRate_=30;
     }
 
     // Set once at startup (SOLUTHM_VIDEO_NV12); read by decode workers.
     inline static bool nv12Output = false;
-    bool open(const std::filesystem::path& path) {
+    bool open(const std::filesystem::path& path, int heightLimit = 0) {
         reset();
         const auto native=[&](bool wantNv12) -> bool {
             ComPtr<IMFAttributes> attributes;
@@ -193,6 +196,7 @@ public:
                     width_ = UINT32(aperture.Area.cx) & ~1u; height_ = UINT32(aperture.Area.cy) & ~1u;
                 }
                 if ((width_ & 1) || (height_ & 1) || width_ == 0 || height_ == 0) { reset(); return false; }
+                nv12Size_ = bms::limitBgaVideoSize(int(width_), int(height_), heightLimit, true);
                 nv12_ = true;
                 const UINT32 matrix = MFGetAttributeUINT32(actual.Get(), MF_MT_YUV_MATRIX, MFVideoTransferMatrix_Unknown);
                 matrix_ = matrix == MFVideoTransferMatrix_BT601 || (matrix != MFVideoTransferMatrix_BT709 && height_ < 720) ? nv12::Matrix::Bt601 : nv12::Matrix::Bt709;
@@ -260,8 +264,8 @@ public:
 
     const std::vector<uint32_t>& pixels() const {
         if (current_.plane && !current_.converted) {
-            current_.pixels.resize(size_t(width_) * height_);
-            nv12::toBgra(current_.plane->data(), width_, height_, matrix_, fullRange_, current_.pixels.data());
+            current_.pixels.resize(size_t(nv12Size_.width) * nv12Size_.height);
+            nv12::toBgra(current_.plane->data(), nv12Size_.width, nv12Size_.height, matrix_, fullRange_, current_.pixels.data());
             current_.converted = true;
         }
         return current_.pixels;
@@ -272,6 +276,7 @@ public:
     bool nv12FullRange() const { return fullRange_; }
     double frameRate() const{return frameRate_;}
     double positionSeconds() const{return current_.time/10'000'000.0;}
+    bms::VideoFrameSize nv12Size() const { return nv12Size_; }
     int width() const { return static_cast<int>(width_); }
     int height() const { return static_cast<int>(height_); }
     bool ready() const { return current_.plane || !current_.pixels.empty(); }

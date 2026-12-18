@@ -110,6 +110,40 @@ int wmain(int argc, wchar_t** argv) {
             VideoBga rgb;
             require(rgb.open(clip) && rgb.update(0) && rgb.nv12Pixels().empty() && rgb.pixels().front() == 0xffff0000u, "RGB path changed");
         }
+        {
+            const auto largeClip = root / L"resolution-limit.mp4";
+            if (fixtures::writeH264(largeClip, 640, 480)) {
+                for (const bool useNv12 : {true, false}) {
+                    VideoBga::nv12Output = useNv12;
+                    AsyncVideoBga video;
+                    video.open(largeClip, 320, 240, true, 0, 0, 360);
+                    require(video.waitUntilPrepared(), "limited video did not prepare");
+                    const auto first = video.frame();
+                    require(first && first->nativeWidth == 640 && first->nativeHeight == 480 &&
+                            first->sourceWidth == 480 && first->sourceHeight == 360 &&
+                            first->width == 320 && first->height == 240, "video limit changed canvas or native dimensions");
+                    require(useNv12 ? first->plane && first->plane->size() == nv12::bytes(480, 360) : !first->plane,
+                            "limited frame did not use the requested pixel format");
+                    require(((first->cpuPixels()[0] >> 16) & 255) > 240, "limited video lost first frame color");
+                    video.request(1.1, 320, 240);
+                    require(video.waitUntilPrepared() && ((video.frame()->cpuPixels()[0] >> 8) & 255) > 240,
+                            "limited video did not follow the chart clock");
+                }
+                VideoBga::nv12Output = false;
+                bms::Chart chart;
+                chart.bitmaps[L"01"] = largeClip;
+                chart.bga = {{0, bms::BgaLayer::Base, L"01"}, {0, bms::BgaLayer::Poor, L"01"}};
+                BgaVideoLayers layers;
+                layers.configure(chart, 360);
+                layers.start(320, 240);
+                layers.waitUntilPrepared();
+                const auto frames = layers.frames(0b0011, 0, 320, 240, true);
+                for (int layer : {0, 1})
+                    require(frames[layer] && frames[layer]->sourceHeight == 360, "video layer ignored resolution limit");
+            } else {
+                std::cout << "No H.264 encoder: video resolution integration check skipped\n";
+            }
+        }
         if (wchar_t path[1024]{}; GetEnvironmentVariableW(L"SOLUTHM_TEST_VIDEO", path, 1024)) {
             // Optional real-file check: the NV12 decode (padded 1080p planes, CPU conversion)
             // must match Media Foundation's own RGB32 decode of the same frame.

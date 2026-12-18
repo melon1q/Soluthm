@@ -35,7 +35,7 @@ public:
         Regions regions;
     };
     struct Frame {
-        int width{}, height{},sourceWidth{},sourceHeight{}; uint64_t generation{}; double timeSeconds{},requestedSeconds{}; std::vector<uint32_t> pixels;
+        int width{}, height{}, sourceWidth{}, sourceHeight{}, nativeWidth{}, nativeHeight{}; uint64_t generation{}; double timeSeconds{},requestedSeconds{}; std::vector<uint32_t> pixels;
         std::shared_ptr<const std::vector<uint8_t>> plane;
         nv12::Matrix nv12Matrix{nv12::Matrix::Bt709};
         bool nv12FullRange{};
@@ -136,17 +136,21 @@ public:
         finished_ = false;
     }
     bool open(const std::filesystem::path& path, int width = 1280, int height = 720, bool loop = true,
-              double overrideFps = 0, double initialTime = 0) {
+              double overrideFps = 0, double initialTime = 0, int heightLimit = 0) {
         reset();
         { std::lock_guard lock(mutex_); stopping_ = false; desiredTime_ = initialTime;
           desiredWidth_ = width; desiredHeight_ = height; ++request_; }
-        worker_ = std::thread([this, path, loop, overrideFps] {
+        worker_ = std::thread([this, path, loop, overrideFps, heightLimit] {
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             if (SUCCEEDED(initialized)) try {
                 VideoBga video;
                 VideoFrameScaler scaler;
                 auto plan = std::make_shared<CpuPlan>();
-                if (video.open(path)) {
+                if (video.open(path, heightLimit)) {
+                    const bms::VideoFrameSize native{video.width(), video.height()};
+                    const auto rgbSize = bms::limitBgaVideoSize(native.width, native.height, heightLimit, false);
+                    VideoFrameScaler rgbReducer;
+                    std::vector<uint32_t> reducedRgb;
                     // Worker-owned strong references keep normal frame destruction
                     // off the rendering thread. Never write into a published frame:
                     // use_count==1 means this worker's pool is the only owner.
@@ -196,10 +200,13 @@ public:
 #endif
                                 frame=std::make_shared<Frame>();
                             }
-                            frame->width=width;frame->height=height;frame->sourceWidth=video.width();frame->sourceHeight=video.height();frame->timeSeconds=video.positionSeconds()/(overrideFps>0?overrideFps/video.frameRate():1);frame->requestedSeconds=time;
+                            frame->width=width;frame->height=height;frame->nativeWidth=native.width;frame->nativeHeight=native.height;frame->timeSeconds=video.positionSeconds()/(overrideFps>0?overrideFps/video.frameRate():1);frame->requestedSeconds=time;
 #ifdef BMS_HUD_FRAME_PROBE
                             const auto oldCapacity=frame->pixels.capacity();
 #endif
+                            const auto source = plane ? video.nv12Size() : rgbSize;
+                            frame->sourceWidth = source.width;
+                            frame->sourceHeight = source.height;
                             frame->plane = std::move(plane);
                             frame->nv12Matrix = video.nv12Matrix();
                             frame->nv12FullRange = video.nv12FullRange();
@@ -217,9 +224,18 @@ public:
                             }
                             bool scaled = true;
                             if (!frame->partial) {
-                                scaled = scaler.scale(video.width(),video.height(),video.pixels(),width,height,frame->pixels);
+                                const auto& pixels = video.pixels();
+                                if (!frame->plane && rgbSize != native && bms::VideoFrameSize{width, height} != rgbSize) {
+                                    scaled = rgbReducer.scale(native.width, native.height, pixels,
+                                                              rgbSize.width, rgbSize.height, reducedRgb);
+                                    if (scaled)
+                                        scaled = scaler.scale(source.width, source.height, reducedRgb, width, height, frame->pixels);
+                                } else {
+                                    const auto input = frame->plane ? source : native;
+                                    scaled = scaler.scale(input.width, input.height, pixels, width, height, frame->pixels);
+                                }
                             } else {
-                                scaler.scaleRegions(frame->plane->data(),video.width(),video.height(),
+                                scaler.scaleRegions(frame->plane->data(),source.width,source.height,
                                     frame->nv12Matrix,frame->nv12FullRange,width,height,frame->prepared,frame->pixels);
                             }
 #ifdef BMS_HUD_FRAME_PROBE

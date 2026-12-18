@@ -53,11 +53,35 @@ inline void toBgra(const uint8_t* source, int width, int height, Matrix matrix, 
 
 // Copy a decoder buffer (luma pitch `pitch`, chroma plane starting after `alignedHeight`
 // luma rows) into a tightly packed NV12 frame.
-inline bool pack(const uint8_t* buffer, size_t length, size_t pitch, int width, int height, int alignedHeight, std::vector<uint8_t>& out) {
+inline bool pack(const uint8_t* buffer, size_t length, size_t pitch, int width, int height, int alignedHeight,
+                 std::vector<uint8_t>& out, int outputWidth = 0, int outputHeight = 0) {
+    if (!outputWidth && !outputHeight) { outputWidth = width; outputHeight = height; }
+    if (outputWidth <= 0 || outputHeight <= 0 || outputWidth > width || outputHeight > height ||
+        (outputWidth & 1) || (outputHeight & 1)) return false;
     if (width <= 0 || height <= 0 || (width & 1) || (height & 1) || pitch < static_cast<size_t>(width) || alignedHeight < height) return false;
     const size_t chromaOffset = pitch * static_cast<size_t>(alignedHeight);
     if (length < chromaOffset + pitch * static_cast<size_t>(height / 2 - 1) + static_cast<size_t>(width)) return false;
-    out.resize(bytes(width, height));
+    out.resize(bytes(outputWidth, outputHeight));
+    if (outputWidth != width || outputHeight != height) {
+        // Nearest-neighbor reduction directly from the decoder's padded buffer.
+        const auto decimate = [pitch, height, outputHeight](const uint8_t* input, uint8_t* output,
+                                  int samples, int target, int rows, int channels) {
+            const uint64_t step = (uint64_t(samples) << 32) / target;
+            for (int y = 0; y < rows; ++y) {
+                const auto sourceY = ((2ull * y + 1) * height) / (2ull * outputHeight);
+                const auto* row = input + sourceY * pitch;
+                uint64_t x = step / 2;
+                for (int i = 0; i < target; ++i, x += step) {
+                    const auto offset = (x >> 32) * channels;
+                    for (int c = 0; c < channels; ++c) *output++ = row[offset + c];
+                }
+            }
+        };
+        decimate(buffer, out.data(), width, outputWidth, outputHeight, 1);
+        decimate(buffer + chromaOffset, out.data() + size_t(outputWidth) * outputHeight,
+                 width / 2, outputWidth / 2, outputHeight / 2, 2);
+        return true;
+    }
     for (int y = 0; y < height; ++y)
         std::copy_n(buffer + static_cast<size_t>(y) * pitch, width, out.data() + static_cast<size_t>(y) * width);
     uint8_t* uvOut = out.data() + static_cast<size_t>(width) * height;

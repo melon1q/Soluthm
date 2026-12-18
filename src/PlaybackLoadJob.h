@@ -24,6 +24,7 @@ struct PlaybackLoadJob {
     Clock::time_point selected{},preparing{},ready{},playing{},imageStarted{},lastFrame{};
     std::array<double,4096> frames{};size_t frameCount{},frameTotal{};
     size_t peakWorkingSet{},peakPrivate{},pcmBytes{};
+    int bgaVideoHeightLimit{};
     bool active{},applied{},consumed{},gpuReady{},painted{},reported{},serial{},videoDeferred{};
     void begin(const std::filesystem::path& file){
         // Previous worker must already be joined before reuse.

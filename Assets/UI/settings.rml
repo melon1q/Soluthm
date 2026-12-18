@@ -67,6 +67,7 @@
 <div class="row"><label for="lane-cover">레인 커버</label><div class="ctl"><input id="lane-cover" type="range" min="0" max="100" step="1" value="0" /><div id="lane-cover-value" class="range-value">0%</div></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-lane-hidden">HIDDEN <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="lane-hidden" type="range" min="0" max="100" step="1" value="0" /><div id="lane-hidden-value" class="range-value">0%</div></div></div>
 <div class="description" id="help-text-lane-hidden">판정선 위의 노트를 가립니다.</div>
+<div class="row"><label for="bga-video-resolution">BGA 영상 해상도</label><div class="ctl"><select id="bga-video-resolution"></select></div></div>
 <div class="row"><label for="game-brightness">BGA 밝기</label><div class="ctl"><input id="game-brightness" type="range" min="0" max="100" step="10" value="0" /><div id="game-brightness-value" class="range-value">0%</div></div></div>
 <h3>레인 · 보조 옵션</h3>
 <div class="row"><label for="game-lane-option">레인 옵션 (1P)</label><div class="ctl"><select id="game-lane-option"></select></div></div>
