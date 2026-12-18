@@ -214,8 +214,13 @@ class CompositionPresenter {
     float hybridDarkness_{}, hybridLaneOpacity_{};
     RECT hybridLane_{};
     // snapshot mirrors the bitmap contents so unchanged HUD pixels are not re-uploaded.
-    struct CpuRegion { RECT rect{}; Ptr<ID2D1Bitmap> bitmap; std::vector<uint32_t> snapshot; };
+public:
+    // Everything that decides a region's pixels, as told by the code that paints them.
+    using RegionStamp = std::array<int64_t, 10>;
+private:
+    struct CpuRegion { RECT rect{}; Ptr<ID2D1Bitmap> bitmap; std::vector<uint32_t> snapshot; std::optional<RegionStamp> stamp, uploaded; };
     std::vector<CpuRegion> hybridRegions_;
+    std::size_t underlayCount_{}; // leading draw commands that go below the frame overlay
     uint64_t submittedFrames_{}, deferredFrames_{}, uploadedBytes_{};
     double totalGpuMilliseconds_{};
     uint64_t gpuSamples_{};
@@ -396,7 +401,7 @@ public:
             }
             gpuUsageWindow_ = std::chrono::steady_clock::now();
         }
-        rectangles_.clear();
+        rectangles_.clear(); underlayCount_ = 0;
         frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;
         frameFailed_ = false;
         blackBackdrop_ = false;
@@ -486,7 +491,19 @@ public:
         for (size_t i = 0; i < regions.size(); ++i) {
             if (!EqualRect(&hybridRegions_[i].rect, &regions[i])) { hybridRegions_[i].bitmap.Reset(); hybridRegions_[i].snapshot.clear(); }
             hybridRegions_[i].rect = regions[i];
+            hybridRegions_[i].stamp.reset();
         }
+    }
+    // The first region is re-uploaded only when its stamp differs from the uploaded one.
+    void setStaticRegion(const RegionStamp& stamp) { if (!hybridRegions_.empty()) hybridRegions_.front().stamp = stamp; }
+    // Something else was painted into it: upload this frame and the one that paints it clean again.
+    void invalidateStaticRegion() noexcept { if (!hybridRegions_.empty()) { hybridRegions_.front().stamp.reset(); hybridRegions_.front().uploaded.reset(); } }
+    std::size_t commandCount() const noexcept { return rectangles_.size(); }
+    // Draws the commands queued since `first` below the frame overlay, like CPU-painted pixels.
+    void drawBelowOverlay(std::size_t first) {
+        if (first >= rectangles_.size()) return;
+        underlayCount_ = rectangles_.size() - first;
+        std::rotate(rectangles_.begin(), rectangles_.begin() + first, rectangles_.end());
     }
     uint64_t submittedFrames() const { return submittedFrames_; }
     bool videoActive() const { return videoActive_; }
@@ -826,6 +843,7 @@ private:
             const auto* source = pixels + static_cast<size_t>(r.top) * width + r.left;
             HUD_REGION(probeRegion,unsigned(rw*rh*4));
             if (rw <= 0 || rh <= 0) continue;
+            if (region.bitmap && region.stamp && region.stamp == region.uploaded) continue;
             HRESULT result = S_OK;
             const size_t area = static_cast<size_t>(rw) * rh;
             // Skip an unchanged region; otherwise overwrite it whole (no partial-update GPU sync).
@@ -836,6 +854,7 @@ private:
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &region.bitmap);
             else result = region.bitmap->CopyFromMemory(nullptr, source, width * 4);
             if (FAILED(result)) { region.snapshot.clear(); return false; }
+            region.uploaded = region.stamp;
             if (!skipUnchangedUploads_) { region.snapshot.clear(); uploadedBytes_ += uint64_t(rw) * rh * 4; continue; }
             region.snapshot.resize(area);
             for (int y = 0; y < rh; ++y)
@@ -961,14 +980,17 @@ private:
                     drawingTarget_->FillRectangle(area, brush_.Get()); // outside it is already black
                 }
             }
-            // A CPU region that covers the lane is opaque, drawn on top and already shaded.
+            // CPU regions that cover the lane (one, or stacked parts) are opaque, on top and already shaded.
             const RECT screen{0, 0, width_, height_};
             RECT shown{};
-            const bool laneHidden = IntersectRect(&shown, &hybridLane_, &screen) &&
-                std::any_of(hybridRegions_.begin(), hybridRegions_.end(), [&](const auto& region) {
-                    return region.bitmap && region.rect.left <= shown.left && region.rect.top <= shown.top &&
-                        region.rect.right >= shown.right && region.rect.bottom >= shown.bottom;
-                });
+            bool laneHidden = false;
+            if (IntersectRect(&shown, &hybridLane_, &screen)) {
+                LONG covered = shown.top;
+                for (const auto& region : hybridRegions_)
+                    if (region.bitmap && region.rect.left <= shown.left && region.rect.right >= shown.right &&
+                        region.rect.top <= covered) covered = std::max(covered, region.rect.bottom);
+                laneHidden = covered >= shown.bottom;
+            }
             if (hybridLaneOpacity_ > 0 && !laneHidden) {
                 brush_->SetOpacity(hybridLaneOpacity_);
                 drawingTarget_->FillRectangle(D2D1::RectF(float(hybridLane_.left), float(hybridLane_.top),
@@ -979,7 +1001,7 @@ private:
                 D2D1::RectF(static_cast<float>(region.rect.left), static_cast<float>(region.rect.top),
                     static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
-        if(frameOverlay_)frameOverlay_(drawingTarget_.Get(),drawWidth,drawHeight);
+        if(frameOverlay_&&!underlayCount_)frameOverlay_(drawingTarget_.Get(),drawWidth,drawHeight);
         // Keep the LR2 playfield in authored coordinates. Rasterize notes and
         // layers above them into the output so covers and blends see the notes.
         bool playClip=false;
@@ -1000,6 +1022,7 @@ private:
             playClip=false;
         };
         for (std::size_t i=0;i<rectangles_.size();++i) {
+            if(frameOverlay_&&underlayCount_&&i==underlayCount_)frameOverlay_(drawingTarget_.Get(),drawWidth,drawHeight);
             if(frameForeground_&&foregroundBoundary_==i)frameForeground_(drawingTarget_.Get(),drawWidth,drawHeight);
             if(outputOverlayBoundary_==i) {
                 finishPlayLayers();
@@ -1010,7 +1033,7 @@ private:
                 std::array<soluthm::skin::BatchedSprite,64> sprites;
                 std::size_t count=0;
                 for(auto next=i;next<rectangles_.size()&&count<sprites.size();++next) {
-                    if(next!=i&&(outputOverlayBoundary_==next||foregroundBoundary_==next))break;
+                    if(next!=i&&(outputOverlayBoundary_==next||foregroundBoundary_==next||underlayCount_==next))break;
                     const auto& sprite=rectangles_[next];
                     if(sprite.sprite.Get()!=rect.sprite.Get()||!sprite.source||sprite.mask||sprite.opacity!=1||
                        sprite.linearSource!=rect.linearSource||sprite.clipped!=rect.clipped||
@@ -1046,6 +1069,7 @@ private:
             brush_->SetOpacity(1.0f);
             if(rect.clipped)drawingTarget_->PopAxisAlignedClip();
         }
+        if(frameOverlay_&&underlayCount_&&underlayCount_>=rectangles_.size())frameOverlay_(drawingTarget_.Get(),drawWidth,drawHeight);
         if(frameForeground_&&(!foregroundBoundary_||*foregroundBoundary_>=rectangles_.size()))
             frameForeground_(drawingTarget_.Get(),drawWidth,drawHeight);
         finishPlayLayers();

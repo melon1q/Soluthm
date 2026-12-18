@@ -435,7 +435,7 @@ bool prepareAppliedSkinGpu(bool preview=false) {
         return true;
     }
     if(!gGpuFrame||!gSkinApplication.active())return false;
-    if (!hybridRendererEnabled || gSkinApplication.playfieldPackage())
+    if (!hybridRendererEnabled || gGpuNotes || gSkinApplication.playfieldPackage())
         gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
     gSkinApplication.setJudgementRainbow(gJudgementRainbow && std::chrono::steady_clock::now()<gJudgementUntil);
     updateSkinJudgementAnchor();

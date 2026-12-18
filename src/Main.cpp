@@ -673,6 +673,11 @@ bool gSongInfoVisible{};std::wstring gSongInfoText;
 soluthm::skin::SkinDataProvider gSongInformationData;
 #endif
 bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
+// SOLUTHM_GPU_NOTES=1 (A/B runs): the built-in gear's notes are GPU sprites, and the part of the gear
+// column above the key beams is uploaded only when what is painted there changes.
+bool gGpuNotes{}, gNearestNotes{};
+int gGearStaticHeight{};
+std::array<int64_t, 3> gGearStaticKey{};
 GpuSubmitLimiter gGpuSubmitLimiter;
 HMONITOR gGpuLimitMonitor{}; // the monitor whose rate gGpuLimitMonitorHz holds
 int gGpuLimitMonitorHz{};
@@ -3913,6 +3918,7 @@ void drawResourceUsageOverlay(HDC dc) {
                 drawResourceUsageLine, false, gpuResource);
         } catch (...) { gResourceTextRaster.clear(); }
         if (!drawn) {
+            if (gGpuFrame) gCompositionPresenter.invalidateStaticRegion();
             drawResourceUsageLine(dc, line, bounds, font, RGB(248, 250, 252));
             GdiFlush();
         }
@@ -3956,6 +3962,7 @@ void drawBenchmarkBadge(HDC dc) {
             text, bounds, font, RGB(255, 214, 20), 1.0, drawLeftTextBody, false,
             gGpuFrame ? TextRasterCache::GpuDraw(gPlayBpmGuideAssist ? queueGpuTextOverSkin : queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
     }
+    if (gGpuFrame) gCompositionPresenter.invalidateStaticRegion();
     drawLeftTextBody(dc, text, bounds, font, RGB(255, 214, 20));
 }
 
@@ -4036,6 +4043,7 @@ presentdiag::Config currentPresentConfig() {
             (gAlignedStallClassifier ? "" : "+raw-stall") +
             (gCompositionPresenter.frameLatency() != 1 ? "+latency" + std::to_string(gCompositionPresenter.frameLatency()) : "") +
             (BgaRaster::gpuSourceEnabled ? "+bga-gpu-scale" : "") + (VideoBga::nv12Output ? "+video-nv12" : "") +
+            (gGpuNotes ? "+gpu-notes" : "") +
             (gNoInputBenchmark ? "+noinput" : "");
     }
     MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
@@ -4077,6 +4085,7 @@ void applyPresentTuning() {
     gAlignedStallClassifier = environmentInteger(L"SOLUTHM_ALIGNED_STALL_CLASSIFIER", 1) == 1;
     gNoInputBenchmark = environmentInteger(L"SOLUTHM_NO_INPUT_BENCHMARK", 0) == 1;
     gProfileRendering = environmentInteger(L"SOLUTHM_PROFILE_RENDERING", 0) == 1;
+    gGpuNotes = environmentInteger(L"SOLUTHM_GPU_NOTES", 0) == 1;
     BgaRaster::gpuSourceEnabled = environmentInteger(L"SOLUTHM_BGA_GPU_SCALE", 0) == 1;
     VideoBga::nv12Output = environmentInteger(L"SOLUTHM_VIDEO_NV12", 1) == 1; // default on (measured: fewer hitches, 3.1 MB vs 8.3 MB per 1080p frame)
     gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SOLUTHM_BENCH_REPEAT", 2), 0, 100));
@@ -4266,6 +4275,7 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
         }
         } catch (...) { gHudTextRaster.clear(); gHudMaskRaster.clear(); }
     }
+    if (gGpuFrame) gCompositionPresenter.invalidateStaticRegion(); // CPU text may land in the kept part
     const int measured = SaveDC(dc);
     if (font) SelectObject(dc, font);
     SIZE extent{}; GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
@@ -4313,9 +4323,12 @@ bool drawNoteImage(HDC dc, const soluthm::skin::NoteImages::Image* image,
     if (left >= right || top >= bottom || left >= clip.right || right <= clip.left ||
         top >= clip.bottom || bottom <= clip.top) return true;
     if (gGpuNotePass) {
+        // The built-in gear keeps the CPU raster's sharp scaling.
+        auto source = image->gpuSource;
+        if (gNearestNotes && !source) source = D2D1::RectF(0, 0, static_cast<float>(image->width), static_cast<float>(image->height));
         return gCompositionPresenter.bitmapSprite(image->gpuBitmap.Get(),
             D2D1::RectF(static_cast<float>(left), static_cast<float>(top), static_cast<float>(right), static_cast<float>(bottom)),
-            opacity, &clip, image->gpuSource,true);
+            opacity, &clip, source, !gNearestNotes);
     }
     if (directRaster) {
         image->drawRaster(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
@@ -4714,6 +4727,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             fieldX + cpuGearWidth > outputWidth - 450 - padding;
         static std::vector<RECT> regions;
         hybridCpuRegions(regions,outputWidth,outputHeight,fieldX,cpuGearWidth,leftHud,rightHud);
+        const bool staticTop = splitGearRegion(regions,fieldX,outputHeight,gGearStaticHeight);
         if (gDirectBgaVideo || gDirectBgaSource) {
             static AsyncVideoBga::Regions needed;
             needed.clear();
@@ -4773,6 +4787,9 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gCompositionPresenter.hybridBackground(visibleBga ? gpuSource : nullptr, backgroundGeneration,
             darkness, lane, visibleBga ? laneShade : 0, regions, gDirectBgaFrame, gDirectBgaOverlay,
             gDirectBgaSource, gDirectBgaVideo, size);
+        if (staticTop) gCompositionPresenter.setStaticRegion({static_cast<int64_t>(backdropRevision), darkness, laneShade,
+            gGearStaticKey[0], gGearStaticKey[1], gGearStaticKey[2],
+            bgaViewport.left, bgaViewport.top, bgaViewport.right, bgaViewport.bottom});
         BMS_PERF_SCOPE(bgaCopyMs);
         GdiFlush();
         auto* destination = static_cast<uint32_t*>(gBackBufferPixels);
@@ -5908,7 +5925,7 @@ bool skinCoversLegacySlots(int left,int top,int right,int bottom){return gSkinAp
 bool skinGearForMode(int gearMode){return gSkinApplication.active()&&gSkinApplication.supports(soluthm::skin::ScreenKind::Play)&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 bool skinDrawsKeyGuides(int gearMode){return gSkinApplication.hasKeyGuides()&&(gearMode==0||gSkinApplication.supportsGearMode(gearMode));}
 void prepareSkinForPlayback(){
-    const bool gpuNotes = !hybridRendererEnabled && !gNoteImages.empty();
+    const bool gpuNotes = (!hybridRendererEnabled || gGpuNotes) && !gNoteImages.empty();
     if((!gPlaying&&!gPlaybackLoad.preparing())||(!gPlaybackLoad.preparing()&&!gSkinApplication.hasImageHud()&&!gpuNotes)||!gCompositionEnabled||gGpuUnavailable)return;
     gCompositionPresenter.setDirectComposition(gDirectCompositionEnabled);gCompositionPresenter.setVsync(gTargetFps==vsyncFps);gCompositionPresenter.setAntialias(gNoteAntialias);
     const bool previous=gGpuFrame;

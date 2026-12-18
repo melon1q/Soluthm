@@ -26,3 +26,13 @@ inline void hybridCpuRegions(std::vector<RECT>& result,int width,int height,int 
         if(std::none_of(result.begin(),result.end(),contains))result.push_back(rect);
     }
 }
+
+// Splits the full-height gear region (the first one) at `split`, so that its top part can be kept between uploads.
+inline bool splitGearRegion(std::vector<RECT>& regions, int gearX, int height, int split) {
+    if (split <= 0 || split >= height || regions.empty()) return false;
+    const RECT gear = regions.front();
+    if (gear.left != std::max(0, gearX) || gear.top != 0 || gear.bottom != height) return false;
+    regions.front().top = split;
+    regions.insert(regions.begin(), RECT{gear.left, 0, gear.right, split});
+    return true;
+}

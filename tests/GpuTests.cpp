@@ -386,6 +386,58 @@ int main(int argc,char** argv) {
                 require(lane.left == 48 ? shaded == 255 : shaded > 120 && shaded < 135,
                     "uncovered lane lost its shade");
             }
+            // The split gear column: its stamped top part is uploaded only when the stamp changes.
+            {
+                std::vector<RECT> gear{{16, 0, 32, output}};
+                require(splitGearRegion(gear, 16, output, 32) && gear.size() == 2 && gear[0].bottom == 32 && gear[1].top == 32 &&
+                    !splitGearRegion(gear, 16, output, 16), "gear region split changed");
+                std::vector<uint32_t> hud(output * output, 0xff112233);
+                CompositionPresenter::RegionStamp stamp{1};
+                bool painted = false;
+                uint64_t sent = 0;
+                const auto draw = [&] {
+                    require(renderer.prepare(window, output, output), "static region setup failed");
+                    renderer.hybridBackground(white.data(), 4, 0, {16, 0, 32, output}, 50, gear);
+                    renderer.setStaticRegion(stamp);
+                    if (painted) renderer.invalidateStaticRegion();
+                    const auto before = renderer.uploadedBytes();
+                    auto frame = GpuTestAccess::renderAndRead(renderer, hud, overlay, output);
+                    sent = renderer.uploadedBytes() - before;
+                    return frame;
+                };
+                const uint64_t part = 16 * 32 * 4;
+                draw();
+                std::fill(hud.begin(), hud.end(), 0xff445566);
+                auto frame = draw();
+                require(sent == part && (frame[8 * output + 20] & 0xffffff) == 0x112233 &&
+                    (frame[40 * output + 20] & 0xffffff) == 0x445566, "unchanged stamp did not keep the top part");
+                stamp[0] = 2;
+                frame = draw();
+                require(sent == part * 2 && (frame[8 * output + 20] & 0xffffff) == 0x445566, "changed stamp was not uploaded");
+                painted = true; draw();
+                require(sent == part * 2, "painted-over top part was not uploaded");
+                painted = false; draw();
+                require(sent == part * 2, "painted-over top part was not uploaded clean again");
+                draw();
+                require(sent == part, "static top part kept uploading");
+            }
+            // Commands moved below the overlay are covered by it; the others stay on top.
+            for (const bool below : {false, true}) {
+                require(renderer.prepare(window, output, output), "layer order setup failed");
+                renderer.setFrameOverlay([](ID2D1RenderTarget* target, int, int) {
+                    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> blue;
+                    if (SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(0, 0, 1), &blue)))
+                        target->FillRectangle(D2D1::RectF(0, 0, 8, 8), blue.Get());
+                });
+                renderer.rectangle(0, 0, 4, 8, RGB(255, 0, 0));
+                const auto first = renderer.commandCount();
+                renderer.rectangle(4, 0, 16, 8, RGB(0, 255, 0));
+                if (below) renderer.drawBelowOverlay(first);
+                const auto frame = GpuTestAccess::renderAndRead(renderer, cpu, overlay, output);
+                require((frame[2 * output + 2] & 0xffffff) == 0xff0000 && (frame[2 * output + 12] & 0xffffff) == 0x00ff00 &&
+                    (frame[2 * output + 6] & 0xffffff) == (below ? 0x0000ffu : 0x00ff00u), "note layer order under the overlay");
+                renderer.setFrameOverlay(nullptr);
+            }
         } else if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
             GpuTestAccess::verifyLr2Upscale(window);
             GpuTestAccess::verifyLr2OutputNotes(window);

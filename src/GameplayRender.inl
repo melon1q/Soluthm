@@ -130,6 +130,13 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         }
     }
 
+    // Built-in gear on the hybrid renderer. REVERSE stays on the CPU: its deck has to cover the notes.
+    const bool builtInGpuNotes=gGpuNotes&&hybridRendererEnabled&&gGpuFrame&&!lr2Play&&!beatorajaPlay&&!reverse&&
+        dc==gBackBufferDc&&gBackBufferPixels;
+    // Above the key beams only the backdrop and the covers are painted, unless a guide option adds lines.
+    gGearStaticHeight=builtInGpuNotes&&!gJudgeArea&&!gPlayBpmGuide&&!gPractice.enabled&&!gPaused?judgeY-std::max(1,judgeY/2):0;
+    gGearStaticKey={coverSetting,gLaneHiddenPercent,judgeY};
+
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
     else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth()); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -305,7 +312,18 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const bool fullScan=chart.nonMonotonicScroll || pixelsPerSecond<=0 || gChartOptions.speedEffect!=L"off";
     const auto firstNote = fullScan?chart.notes.begin():std::lower_bound(chart.notes.begin(), chart.notes.end(), firstVisiblePosition,
         [&](const bms::Note& note, double position) { return playScrollPosition(chart, note.timeSeconds) < position; });
-    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), fieldBottom };
+    // Non-7K modes: when the skin provides the gear, its 7K button textures are the deck; the plain engine deck would cover them.
+    bool skinGearDeck=false, externalGearDeck=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    skinGearDeck=skinGearForMode(bms::gearModeIndex(chart.mode));
+    externalGearDeck=skinGearDeck&&gSkinApplication.hasExternalGear();
+#endif
+    const bool plainDeck=beatorajaPlay||((chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck);
+    // GPU notes are drawn over the CPU pixels, so they stop where the deck was painted over them before.
+    const bool cpuDeck=!externalGearDeck&&!gChartOptions.crazy.contains(L"dark2")&&
+        (plainDeck||chart.mode==bms::ChartMode::SevenKey||chart.mode==bms::ChartMode::Unknown);
+    const int noteDeckTop=judgeY+(plainDeck?ui(4):std::max(1,static_cast<int>(std::lround(4*gUiScale))));
+    const RECT noteBounds{ fieldX, top, fieldX + layout.totalWidth(), builtInGpuNotes&&cpuDeck?std::min(fieldBottom,noteDeckTop):fieldBottom };
     const bool directRaster = dc == gBackBufferDc && gBackBufferPixels;
     gGpuNotePass = gGpuFrame && directRaster && (!hybridRendererEnabled || lr2Play || beatorajaPlay);
     int noteClip = 0;
@@ -421,6 +439,11 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     BMS_PERF_SCOPE(notesMs);
     size_t visibleNotes = 0;
     const bool useNoteImages = !gNoteImages.empty();
+    const std::size_t noteCommands=gCompositionPresenter.commandCount();
+    if(builtInGpuNotes) {
+        gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());
+        gGpuNotePass=gNearestNotes=true;
+    }
     // beatoraja note sprites loop on wall time (divx x divy frames per `cycle`).
     gNoteImages.setAnimationTime(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
     {
@@ -693,6 +716,10 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     }
     if (noteClip) RestoreDC(dc, noteClip);
     gGpuNotePass = false;
+    if(builtInGpuNotes) {
+        gNearestNotes=false;
+        gCompositionPresenter.drawBelowOverlay(noteCommands); // a gear skin stays on top, as over CPU notes
+    }
     BMS_PERF_SET(visibleNotes, visibleNotes);
     }
     {
@@ -724,13 +751,6 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             static_cast<float>(hiddenRect.right), static_cast<float>(hiddenRect.bottom), RGB(12, 12, 12));
     }
     gScratchDisc.update(gPlayhead, gPressed[0]);
-    // Non-7K modes: when the skin provides the gear, its 7K button textures are the deck; the plain engine deck would cover them.
-    bool skinGearDeck=false, externalGearDeck=false;
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    skinGearDeck=skinGearForMode(bms::gearModeIndex(chart.mode));
-    externalGearDeck=skinGearDeck&&gSkinApplication.hasExternalGear();
-#endif
-    const bool plainDeck=beatorajaPlay||((chart.mode!=bms::ChartMode::SevenKey && chart.mode!=bms::ChartMode::Unknown)&&!skinGearDeck);
     // A beatoraja play skin draws its own key area (keyBg/keyflash), like an LR2 skin.
     if (!lr2Play && !beatorajaPlay && directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);
