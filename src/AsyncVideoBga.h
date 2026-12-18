@@ -137,11 +137,11 @@ public:
         finished_ = false;
     }
     bool open(const std::filesystem::path& path, int width = 1280, int height = 720, bool loop = true,
-              double overrideFps = 0, double initialTime = 0, int scalePercent = 100) {
+              double overrideFps = 0, double initialTime = 0, int scalePercent = 100, int sharpening = 0) {
         reset();
         { std::lock_guard lock(mutex_); stopping_ = false; desiredTime_ = initialTime;
           desiredWidth_ = width; desiredHeight_ = height; ++request_; }
-        worker_ = std::thread([this, path, loop, overrideFps, scalePercent] {
+        worker_ = std::thread([this, path, loop, overrideFps, scalePercent, sharpening] {
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             if (SUCCEEDED(initialized)) try {
                 VideoBga video;
@@ -151,7 +151,7 @@ public:
                     const bms::VideoFrameSize native{video.width(), video.height()};
                     const auto rgbSize = bms::scaleBgaVideoSize(native.width, native.height, scalePercent, false);
                     const bool enlarge = scalePercent > 100 && rgbSize != native;
-                    BgaFsr1Upscaler fsr1;
+                    BgaFsr1Upscaler fsr1(sharpening);
                     VideoFrameScaler rgbResampler;
                     std::vector<uint32_t> resampledRgb;
                     // Worker-owned strong references keep normal frame destruction

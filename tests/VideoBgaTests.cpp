@@ -32,7 +32,7 @@ int wmain(int argc, wchar_t** argv) {
             for (int y = 0; y < source.height; ++y)
                 for (int x = 0; x < source.width; ++x)
                     sourcePixels[y * source.width + x] = x > y / 2 + 3 ? 0xffdfab51u : 0xff18385au;
-            BgaFsr1Upscaler fsr1(D3D_DRIVER_TYPE_WARP);
+            BgaFsr1Upscaler fsr1(0, D3D_DRIVER_TYPE_WARP);
             VideoFrameScaler bilinear;
             std::vector<uint32_t> actual, reference;
             require(fsr1.scale(source, target, sourcePixels, actual), "FSR1 EASU pass failed");
@@ -40,6 +40,15 @@ int wmain(int argc, wchar_t** argv) {
                     "bilinear reference failed");
             require(actual.size() == reference.size() && actual.front() == sourcePixels.front() &&
                     actual.back() == sourcePixels.back() && actual != reference, "FSR1 EASU edge or color output incorrect");
+            BgaFsr1Upscaler lowSharpening(1, D3D_DRIVER_TYPE_WARP), highSharpening(3, D3D_DRIVER_TYPE_WARP);
+            std::vector<uint32_t> low, high;
+            require(lowSharpening.scale(source, target, sourcePixels, low) &&
+                    highSharpening.scale(source, target, sourcePixels, high), "FSR1 RCAS pass failed");
+            require(low.size() == actual.size() && high.size() == actual.size() &&
+                    low != actual && high != low, "RCAS strength did not change the BGA pixels");
+            // RCAS uses approximate reciprocals. A flat edge must match its flat interior.
+            require(high.front() == high[target.width + 1] && high.back() == high[high.size() - target.width - 2],
+                    "RCAS introduced an artifact at a flat border");
         }
 #endif
         bool longMpeg=false;

@@ -16,6 +16,9 @@ inline constexpr std::array<std::pair<int, const wchar_t*>, 7> bgaVideoScaleOpti
     {125, L"1.25x"}, {150, L"1.5x"}, {200, L"2x"}
 }};
 
+inline constexpr std::array<const wchar_t*, 4> bgaSharpeningLabels{L"끔", L"약하게", L"중간", L"강하게"};
+inline constexpr int bgaSharpeningMax = static_cast<int>(bgaSharpeningLabels.size()) - 1;
+
 constexpr int normalizeBgaVideoScalePercent(int percent) {
     for (const auto& option : bgaVideoScaleOptions)
         if (option.first == percent) return percent;

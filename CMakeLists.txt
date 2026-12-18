@@ -28,7 +28,7 @@ find_program(BMS_FXC fxc HINTS
     "$ENV{WindowsSdkDir}/bin/$ENV{WindowsSDKVersion}/x64")
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(BMS_FXC)
-    foreach(stage vertex pixel easu)
+    foreach(stage vertex pixel easu rcas)
         if(stage STREQUAL "vertex")
             set(profile vs_5_0)
         else()

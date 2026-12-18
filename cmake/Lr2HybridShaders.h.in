@@ -4,4 +4,5 @@
 #include "Lr2Hybrid_vertex.h"
 #include "Lr2Hybrid_pixel.h"
 #include "Lr2Hybrid_easu.h"
+#include "Lr2Hybrid_rcas.h"
 #endif

@@ -1,6 +1,7 @@
 #define A_GPU 1
 #define A_HLSL 1
 #define FSR_EASU_F 1
+#define FSR_RCAS_F 1
 #include "ffx_a.h"
 #include "ffx_fsr1.h"
 
@@ -10,7 +11,8 @@ cbuffer Geometry : register(b0) {
     float2 inputSize;
     float2 outputOrigin;
     float2 outputSize;
-    float2 padding;
+    float sharpnessStops;
+    float padding;
 };
 
 AF4 FsrEasuRF(AF2 p) { return Source.GatherRed(ClampSampler, p); }
@@ -26,6 +28,20 @@ float4 easuMain(float4 screen : SV_Position) : SV_Target {
     FsrEasuCon(con0, con1, con2, con3, inputSize.x, inputSize.y, inputSize.x, inputSize.y, outputSize.x, outputSize.y);
     float3 color;
     FsrEasuF(color, uint2(screen.xy), con0, con1, con2, con3);
+    return float4(color, 1);
+}
+
+AF4 FsrRcasLoadF(ASU2 p) {
+    return Source.Load(int3(clamp(int2(p), int2(0, 0), int2(inputSize) - 1), 0));
+}
+
+void FsrRcasInputF(inout float r, inout float g, inout float b) {}
+
+float4 rcasMain(float4 screen : SV_Position) : SV_Target {
+    uint4 con;
+    FsrRcasCon(con, sharpnessStops);
+    float3 color;
+    FsrRcasF(color.r, color.g, color.b, uint2(screen.xy), con);
     return float4(color, 1);
 }
 

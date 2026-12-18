@@ -5,6 +5,10 @@
 #include "Lr2HybridShaders.h"
 
 class Lr2HybridUpscale {
+public:
+    enum class Pass { Hybrid, Easu, Rcas };
+
+private:
     template<class T> using Ptr = Microsoft::WRL::ComPtr<T>;
     Ptr<ID3D11VertexShader> vertex_;
     Ptr<ID3D11PixelShader> pixel_;
@@ -14,12 +18,14 @@ class Lr2HybridUpscale {
     Ptr<ID3D11ShaderResourceView> input_;
     Ptr<ID3D11RenderTargetView> output_;
     bool failed_{};
-    bool easuOnly_{};
+    Pass pass_;
 
     bool prepareShaders(ID3D11Device* device) {
 #if BMS_HAS_LR2_HYBRID
-        const auto* bytecode = easuOnly_ ? lr2Hybrid_easu : lr2Hybrid_pixel;
-        const auto bytecodeSize = easuOnly_ ? sizeof(lr2Hybrid_easu) : sizeof(lr2Hybrid_pixel);
+        const auto* bytecode = lr2Hybrid_pixel;
+        auto bytecodeSize = sizeof(lr2Hybrid_pixel);
+        if (pass_ == Pass::Easu) { bytecode = lr2Hybrid_easu; bytecodeSize = sizeof(lr2Hybrid_easu); }
+        if (pass_ == Pass::Rcas) { bytecode = lr2Hybrid_rcas; bytecodeSize = sizeof(lr2Hybrid_rcas); }
         if (FAILED(device->CreateVertexShader(lr2Hybrid_vertex,sizeof(lr2Hybrid_vertex),nullptr,&vertex_)) ||
             FAILED(device->CreatePixelShader(bytecode,bytecodeSize,nullptr,&pixel_))) return false;
         D3D11_SAMPLER_DESC sampler{};
@@ -44,12 +50,12 @@ class Lr2HybridUpscale {
 #endif
     }
 public:
-    Lr2HybridUpscale() = default;
-    explicit Lr2HybridUpscale(bool easuOnly) : easuOnly_(easuOnly) {}
+    Lr2HybridUpscale() : Lr2HybridUpscale(Pass::Hybrid) {}
+    explicit Lr2HybridUpscale(Pass pass) : pass_(pass) {}
     void releaseInput() { input_.Reset(); }
     bool enabled() const { return !failed_; }
     void disable() {
-        if (!failed_ && !easuOnly_) OutputDebugStringW(L"LR2 hybrid upscale unavailable. Using Bicubic.\n");
+        if (!failed_ && pass_ == Pass::Hybrid) OutputDebugStringW(L"LR2 hybrid upscale unavailable. Using Bicubic.\n");
         failed_=true;
     }
     bool prepare(ID3D11Device* device,ID3D11Texture2D* input,ID3D11Texture2D* output) {
@@ -62,8 +68,8 @@ public:
         }
         return true;
     }
-    void draw(ID3D11DeviceContext* context,const soluthm::skin::lr2::FrameScale& scale) {
-        const float values[]{float(scale.width),float(scale.height),scale.x,scale.y,scale.outputWidth,scale.outputHeight,0,0};
+    void draw(ID3D11DeviceContext* context,const soluthm::skin::lr2::FrameScale& scale, float sharpnessStops = 0) {
+        const float values[]{float(scale.width),float(scale.height),scale.x,scale.y,scale.outputWidth,scale.outputHeight,sharpnessStops,0};
         const D3D11_VIEWPORT viewport{scale.x,scale.y,scale.outputWidth,scale.outputHeight,0,1};
         const float black[]{0,0,0,1};
         auto* target=output_.Get();

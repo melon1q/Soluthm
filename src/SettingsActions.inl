@@ -21,6 +21,7 @@ int readSettingValue(int id) {
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
     case ID_BGA_VIDEO_RESOLUTION: return gBgaVideoScalePercent;
+    case ID_BGA_SHARPENING: return gBgaSharpening;
     case ID_LANE_COVER: return gLaneCoverPercent;
     case ID_LANE_HIDDEN: return gLaneHiddenPercent;
     case ID_SCREEN_MODE: return gScreenMode;
@@ -127,6 +128,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
 #endif
         gGearPosition = value; gBgaBackplateDirty = true; break;
     case ID_BGA_VIDEO_RESOLUTION: gBgaVideoScalePercent = value; break;
+    case ID_BGA_SHARPENING: gBgaSharpening = value; break;
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
     case ID_LANE_COVER: gLaneCoverPercent = value; break;
@@ -241,7 +243,7 @@ HWND settingControl(int id) {
     switch (id) {
     case ID_FPS: return gFpsChoice; case ID_SPEED: return gSpeedChoice;
     case ID_JUDGE_POSITION: return gJudgePosition; case ID_LANE_TRANSPARENCY: return gLaneTransparencySlider;
-    case ID_BGA_VIDEO_RESOLUTION: return GetDlgItem(gSettingsWindow, id);
+    case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: return GetDlgItem(gSettingsWindow, id);
     case ID_BGA_DARKNESS: return gBgaDarknessChoice; case ID_LANE_COVER: return gLaneCoverSlider;
     case ID_SCREEN_MODE: return gScreenModeChoice; case ID_GEAR_POSITION: return gGearChoice;
     case ID_COMPOSITION: return gCompositionChoice; case ID_DIRECT_COMPOSITION: return gDirectCompositionChoice;

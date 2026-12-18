@@ -18,6 +18,7 @@ const std::vector<SettingRow>& settingRows() {
         {0,L"Auto Scratch (2P, 10K/14K)",K::Select,ID_AUTO_SCRATCH_2P},
         {0,L"BGA Autoplay Only",K::Select,ID_BGA_AUTO_ONLY},
         {0,L"BGA Video Resolution Scale",K::Select,ID_BGA_VIDEO_RESOLUTION},
+        {0,L"BGA Sharpening Strength",K::Select,ID_BGA_SHARPENING},
         {0,L"BPM Guide",K::Select,ID_BPM_GUIDE},
         {0,L"Show Hidden Notes",K::Select,ID_HIDDEN_NOTE},
         {0,L"Mark Processed Notes",K::Select,ID_PROCESSED_NOTE},

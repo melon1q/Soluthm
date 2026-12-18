@@ -362,6 +362,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             const auto index = SendMessageW(bgaResolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
             if (value == gBgaVideoScalePercent) SendMessageW(bgaResolution, CB_SETCURSEL, index, 0);
         }
+        settingsControl(window, L"STATIC", L"BGA 샤프닝 강도", 0, 0, 24, 330, 250, 24);
+        const HWND bgaSharpening = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
+                                                   ID_BGA_SHARPENING, 24, 356, 250, 140);
+        for (const auto* label : bms::bgaSharpeningLabels)
+            SendMessageW(bgaSharpening, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        SendMessageW(bgaSharpening, CB_SETCURSEL, gBgaSharpening, 0);
         settingsControl(window, L"STATIC", L"노트 배속", 0, 0, 400, 194, 330, 24);
         gSpeedChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_SPEED, 400, 220, 330, 300);
         for (int steps = 2; steps <= 40; ++steps) {

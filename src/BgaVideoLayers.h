@@ -20,7 +20,7 @@ class BgaVideoLayers {
     bool stop_{true},declared_{};
     std::atomic_bool stopping_{true};
     double time_{},poorTime_=-1;
-    int width_{},height_{},scalePercent_{100};
+    int width_{},height_{},scalePercent_{100},sharpening_{};
     uint64_t request_{},completed_{};
     size_t failures_{},resident_{};
     const bms::BgaEvent* active(int layer,double time) const {
@@ -56,7 +56,7 @@ class BgaVideoLayers {
                 auto& player=players[layer][id];
                 if(!player){
                     auto candidate=std::make_unique<AsyncVideoBga>();
-                    const auto prepare=[&](const std::filesystem::path& path){candidate->open(path,1,1,false,chart_->videoFps,0,scalePercent_);return candidate->waitUntilPrepared(&stopping_);};
+                    const auto prepare=[&](const std::filesystem::path& path){candidate->open(path,1,1,false,chart_->videoFps,0,scalePercent_,sharpening_);return candidate->waitUntilPrepared(&stopping_);};
                     const auto original=chart_->bitmaps.at(id);bool ok=prepare(original);
                     if(stopping_.load())return;
                     if(!ok)for(const auto* ext:{L".mp4",L".m4v",L".mov",L".wmv",L".avi",L".mpeg",L".mpg",L".m1v",L".m2v"}){
@@ -88,9 +88,10 @@ public:
         stopping_=true;{std::lock_guard lock(mutex_);stop_=true;}changed_.notify_all();if(worker_.joinable())worker_.join();
         chart_.reset();for(auto& e:events_)e.clear();output_={};failures_=resident_=0;declared_=false;request_=completed_=0;poorTime_=-1;
     }
-    void configure(const bms::Chart& chart, int scalePercent = 100){
+    void configure(const bms::Chart& chart, int scalePercent = 100, int sharpening = 0){
         reset();
         scalePercent_ = scalePercent;
+        sharpening_ = sharpening;
         const auto add=[&](const bms::BgaEvent& event){
             events_[static_cast<int>(event.layer)].push_back(event);
             const auto file=chart.bitmaps.find(bms::assetId(chart,event.imageId));
