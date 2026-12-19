@@ -53,6 +53,7 @@ public:
     // rate: how fast the song runs. transpose: how far its pitch moves (1 keeps it).
     void normalize(const bms::Chart&,const std::filesystem::path&,const std::atomic_bool*);
     bool setReplayRate(double rate);
+    double replayRate() const noexcept { return replaySpeed_; }
     void enableReplayClock(bool enabled){replayClock_=enabled; replaySpeed_=1;}
     bool preparePlaybackRate(double rate, std::wstring& error, const std::atomic_bool* cancelled = nullptr,
         double transpose = 1.0);

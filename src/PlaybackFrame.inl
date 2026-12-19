@@ -63,9 +63,9 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
 
 // Runs the recorded steps the song has reached, in order, with the times they were recorded at. Nothing
 // else is judged while a replay is watched.
-void runReplayUntil(const bms::Chart& chart, double playhead) {
+void runReplayUntil(const bms::Chart& chart, double playhead, bool seeking = false) {
     const double livePlayhead = gPlayhead;
-    gReplayCursor.due(playhead, [&chart](const bms::ReplayEvent& event) {
+    gReplayCursor.due(playhead, [&chart, seeking](const bms::ReplayEvent& event) {
         // A failure ends the play in the middle of a frame; nothing after it was judged.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if (lr2PlayEnding()) return false;
@@ -73,6 +73,11 @@ void runReplayUntil(const bms::Chart& chart, double playhead) {
         if (!gPlaying || gPaused || gFailureEndingStarted) return false;
         gReplayClock = event;
         gPlayhead = event.playhead;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if (seeking) sampleLr2ResultGauge();
+#else
+        (void)seeking;
+#endif
         switch (event.action) {
         case bms::ReplayAction::Reverse: reverseScratch(event.lane);break;
         case bms::ReplayAction::ScratchA: pressLane(event.lane,-1,1);break;
@@ -88,6 +93,78 @@ void runReplayUntil(const bms::Chart& chart, double playhead) {
     });
     gReplayClock.reset();
     gPlayhead = gFailureEndingStarted ? gFailureEndingPlayhead : livePlayhead;
+}
+
+bool seekReplay(double requested) {
+    if (!replaying() || !gPlaying || gLoading || gFailureEndingStarted ||
+        gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (lr2PlayEnding()) return false;
+#endif
+    const bool paused = gPaused;
+    const double speed = gAudio.replayRate();
+    const double scale = playbackTimingScale();
+    const double offset = bms::offsetChartSeconds(gTimingOffsets.audioMs, scale);
+    const double duration = gAudio.durationSeconds();
+    const double target = std::clamp(requested, 0.0, std::max(0.0, duration - offset));
+    const double audioTarget = target == 0 ? 0 : std::clamp(target + offset, 0.0, duration);
+    const auto& chart = gCharts[gActiveChartIndex];
+
+    // Reconstruct the score, holds, gauge and pressed keys with the same event loop as playback.
+    // The stopped audio engine discards keysounds from these historical events.
+    gAudio.stop();
+    gPaused = false;
+    resetPlayState(chart);
+    gTimingStats.reset();
+    gBeatorajaJudgeBuckets.clear();
+    gBeatorajaTimingBuckets.clear();
+    gBeatorajaEarlyLate = {};
+    gPoorBgaStart = -1;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gBeatorajaRecentJudges.reset();
+#endif
+    gPlayhead = target;
+    if (target > 0) runReplayUntil(chart, target, true);
+    if (!gPlaying || gFailureEndingStarted) return true;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (lr2PlayEnding()) return true;
+#endif
+    gJudgementUntil = {};
+    gKeyBeams.reset();
+    gScratchDisc.reset();
+    updateBgaState(chart, target);
+    if (playBgaVideoVisible() && !chart.fallbackVideo.empty() && !gBgaVideos.declared())
+        gVideoBga.update(std::max(0.0, target - gBgaVideoStartSeconds));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    sampleLr2ResultGauge();
+    setSoluthmSkinAnimationPaused(false);
+#endif
+    std::wstring error;
+    gAudio.enableReplayClock(true);
+    if (!gAudio.startAt(audioTarget, error, scale)) {
+        showBrowseView();
+        setStatus(L"리플레이 탐색 후 오디오를 시작하지 못했습니다. " + error);
+        return false;
+    }
+    if (speed != 1 && !gAudio.setReplayRate(speed)) setStatus(L"이 오디오 장치에서는 1배속으로 계속합니다.");
+    if (paused) pausePlayback(false);
+    gFramePacer.reset(gTargetFps);
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
+
+void seekReplayMeasure(bool backwards) {
+    if (gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return;
+    const auto& measures = gCharts[gActiveChartIndex].measureTimes;
+    if (measures.empty()) return;
+    const double now = heardPlayhead();
+    if (backwards) {
+        const auto current = std::lower_bound(measures.begin(), measures.end(), now - 0.15);
+        seekReplay(current == measures.begin() ? 0.0 : *std::prev(current));
+    } else {
+        const auto next = std::upper_bound(measures.begin(), measures.end(), now + 0.15);
+        if (next != measures.end()) seekReplay(*next);
+    }
 }
 
 void updatePlaybackFrame() {

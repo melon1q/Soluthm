@@ -172,7 +172,18 @@ Outcome watch(const std::filesystem::path& path,const std::shared_ptr<const bms:
             const auto before=gPressed;
             for(int lane=0;lane<8;++lane){pressLane(lane);releaseLaneInput(lane);}
             require(gPressed==before,"the viewer's keys changed the replay");
-            if(pauseOnce){pausePlayback(false);require(gPaused,"replay pause failed");Sleep(80);resumePlayback();}
+            if(pauseOnce){
+                pausePlayback(false);
+                require(gPaused,"replay pause failed");
+                const double target=replay->events.back().playhead>1.45?1.25:0.55;
+                require(seekReplay(target)&&gPaused,"paused replay seek failed");
+                const auto beforeRewind=outcome();
+                const auto held=gPressed;
+                require(seekReplay(0)&&gPaused&&gResultScore.exScore()==0,"rewinding did not reset the replay score");
+                require(seekReplay(target)&&gPaused&&gPressed==held,"seeking did not reconstruct held input");
+                same(beforeRewind,outcome(),"seek reconstructed different judgement, combo or gauge state");
+                resumePlayback();
+            }
         }
         resumeAfterFocusLoss(seen);
         updatePlaybackFrame();

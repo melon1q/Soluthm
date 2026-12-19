@@ -409,7 +409,9 @@ add_test(NAME BmsAccuracyRestartTests COMMAND BmsAccuracyRestartTests "${CMAKE_B
 set_tests_properties(BmsAccuracyRestartTests PROPERTIES TIMEOUT 45 RUN_SERIAL TRUE)
 
 add_executable(BmsReplayPlaybackTests tests/ReplayPlaybackTests.cpp src/AudioEngine.cpp src/SystemResources.cpp src/app.rc)
-target_link_libraries(BmsReplayPlaybackTests PRIVATE bms_core bms_song_selection comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh)
+target_compile_definitions(BmsReplayPlaybackTests PRIVATE BMS_ENABLE_SKIN_BINDINGS)
+target_link_libraries(BmsReplayPlaybackTests PRIVATE soluthm_skin_render bms_core bms_song_selection
+    comctl32 comdlg32 shell32 shlwapi winmm mfplat mfreadwrite mfuuid ole32 gdiplus psapi pdh d3d11 d2d1 windowscodecs)
 bms_attach_song_list_ui(BmsReplayPlaybackTests)
 add_test(NAME BmsReplayPlaybackTests COMMAND BmsReplayPlaybackTests "${CMAKE_BINARY_DIR}/Validation/ReplayPlayback")
 set_tests_properties(BmsReplayPlaybackTests PROPERTIES TIMEOUT 150 RUN_SERIAL TRUE)

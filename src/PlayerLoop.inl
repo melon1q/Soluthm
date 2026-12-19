@@ -100,6 +100,19 @@ int runPlayerLoop() {
             }
             if (handleInternetRankingShortcut(message)) continue;
             if(message.message==WM_KEYDOWN&&!gSettingsWindow){
+                if (replaying() && gPlaying && (message.wParam == VK_LEFT || message.wParam == VK_RIGHT ||
+                    message.wParam == VK_HOME || message.wParam == VK_PRIOR || message.wParam == VK_NEXT)) {
+                    if (!(message.lParam & (1LL << 30))) {
+                        if ((GetKeyState(VK_CONTROL) & 0x8000) && (message.wParam == VK_LEFT || message.wParam == VK_RIGHT)) {
+                            seekReplayMeasure(message.wParam == VK_LEFT);
+                            continue;
+                        }
+                        const double step = message.wParam == VK_PRIOR || message.wParam == VK_NEXT ? 30 : 5;
+                        const bool backwards = message.wParam == VK_LEFT || message.wParam == VK_PRIOR;
+                        seekReplay(message.wParam == VK_HOME ? 0 : heardPlayhead() + (backwards ? -step : step));
+                    }
+                    continue;
+                }
                 if(gQueueRunning&&(message.wParam==VK_ESCAPE||message.wParam==VK_F10)){
                     if(message.wParam==VK_ESCAPE){gQueueRunning=false;gContinuous.clear();}
                     if(!(message.lParam&(1LL<<30)))stopPlay();

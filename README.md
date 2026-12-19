@@ -15,6 +15,8 @@ Bring your own charts. The download contains no songs. Soluthm reads `.bms`, `.b
 
 To practise part of a chart, open **Chart > Chart Preview**, drag across the bars on the lanes, then click **Practice This Section** or press **Enter**. After the run, the practice setup lets you play the same section again.
 
+During a replay, **Left / Right** seeks by 5 seconds, **Page Up / Page Down** moves back or forward by 30 seconds, and **Home** restarts the replay. **Ctrl + Left / Right** seeks to the previous or next measure marker when the chart supplies them.
+
 ## Controls
 
 Soluthm uses beatoraja-style controls. **Q** is START and **W** is SELECT. Song select uses the 7-key layout in every key mode.
