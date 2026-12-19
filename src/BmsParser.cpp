@@ -300,7 +300,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     chart.controlSeed = replaySeeds_ ? replaySeeds_->first
         : (seed_ ? seed_ : sessionSeed) ^ std::hash<std::wstring>{}(toLower(std::filesystem::absolute(path).lexically_normal().wstring()));
     chart.optionSeed = replaySeeds_ ? replaySeeds_->second : (seed_ ? seed_ : sessionSeed) ^ std::hash<std::wstring>{}(path.wstring());
-    BmsControlFlow control(chart.controlSeed);
+    BmsControlFlow control(chart.controlSeed, branchChoices_);
     int objectBase = 36;
     const auto idKey = [&](std::wstring id) { return objectBase == 62 ? id : toLower(std::move(id)); };
     const auto unquote = [](std::wstring value) {
@@ -341,6 +341,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         int measure = 0, channel = 0;
         std::wstring data;
         if (tryDataLine(line, measure, channel, data)) {
+            control.noteMeasure(measure);
             if (!control.active()) continue;
             if (channel == 2) {
                 double scale = 0;
@@ -493,6 +494,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
 
     control.finish(result.errors);
     chart.randomSelections = control.selections;
+    chart.randomBranches = std::move(control.branches);
     chart.objectBase=objectBase;
     chart.subartist=headers[L"subartist"]; chart.comment=headers[L"comment"]; chart.charset=headers[L"charset"];
     parseInt(headers[L"difficulty"],chart.difficulty);

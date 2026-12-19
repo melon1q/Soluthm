@@ -13,11 +13,11 @@ struct NoteDensity { double peak{}, end{}, average{}; };
 
 inline constexpr double noteDensityMaxSeconds = 6 * 60 * 60;
 
-inline NoteDensity noteDensity(const Chart& chart) {
-    NoteDensity result;
+// The one-second bins behind it, for finding where a chart is busy or quiet. Empty without notes.
+inline std::vector<int> noteDensityBins(const Chart& chart, long long* total = nullptr) {
     double last = 0;
     for (const auto& note : chart.notes) last = std::max(last, note.timeSeconds + std::max(0.0, note.lengthSeconds));
-    if (chart.notes.empty() || !(last < noteDensityMaxSeconds)) return result;
+    if (chart.notes.empty() || !(last < noteDensityMaxSeconds)) return {};
     std::vector<int> bins(static_cast<std::size_t>(last) + 1);
     const auto bin = [&](double time) -> int& {
         return bins[std::min(bins.size() - 1, static_cast<std::size_t>(std::max(0.0, time)))];
@@ -32,6 +32,15 @@ inline NoteDensity noteDensity(const Chart& chart) {
         for (auto second = first + 1; second <= lastHeld; ++second) ++bins[second];
         if (note.mode != LongNoteMode::LN) { ++bin(note.timeSeconds + note.lengthSeconds); ++notes; }
     }
+    if (total) *total = notes;
+    return bins;
+}
+
+inline NoteDensity noteDensity(const Chart& chart) {
+    NoteDensity result;
+    long long notes = 0;
+    const auto bins = noteDensityBins(chart, &notes);
+    if (bins.empty()) return result;
     result.peak = *std::max_element(bins.begin(), bins.end());
     // Average: the mean of the seconds that hold at least a quarter of the chart's mean, so long quiet parts
     // do not pull it down.

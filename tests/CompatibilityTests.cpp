@@ -48,6 +48,14 @@ int wmain(int argc,wchar_t** argv){
         std::set<int> choices;
         for(uint64_t seed=1;seed<=64;++seed){bms::BmsControlFlow c(seed);std::vector<std::wstring> e;c.consume(L"random",L"4",e);choices.insert(c.selections[0]);}
         require(choices.size()==4,"random selection still fixed");
+        for(uint64_t seed=1;seed<=16;++seed){
+            // Taking a given branch must not shift what the later blocks draw.
+            const auto run=[&](std::vector<int> chosen){bms::BmsControlFlow c(seed,std::move(chosen));std::vector<std::wstring> e;
+                c.consume(L"random",L"4",e);c.consume(L"if",L"3",e);c.noteMeasure(7);c.consume(L"endif",L"",e);c.consume(L"random",L"100",e);return c;};
+            const auto drawn=run({}),chosen=run({3});
+            require(drawn.branches.size()==2 && drawn.branches[0].firstMeasure==7 && drawn.branches[1].firstMeasure==-1,"random branches not listed");
+            require(chosen.selections[0]==3 && chosen.selections[1]==drawn.selections[1],"chosen branch changed a later draw");
+        }
         auto stp=parse("03-stp-stop","#TITLE STP and last STOP\n#STOP01 48\n#STOP02 96\n#00009:01\n#00009:02\n#STP 000.500 250\n#00119:01\n");checkNear(stp.chart.notes[0].timeSeconds,3.25,"STOP duplicate or STP units incorrect");
         require(stp.chart.stops.size()==2 && !bms::tempoVaries(stp.chart),"STOP list or constant tempo wrong");checkNear(stp.chart.stops[1].value,.25,"STOP length not recorded");
         {bms::Chart changed;changed.tempos={{0,120},{1,180}};require(bms::tempoVaries(changed),"BPM change not detected");

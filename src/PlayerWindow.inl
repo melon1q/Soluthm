@@ -33,6 +33,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (currentThreadPriority != THREAD_PRIORITY_ERROR_RETURN)
             gDefaultThreadPriority = currentThreadPriority;
         loadKeyBindings();
+        loadSettingsLanguage(); // the menu bar and the chart windows use it before the settings window opens
         loadDisplaySettings();
         irSignIn();
         gController.initialize(window);gController.load(gSettingsFile.wstring());

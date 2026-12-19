@@ -1280,8 +1280,7 @@ void openSettings();
 void syncTopMenuBar();
 void topMenuBarPointerMoved(int y);
 int topMenuBarInset();
-HWND gChartInfoWindow{}; // the chart details window, while it is open
-void openChartInfoWindow();
+HWND gChartWindow{}; // the chart details or chart preview window, while one is open
 void runTopMenuCommand(int command);
 bool handleTopMenuMessage(const MSG& message);
 void restartSongInformationEntrance();
@@ -5947,7 +5946,9 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
     double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;out.mainBpm=value;}
     return out;
 }
+#include "ChartUiText.inl"
 #include "ChartInfoWindow.inl"
+#include "ChartPreviewWindow.inl"
 #include "TopMenuBarHost.inl"
 #include "PlayerWindow.inl"
 

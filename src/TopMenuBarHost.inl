@@ -14,7 +14,7 @@ constexpr int topMenuOptions = 3;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
-constexpr int topMenuChartPreview = 11, topMenuChartDetails = 12; // the preview is not connected yet
+constexpr int topMenuChartPreview = 11, topMenuChartDetails = 12;
 constexpr int topMenuBarModeFirst = 13; // + TopMenuBarMode
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
@@ -57,11 +57,10 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
         modes[static_cast<std::size_t>(gTopMenuBarMode)].checked = true;
         return modes;
     }
-    const int index = gShowingResult ? gActiveChartIndex : selectedIndex();
+    const int index = chartWindowIndex();
     if (menu == 2)
-        return {{L"채보 미리보기", topMenuChartPreview},
-                {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0 && index < static_cast<int>(gCharts.size())}};
-    gTopMenuFolder = index >= 0 && index < static_cast<int>(gCharts.size())
+        return {{L"채보 미리보기", topMenuChartPreview, index >= 0}, {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0}};
+    gTopMenuFolder = index >= 0
         ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
     gTopMenuDocument = gTopMenuFolder.empty() ? std::filesystem::path{} : soluthm::findSongDocument(gTopMenuFolder);
     std::vector<TopMenuEntry> entries{{L"곡 폴더 열기", topMenuOpenFolder, !gTopMenuFolder.empty()}};
@@ -72,7 +71,7 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
 void runTopMenuCommand(int command) {
     const auto open = [](const std::filesystem::path& path, const wchar_t* failure) {
         if (reinterpret_cast<INT_PTR>(ShellExecuteW(gWindow, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
-            setStatus(failure);
+            setStatus(chartUiText(failure));
     };
     gAudio.triggerEffect(L"click");
     if (command >= 0 && command < topMenuSettingsEnd) {
@@ -84,6 +83,8 @@ void runTopMenuCommand(int command) {
         open(gTopMenuFolder, L"곡 폴더를 열 수 없습니다.");
     } else if (command == topMenuOpenDocument && !gTopMenuDocument.empty()) {
         open(gTopMenuDocument, L"곡 설명 파일을 열 수 없습니다.");
+    } else if (command == topMenuChartPreview) {
+        openChartPreviewWindow();
     } else if (command == topMenuChartDetails) {
         openChartInfoWindow();
     } else if (command >= topMenuBarModeFirst && command <= topMenuBarModeFirst + 2) {
@@ -140,7 +141,7 @@ LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, L
             if (i == gTopMenuItemHover) fillRect(dc, {1, rect.top, client.right - 1, rect.bottom}, RGB(0x38, 0x38, 0x38));
             SetTextColor(dc, entry.enabled ? RGB(218, 228, 240) : RGB(110, 110, 110));
             rect.left += ui(16);
-            DrawTextW(dc, entry.label, -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, chartUiText(entry.label).c_str(), -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             rect.right -= ui(14);
             if (entry.checked) DrawTextW(dc, L"✓", -1, &rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         }
@@ -172,13 +173,24 @@ void openTopMenu(int menu) {
     gTopMenuOpen = menu;
     gTopMenuItemHover = -1;
     const RECT button = topMenuBarItemRect(menu);
+    int width = ui(200); // or what the longest entry needs, with its margins and check mark
+    const HDC dc = GetDC(gTopMenuDropdown);
+    const HGDIOBJ previous = SelectObject(dc, gSmallFont);
+    for (const auto& entry : gTopMenuEntries) {
+        const auto label = chartUiText(entry.label);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, label.c_str(), static_cast<int>(label.size()), &size);
+        width = std::max(width, static_cast<int>(size.cx) + ui(50));
+    }
+    SelectObject(dc, previous);
+    ReleaseDC(gTopMenuDropdown, dc);
     RECT bar{};
     GetClientRect(gTopMenuBarWindow, &bar);
     // The drop-down of the button at the right end ends with the bar instead of hanging past it.
-    POINT origin{std::min<LONG>(button.left, bar.right - ui(200)), button.bottom};
+    POINT origin{std::min<LONG>(button.left, bar.right - width), button.bottom};
     ClientToScreen(gTopMenuBarWindow, &origin);
     const int height = topMenuEntryRect(static_cast<int>(gTopMenuEntries.size()) - 1, 0).bottom + ui(4);
-    SetWindowPos(gTopMenuDropdown, HWND_TOP, origin.x, origin.y, ui(200), height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(gTopMenuDropdown, HWND_TOP, origin.x, origin.y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(gTopMenuDropdown, nullptr, FALSE);
     InvalidateRect(gTopMenuBarWindow, nullptr, FALSE);
     SetTimer(gTopMenuBarWindow, ID_TOP_MENU_BAR_WATCH, 100, nullptr);
@@ -276,7 +288,7 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
         for (int i = 0; i < static_cast<int>(topMenuTitles.size()); ++i) {
             RECT rect = topMenuBarItemRect(i);
             if (i == gTopMenuBarHover || i == gTopMenuOpen) fillRect(dc, rect, RGB(0x38, 0x38, 0x38));
-            DrawTextW(dc, topMenuTitles[static_cast<std::size_t>(i)], -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(dc, chartUiText(topMenuTitles[static_cast<std::size_t>(i)]).c_str(), -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(dc, previous);
         EndPaint(window, &paint);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BmsControlFlow.h"
 #include <filesystem>
 #include <optional>
 #include <utility>
@@ -119,6 +120,7 @@ struct Chart {
     bool explicitLnMode{};
     LongNoteMode longNoteMode = LongNoteMode::LN;
     std::vector<int> randomSelections;
+    std::vector<RandomBranch> randomBranches;
     // The seeds this parse used for #RANDOM/#SWITCH and for random chart options. A replay parses with
     // the same two to get the same chart back.
     std::uint64_t controlSeed{}, optionSeed{};
@@ -209,6 +211,7 @@ class BmsParser {
     uint64_t seed_{};
     std::optional<std::pair<std::uint64_t,std::uint64_t>> replaySeeds_;
     bool assetRecovery_ = true;
+    std::vector<int> branchChoices_;
     mutable std::unordered_map<std::wstring, DirectoryData> directories_;
     DirectoryData& directoryData(const std::filesystem::path& directory) const;
     void loadSharedDefinitions(DirectoryData& data) const;
@@ -219,6 +222,8 @@ public:
         : reuseDirectoryData_(reuseDirectoryData), seed_(seed), assetRecovery_(assetRecovery) {}
     // Parse with the Chart::controlSeed and Chart::optionSeed of an earlier parse.
     void useSeeds(std::uint64_t control, std::uint64_t option) { replaySeeds_ = {control, option}; }
+    // Take these #RANDOM / #SWITCH branches, by position in Chart::randomBranches; 0 or a missing one is drawn.
+    void chooseBranches(std::vector<int> choices) { branchChoices_ = std::move(choices); }
     ParseResult parse(const std::filesystem::path& path) const;
     static std::wstring modeLabel(ChartMode mode);
 };

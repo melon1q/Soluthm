@@ -1,0 +1,58 @@
+// Text of the top menu bar and the chart windows in the settings window's language. Kept apart from
+// settingsTranslations, where some of the same Korean words already stand for something else.
+struct ChartUiTranslation { std::wstring_view korean, english, japanese; };
+constexpr ChartUiTranslation chartUiTranslations[]{
+    // Menu bar
+    {L"게임", L"Game", L"ゲーム"}, {L"파일", L"File", L"ファイル"}, {L"채보", L"Chart", L"譜面"},
+    {L"빠른 설정", L"Quick Settings", L"クイック設定"}, {L"플레이어 설정", L"Player Settings", L"プレイヤー設定"},
+    {L"플레이 설정", L"Gameplay Settings", L"プレイ設定"}, {L"화면 설정", L"Display Settings", L"画面設定"},
+    {L"소리 설정", L"Audio Settings", L"サウンド設定"}, {L"키 · 입력 설정", L"Controls Settings", L"入力設定"},
+    {L"스킨 설정", L"Skin Settings", L"スキン設定"}, {L"시스템 설정", L"System Settings", L"システム設定"},
+    {L"게임 종료", L"Quit Game", L"ゲーム終了"}, {L"자동 숨기기", L"Auto Hide", L"自動的に隠す"},
+    {L"고정", L"Always Show", L"常に表示"}, {L"숨기기", L"Hide", L"非表示"},
+    {L"채보 미리보기", L"Chart Preview", L"譜面プレビュー"}, {L"채보 상세 정보 보기", L"Chart Details", L"譜面の詳細情報"},
+    {L"곡 폴더 열기", L"Open Song Folder", L"曲フォルダーを開く"}, {L"곡 README 열기", L"Open Song README", L"曲のREADMEを開く"},
+    {L"곡 폴더를 열 수 없습니다.", L"Could not open the song folder.", L"曲フォルダーを開けませんでした。"},
+    {L"곡 설명 파일을 열 수 없습니다.", L"Could not open the song's README.", L"曲のREADMEを開けませんでした。"},
+    {L"채보 정보를 읽을 수 없습니다. 파일 경로와 채보를 확인하세요.", L"Could not read the chart. Check the file and its path.",
+     L"譜面を読み込めませんでした。ファイルとパスを確認してください。"},
+    // Chart details
+    {L"채보 상세 정보", L"Chart Details", L"譜面の詳細情報"}, {L"곡", L"Song", L"曲"}, {L"제목", L"Title", L"タイトル"},
+    {L"부제", L"Subtitle", L"サブタイトル"}, {L"아티스트", L"Artist", L"アーティスト"},
+    {L"부아티스트", L"Subartist", L"サブアーティスト"}, {L"장르", L"Genre", L"ジャンル"}, {L"코멘트", L"Comment", L"コメント"},
+    {L"키 모드", L"Key Mode", L"キーモード"}, {L"레벨", L"Level", L"レベル"}, {L"난이도", L"Difficulty", L"難易度"},
+    {L"판정 랭크", L"Judge Rank", L"判定ランク"}, {L"LN 방식", L"LN Type", L"LN方式"}, {L"길이", L"Length", L"長さ"},
+    {L"미지정", L"Not set", L"未指定"}, {L"(기본값)", L"(default)", L"（既定値）"},
+    {L"분기 채보: 한 가지 분기 기준", L"Branching chart; figures are for one branch", L"分岐譜面（1つの分岐での値）"},
+    {L"시작", L"Start", L"開始"}, {L"주 BPM", L"Main", L"メイン"}, {L"범위", L"Range", L"範囲"},
+    {L"노트", L"Notes", L"ノーツ"}, {L"전체", L"Total", L"合計"}, {L"일반 / 롱", L"Normal / Long", L"通常 / ロング"},
+    {L"스크래치", L"Scratch", L"スクラッチ"}, {L"롱", L"Long", L"ロング"}, {L"지뢰", L"Mines", L"地雷"},
+    {L"밀도", L"Density", L"密度"}, {L"평균", L"Avg", L"平均"}, {L"최대", L"Peak", L"最大"}, {L"종반", L"End", L"終盤"},
+    {L"내 기록", L"My Record", L"自己記録"}, {L"클리어", L"Clear", L"クリア"}, {L"클리어함", L"Cleared", L"クリア済み"},
+    {L"미클리어", L"Not cleared", L"未クリア"}, {L"최소 BP", L"Min BP", L"最小BP"}, {L"최대 콤보", L"Max Combo", L"最大コンボ"},
+    {L"플레이", L"Plays", L"プレイ回数"}, {L"기록", L"Record", L"記録"}, {L"기록 없음", L"No record", L"記録なし"},
+    {L"경로", L"Path", L"パス"},
+    {L"5키", L"5 Keys", L"5鍵"}, {L"7+1키", L"7 Keys", L"7鍵"}, {L"10키", L"10 Keys", L"10鍵"},
+    {L"14키", L"14 Keys", L"14鍵"}, {L"PMS 9키", L"PMS 9 Keys", L"PMS 9鍵"},
+    {L"기타", L"Other", L"その他"}, {L"판별 불가", L"Unknown", L"判別不可"},
+    // Chart preview
+    {L"고점 밀도", L"Densest", L"最高密度"}, {L"저점 밀도", L"Sparsest", L"最低密度"}, {L"BPM 변화", L"BPM Change", L"BPM変化"},
+    {L"#RANDOM 분기", L"#RANDOM Branch", L"#RANDOM分岐"}, {L"#SWITCH 분기", L"#SWITCH Branch", L"#SWITCH分岐"},
+    {L"판정 변화", L"Judge Change", L"判定変化"}, {L"첫 지뢰", L"First Mine", L"最初の地雷"},
+    {L"노트/초", L" notes/s", L"ノーツ/秒"}, {L"초", L"s", L"秒"}, {L"마디", L"Bar", L"小節"},
+};
+
+std::wstring chartUiText(std::wstring_view korean) {
+    const auto language = effectiveSettingsLanguage();
+    if (language != SettingsLanguage::Korean)
+        for (const auto& row : chartUiTranslations)
+            if (row.korean == korean) return std::wstring(language == SettingsLanguage::Japanese ? row.japanese : row.english);
+    return std::wstring(korean);
+}
+
+// A chart's own numbers can be of any size; unlike number(), this never outgrows its buffer.
+std::wstring chartNumber(double value) {
+    wchar_t buffer[40]{};
+    swprintf_s(buffer, L"%.7g", value);
+    return buffer;
+}

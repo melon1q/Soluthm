@@ -19,7 +19,7 @@ bool allNotesJudged() {
 bool onSelectScreen() {
     return !gPlaying && !gShowingResult && !gLoading && gList && !gSettingsWindow &&
         !gStartupSplash && !gCapturingBindings && !gControllerConfiguring && !gKeyConfigWindow && !gSkinSelectWindow && !gLr2SkinSelectOpen && !gLr2KeyConfigOpen &&
-        !gSongInfoVisible && !gChartInfoWindow && !gLr2SearchEditing;
+        !gSongInfoVisible && !gChartWindow && !gLr2SearchEditing;
 }
 
 // A chosen song is fading the select skin out: nothing moves any more.
