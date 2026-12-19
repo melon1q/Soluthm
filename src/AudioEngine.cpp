@@ -609,6 +609,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     const DWORD flags = (replayClock_?AUDCLNT_STREAMFLAGS_RATEADJUST:0) | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (outputFloat_ ? 0 : AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY);
     ComPtr<IAudioClient3> lowLatency;
     bool initialized = false;
+    uint32_t sharedPeriod = 0;
     const bool requestExclusive = !replayClock_ && exclusiveOutputRequested_.load(std::memory_order_relaxed);
     exclusiveModeActive_ = false;
     if (requestExclusive) {
@@ -655,6 +656,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
             if (SUCCEEDED(hr) && fundamental > 0) {
                 const UINT32 period = std::clamp(((framesPerBuffer_ + fundamental - 1) / fundamental) * fundamental, minimum, maximum);
                 initialized = SUCCEEDED(lowLatency->InitializeSharedAudioStream(flags, period, streamFormat, nullptr));
+                if (initialized) sharedPeriod = period;
             }
         }
         if (!initialized) hr = audioClient_->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, streamFormat, nullptr);
@@ -669,6 +671,18 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     if (SUCCEEDED(hr)) hr = audioClient_->GetService(IID_PPV_ARGS(&audioClock_));
     if (SUCCEEDED(hr)) hr = audioClock_->GetFrequency(&clockFrequency_);
     if (FAILED(hr)) { error = L"WASAPI 출력 서비스를 준비하지 못했습니다."; stop(); return false; }
+    // Shared mode reports a device buffer of about two default periods whatever was asked for, and a new
+    // key sound waits behind everything queued in it. Queue only what the engine takes per period plus the
+    // requested block. A rate-adjusted replay drains faster than that, so it keeps the whole buffer.
+    queueTargetFrames_ = deviceBufferFrames_;
+    if (!exclusiveModeActive_) {
+        REFERENCE_TIME defaultPeriod{};
+        if (!sharedPeriod && SUCCEEDED(audioClient_->GetDevicePeriod(&defaultPeriod, nullptr)) && defaultPeriod > 0)
+            sharedPeriod = static_cast<uint32_t>((static_cast<uint64_t>(defaultPeriod) * sampleRate_ + 9'999'999) / 10'000'000);
+        if (sharedPeriod && !replayClock_)
+            queueTargetFrames_ = std::min(deviceBufferFrames_, sharedPeriod + framesPerBuffer_);
+    }
+    enginePeriodFrames_ = sharedPeriod;
     LARGE_INTEGER qpcFrequency{};
     if (QueryPerformanceFrequency(&qpcFrequency) && qpcFrequency.QuadPart > 0)
         qpcFrequency_ = static_cast<uint64_t>(qpcFrequency.QuadPart);
@@ -714,7 +728,7 @@ void AudioEngine::stop() {
     if (audioClock_) { audioClock_->Release(); audioClock_ = nullptr; }
     if (renderClient_) { renderClient_->Release(); renderClient_ = nullptr; }
     if (audioClient_) { audioClient_->Release(); audioClient_ = nullptr; }
-    deviceBufferFrames_ = 0; clockFrequency_ = 0;
+    deviceBufferFrames_ = queueTargetFrames_ = enginePeriodFrames_ = 0; clockFrequency_ = 0;
     if (audioEvent_) { CloseHandle(audioEvent_); audioEvent_ = nullptr; }
     if (stopEvent_) { CloseHandle(stopEvent_); stopEvent_ = nullptr; }
     mixBuffer_.clear(); voices_.clear();
@@ -824,7 +838,7 @@ bool AudioEngine::renderAvailable() {
         ++emptyPaddingEvents_;
 #endif
     const UINT32 available = exclusiveModeActive_.load(std::memory_order_relaxed)
-        ? deviceBufferFrames_ : deviceBufferFrames_ - padding;
+        ? deviceBufferFrames_ : padding < queueTargetFrames_ ? queueTargetFrames_ - padding : 0;
     if (!available) return true;
     if (playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count() * sampleRate_);

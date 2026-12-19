@@ -37,6 +37,11 @@ void writeWave(const std::filesystem::path& path) {
 } // namespace
 
 struct AudioEngineTestAccess {
+    static uint32_t queuedFrames(AudioEngine& audio) {
+        std::lock_guard lock(audio.deviceMutex_);
+        UINT32 padding{};
+        return audio.audioClient_ && SUCCEEDED(audio.audioClient_->GetCurrentPadding(&padding)) ? padding : 0;
+    }
     static void verifyPitchPreservingMix() {
         AudioEngine mixer;
         mixer.sampleRate_ = 48000;
@@ -251,10 +256,18 @@ int main(int argc, char** argv) {
             for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {
                 if (!audio.setBufferFrames(frames) || audio.bufferFrames() != frames || !audio.start(error))
                     throw std::runtime_error("configured audio buffer could not start output");
-                std::cout << "Requested block " << frames << ", device buffer " << audio.deviceBufferFrames() << " frames at " << audio.sampleRate() << " Hz\n";
+                const uint32_t target = audio.queueTargetFrames(), period = audio.enginePeriodFrames();
+                std::cout << "Requested block " << frames << ", device buffer " << audio.deviceBufferFrames()
+                    << ", engine period " << period << ", queue target " << target << " frames at " << audio.sampleRate() << " Hz\n";
+                if (!period || target != std::min(audio.deviceBufferFrames(), period + frames))
+                    throw std::runtime_error("shared queue target ignored the requested buffer");
                 for (int voice = 0; voice < 256; ++voice) audio.trigger(L"01");
                 const double before = audio.positionSeconds();
-                Sleep(120);
+                for (int poll = 0; poll < 12; ++poll) {
+                    Sleep(10);
+                    if (AudioEngineTestAccess::queuedFrames(audio) > target)
+                        throw std::runtime_error("shared stream queued more than its target");
+                }
                 if (!audio.isRunning()) throw std::runtime_error("configured audio buffer stopped unexpectedly");
                 const double elapsed = audio.positionSeconds() - before;
                 if (elapsed < 0.10 || elapsed > 0.25) throw std::runtime_error("dense polyphony altered transport speed");

@@ -97,6 +97,10 @@ public:
     bool setBufferFrames(uint32_t frames) noexcept;
     uint32_t bufferFrames() const noexcept { return requestedBufferFrames_.load(); }
     uint32_t deviceBufferFrames() const noexcept { return deviceBufferFrames_; }
+    // Shared mode: how far ahead the render thread fills (engine period + requested block), and the period
+    // it was derived from. Exclusive mode and replay playback fill the whole device buffer.
+    uint32_t queueTargetFrames() const noexcept { return queueTargetFrames_; }
+    uint32_t enginePeriodFrames() const noexcept { return enginePeriodFrames_; }
     uint32_t sampleRate() const noexcept { return sampleRate_; }
     double positionSeconds() const;
     double lastRawPositionSeconds() const { return lastRawPositionSeconds_; }
@@ -197,6 +201,9 @@ private:
     uint64_t clockFrequency_{};
     uint64_t qpcFrequency_{};
     uint32_t deviceBufferFrames_{};
+    // Set before the render thread starts, like framesPerBuffer_.
+    uint32_t queueTargetFrames_{};
+    uint32_t enginePeriodFrames_{};
     std::chrono::steady_clock::time_point playbackEpoch_{};
     HANDLE audioEvent_{};
     HANDLE stopEvent_{};
