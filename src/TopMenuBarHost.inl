@@ -9,8 +9,8 @@ int gTopMenuItemHover = -1;
 constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
 // The last one is the display mode button at the right end of the bar.
-constexpr std::array<const wchar_t*, 5> topMenuTitles{L"게임", L"파일", L"채보", L"리플레이", L"..."};
-constexpr int topMenuReplay = 3, topMenuOptions = 4;
+constexpr std::array<const wchar_t*, 5> topMenuTitles{L"게임", L"파일", L"채보", L"플레이", L"..."};
+constexpr int topMenuPlay = 3, topMenuOptions = 4;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
@@ -19,7 +19,11 @@ constexpr int topMenuBarModeFirst = 13; // + TopMenuBarMode
 constexpr int topMenuImportPackages = 16, topMenuCopyChartPath = 17, topMenuReplayFirst = 18;
 constexpr int topMenuAutomaticSlots = static_cast<int>(bms::replaySlotCount);
 constexpr int topMenuReplayEnd = topMenuReplayFirst + topMenuAutomaticSlots + 4;
+constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1, topMenuPractice = topMenuAuto + 1,
+    topMenuRandom = topMenuPractice + 1, topMenuContinuous = topMenuRandom + 1,
+    topMenuShowReplays = topMenuContinuous + 1, topMenuBackToPlay = topMenuShowReplays + 1;
 bool copySongText(const std::wstring& text);
+void startFolderAuto(bool enterSelectedFolder);
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
 std::filesystem::path gTopMenuFolder, gTopMenuDocument; // of the chart selected when the file menu opened
@@ -50,7 +54,7 @@ void closeTopMenu() {
 }
 
 // The settings pages in the order of the settings window's own list, then the rest of each menu.
-std::vector<TopMenuEntry> topMenuEntries(int menu) {
+std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
     if (menu == 0)
         return {{L"빠른 설정", 4}, {L"플레이어 설정", 7}, {L"플레이 설정", 0}, {L"화면 설정", 1},
                 {L"소리 설정", 2}, {L"키 · 입력 설정", 6}, {L"스킨 설정", 5}, {L"시스템 설정", 3},
@@ -62,11 +66,28 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
         return modes;
     }
     const int index = chartWindowIndex();
-    if (menu == topMenuReplay) {
+    if (menu == topMenuPlay) {
+        const bool onSelect = canImportDrop() && !gCourse.active();
+        const bool selected = onSelect && index >= 0 && gCharts[index].playable;
+        if (!showReplays) {
+            bool hasSongs = false;
+            if (onSelect && !gShowHiddenCharts) {
+                for (int row = 0; row < ListView_GetItemCount(gList); ++row) {
+                    LVITEMW item{};
+                    item.mask = LVIF_PARAM;
+                    item.iItem = row;
+                    if (ListView_GetItem(gList, &item) && item.lParam >= 0) { hasSongs = true; break; }
+                }
+            }
+            return {{L"일반 플레이", topMenuNormal, selected}, {L"오토플레이", topMenuAuto, selected},
+                {L"리플레이", topMenuShowReplays, selected}, {L"구간 연습", topMenuPractice, selected},
+                {L"랜덤 선곡", topMenuRandom, hasSongs, true}, {L"연속 플레이", topMenuContinuous, hasSongs}};
+        }
         constexpr std::array labels{L"최고 EX 점수", L"최근 플레이", L"최소 BP", L"최대 콤보",
             L"슬롯 1", L"슬롯 2", L"슬롯 3", L"슬롯 4"};
         std::vector<TopMenuEntry> entries;
-        const bool canReplay = index >= 0 && !gShowingResult && !gCourse.active() && canImportDrop();
+        entries.push_back({L"플레이 메뉴로", topMenuBackToPlay});
+        const bool canReplay = selected;
         const auto key = canReplay ? chartRecordId(gCharts[index]).key : std::wstring{};
         auto& store = replayStore();
         const auto slots = canReplay ? store.availableSlots(key) : bms::ReplaySlots{};
@@ -79,7 +100,7 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
                 std::error_code error;
                 enabled = std::filesystem::is_regular_file(path, error);
             }
-            entries.push_back({labels[i], topMenuReplayFirst + i, enabled, i == topMenuAutomaticSlots});
+            entries.push_back({labels[i], topMenuReplayFirst + i, enabled, i == 0 || i == topMenuAutomaticSlots});
         }
         return entries;
     }
@@ -108,6 +129,14 @@ void runTopMenuCommand(int command) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
     } else if (command == topMenuImportPackages) {
         openPackageImportPicker();
+    } else if (command >= topMenuNormal && command <= topMenuContinuous) {
+        if (!canImportDrop() || gCourse.active()) return;
+        if (command == topMenuRandom) startRandomSelectedSong(false);
+        else if (command == topMenuContinuous) startFolderAuto(false);
+        else if (selectedIndex() >= 0) {
+            if (command == topMenuPractice) openChartPreviewWindow();
+            else beginSelectedChart(false, command == topMenuAuto);
+        }
     } else if (command == topMenuCopyChartPath) {
         const int index = chartWindowIndex();
         if (index >= 0)
@@ -128,6 +157,8 @@ void runTopMenuCommand(int command) {
         postSetting(ID_TOP_MENU_BAR, command - topMenuBarModeFirst); // saved and applied like the settings window's
     }
 }
+
+void openTopMenu(int menu, bool showReplays = false);
 
 LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     RECT client{};
@@ -158,6 +189,10 @@ LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, L
     case WM_LBUTTONUP:
         if (const int entry = entryAt(); entry >= 0) {
             const int command = gTopMenuEntries[static_cast<std::size_t>(entry)].command;
+            if (command == topMenuShowReplays || command == topMenuBackToPlay) {
+                openTopMenu(topMenuPlay, command == topMenuShowReplays);
+                return 0;
+            }
             closeTopMenu();
             gTopMenuBarRevealed = false;
             syncTopMenuBar();
@@ -180,6 +215,7 @@ LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, L
             rect.left += ui(16);
             DrawTextW(dc, chartUiText(entry.label).c_str(), -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             rect.right -= ui(14);
+            if (entry.command == topMenuShowReplays) DrawTextW(dc, L"›", -1, &rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             if (entry.checked) DrawTextW(dc, L"✓", -1, &rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(dc, previous);
@@ -203,10 +239,10 @@ HWND createTopMenuPopup(const wchar_t* className, WNDPROC procedure) {
         gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
 }
 
-void openTopMenu(int menu) {
+void openTopMenu(int menu, bool showReplays) {
     if (!IsWindow(gTopMenuDropdown)) gTopMenuDropdown = createTopMenuPopup(L"SoluthmTopMenuDropdown", topMenuDropdownProc);
     if (!gTopMenuDropdown) return;
-    gTopMenuEntries = topMenuEntries(menu);
+    gTopMenuEntries = topMenuEntries(menu, showReplays);
     gTopMenuOpen = menu;
     gTopMenuItemHover = -1;
     const RECT button = topMenuBarItemRect(menu);

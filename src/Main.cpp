@@ -2868,9 +2868,8 @@ void rebuildSongRows(int preferred = -1) {
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 
-// The RANDOM row: moves the cursor to one of the songs listed in this folder, then plays it as if it had
-// been chosen by hand (so the select skin's fade-out, the decide screen and every play check still run).
-bool startRandomSelectedSong() {
+// Pick a row from the current list. The RANDOM row also starts it through the normal playback path.
+bool startRandomSelectedSong(bool playImmediately = true) {
     std::vector<int> songRows;
     const int count=ListView_GetItemCount(gList);
     const auto& groups=gSongSelection.groups();
@@ -2887,7 +2886,7 @@ bool startRandomSelectedSong() {
     selectSongGroupFromListRow(pick);
     gSongListScroll.snap(static_cast<double>(pick));
     updateSelection();
-    beginSelectedChart();
+    if (playImmediately) beginSelectedChart();
     return true;
 }
 

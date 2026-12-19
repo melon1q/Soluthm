@@ -91,8 +91,8 @@ void openPlayTools(){
 }
 
 bool gQueueRunning{};
-void startFolderAuto(){
-    if(selectedIndex()<0)navigateSongFolder();
+void startFolderAuto(bool enterSelectedFolder = true){
+    if(enterSelectedFolder&&selectedIndex()<0)navigateSongFolder();
     gContinuous.clear();
     const auto& groups=gSongSelection.groups();
     for(int i=ListView_GetItemCount(gList)-1;i>=0;--i){
