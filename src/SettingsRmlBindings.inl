@@ -42,6 +42,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"lane-hidden",ID_LANE_HIDDEN,RmlSettingBinding::Range},
         {"graphics-fps",ID_FPS,RmlSettingBinding::Select},
         {"select-fps",ID_SELECT_FPS,RmlSettingBinding::Select},
+        {"top-menu-bar",ID_TOP_MENU_BAR,RmlSettingBinding::Select},
         {"select-power-saving",ID_SELECT_POWER_SAVING,RmlSettingBinding::Select},
         {"select-power-delay",ID_SELECT_POWER_DELAY,RmlSettingBinding::Select},
         {"select-power-fps",ID_SELECT_POWER_FPS,RmlSettingBinding::Select},

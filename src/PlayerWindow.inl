@@ -6,6 +6,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         openInternetRanking();
         return 0;
     }
+    // Before the skin screens take the mouse; the message is not consumed here.
+    if (message == WM_MOUSEMOVE) topMenuBarPointerMoved(static_cast<short>(HIWORD(lParam)));
+    if (message == WM_MOVE || message == WM_ENABLE) syncTopMenuBar();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2SelectInputLocked(message))return 0;
     if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
@@ -80,6 +83,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         hideSettingsPreviewOverlay();
         gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls();
         if(gRmlSettingsPageActive) syncRmlSettingsState();
+        syncTopMenuBar();
         return 0;
     case WM_DPICHANGED: {
         // Windowed: take the suggested rectangle. Borderless/fullscreen re-fit the monitor in true pixels.
@@ -542,6 +546,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         GetClientRect(window, &client);
         const int width = client.right - client.left;
         syncIrSkinButton(width);
+        syncTopMenuBar();
         const int height = client.bottom - client.top;
         ensureBackBuffer(dc, width, height);
         const auto resultFadeNow=gShowingResult&&gResultFade.active()?ResultFade::Clock::now():ResultFade::Clock::time_point{};

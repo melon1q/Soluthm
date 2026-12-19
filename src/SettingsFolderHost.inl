@@ -43,6 +43,7 @@ const std::vector<SettingRow>& settingRows() {
         {1,L"LR2 SD/HD Upscale Filter",K::Select,ID_LR2_UPSCALE},
         {1,L"Frame Target",K::Select,ID_FPS},
         {1,L"Select Screen FPS",K::Select,ID_SELECT_FPS},
+        {1,L"Top Menu Bar",K::Select,ID_TOP_MENU_BAR},
         {1,L"Select Screen Power Saving",K::Select,ID_SELECT_POWER_SAVING},
         {1,L"Power Saving Delay",K::Select,ID_SELECT_POWER_DELAY},
         {1,L"Power Saving FPS",K::Select,ID_SELECT_POWER_FPS},

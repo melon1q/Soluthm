@@ -42,6 +42,7 @@ public:
         if(id==1309)return value>=0&&value<=bgaSharpeningMax;
         if(id==1310)return normalizeBgaVideoFps(value)==value;
         if(id==1311)return value==0||value==1;
+        if(id==1314)return value>=0&&value<=2;          // Top menu bar: auto-hide, pinned, hidden.
         if(id==1312)return std::ranges::find(SelectFrameClock::powerSavingDelays,value)!=SelectFrameClock::powerSavingDelays.end();
         if(id==1313)return std::ranges::find(SelectFrameClock::powerSavingRates,value)!=SelectFrameClock::powerSavingRates.end();
         if(id==1307)return value>=0&&value<=2;          // Bottom shiftable gauge: ASSIST EASY, EASY, NORMAL.

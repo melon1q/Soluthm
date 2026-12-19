@@ -84,6 +84,7 @@ bool gForceLibraryRescan{};
 bms::ui::SongFolderNavigation gSongFolders;
 #include "RmlSongListRenderer.h"
 #include "RmlSettingsHost.h"
+#include "TopMenuBar.h"
 #include "ProfileUpdate.h"
 #include "SettingsController.h"
 #include "TextMarquee.h"
@@ -316,6 +317,7 @@ constexpr int ID_AUTO_SCRATCH_2P=1300,ID_BGA_AUTO_ONLY=1301;
 constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304,ID_DP_OPTION=1305;
 constexpr int ID_GAUGE_AUTO_SHIFT=1306,ID_GAUGE_SHIFT_BOTTOM=1307,ID_BGA_VIDEO_RESOLUTION=1308,ID_BGA_SHARPENING=1309;
 constexpr int ID_BGA_VIDEO_FPS=1310,ID_SELECT_POWER_SAVING=1311,ID_SELECT_POWER_DELAY=1312,ID_SELECT_POWER_FPS=1313;
+constexpr int ID_TOP_MENU_BAR=1314;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -1064,6 +1066,8 @@ bms::HiSpeedFix gHiSpeedFix{bms::HiSpeedFix::Off};
 SelectFrameClock gSelectFrameClock;
 SelectFrameClock::Clock::time_point gLastSelectActivity{};
 bool gSelectPowerSaving{};
+soluthm::TopMenuBarMode gTopMenuBarMode{soluthm::TopMenuBarMode::AutoHide};
+bool gTopMenuBarRevealed{}; // an auto-hidden bar the pointer has called up
 int gSelectPowerDelay = SelectFrameClock::defaultPowerSavingDelay;
 int gSelectPowerFps = SelectFrameClock::defaultPowerSavingFps;
 // Hi-speed of the play: the practice override or the setting, times the HI-SPEED FIX scale of the chart.
@@ -1271,6 +1275,9 @@ void stopBrowseMedia(bool deferPreviewStop = false);
 bool songListMoving();
 std::filesystem::path executableFolder();
 void openSettings();
+void syncTopMenuBar();
+void topMenuBarPointerMoved(int y);
+int topMenuBarInset();
 void restartSongInformationEntrance();
 RECT playBgaViewport(bool* fixedSize = nullptr);
 int bgaDarknessShown();
@@ -1582,6 +1589,7 @@ void loadDisplaySettings() {
     gHiSpeedFix = static_cast<bms::HiSpeedFix>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"HiSpeedFix", 0, gSettingsFile.c_str())), 0, bms::hiSpeedFixCount - 1));
     gSelectFrameClock.setFps(static_cast<int>(GetPrivateProfileIntW(L"Display", L"SelectFPS", SelectFrameClock::defaultFps, gSettingsFile.c_str())));
     gSelectPowerSaving = GetPrivateProfileIntW(L"Display", L"SelectPowerSaving", 0, gSettingsFile.c_str()) != 0;
+    gTopMenuBarMode = soluthm::topMenuBarModeFromInt(GetPrivateProfileIntW(L"Display", L"TopMenuBar", 0, gSettingsFile.c_str()));
     const auto readOption = [&](const wchar_t* key, const auto& options, int fallback) {
         const int value = static_cast<int>(GetPrivateProfileIntW(L"Display", key, fallback, gSettingsFile.c_str()));
         return std::find(options.begin(), options.end(), value) == options.end() ? fallback : value;
@@ -1702,6 +1710,7 @@ void saveDisplaySettings() {
     profile.write(L"Display", L"HiSpeedFix", std::to_wstring(static_cast<int>(gHiSpeedFix)).c_str());
     profile.write(L"Display", L"SelectFPS", std::to_wstring(gSelectFrameClock.setting()).c_str());
     profile.write(L"Display", L"SelectPowerSaving", gSelectPowerSaving ? L"1" : L"0");
+    profile.write(L"Display", L"TopMenuBar", std::to_wstring(static_cast<int>(gTopMenuBarMode)).c_str());
     profile.write(L"Display", L"SelectPowerDelay", std::to_wstring(gSelectPowerDelay).c_str());
     profile.write(L"Display", L"SelectPowerFPS", std::to_wstring(gSelectPowerFps).c_str());
     profile.write(L"Display", L"BgaVideoFPS", std::to_wstring(gBgaVideoFps).c_str());
@@ -5920,6 +5929,7 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 
 #include "SettingsFolderHost.inl"
 #include "ControlHost.inl"
+#include "TopMenuBarHost.inl"
 #include "PlayerWindow.inl"
 
 } // namespace

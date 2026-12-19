@@ -100,6 +100,7 @@
 <div class="row"><label for="resolution">해상도</label><div class="ctl"><select id="resolution"></select></div></div>
 <div class="row"><label for="graphics-fps">목표 FPS</label><div class="ctl"><select id="graphics-fps"></select></div></div>
 <div class="row"><label for="custom-fps">사용자 지정 FPS</label><div class="ctl"><input id="custom-fps" type="range" min="1" max="1500" step="1" /><div id="custom-fps-value" class="range-value"></div></div></div>
+<div class="row"><label for="top-menu-bar">상단 메뉴바</label><div class="ctl"><select id="top-menu-bar"></select></div></div>
 <div class="row"><label for="select-fps">선곡 화면 FPS</label><div class="ctl"><select id="select-fps"></select></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-select-power-saving">선곡 화면 절전 모드 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="select-power-saving"></select></div></div>
 <div class="description" id="help-text-select-power-saving">선곡 화면에서 입력이 없으면 FPS를 낮추고, 입력하면 정상 FPS로 복귀합니다.</div>

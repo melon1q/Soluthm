@@ -716,7 +716,8 @@ void syncIrSkinButton(int width) {
     GetWindowTextW(gIrSkinButton, previous, static_cast<int>(std::size(previous)));
     if (title != previous) SetWindowTextW(gIrSkinButton, title.c_str());
     const int margin = ui(12), buttonWidth = ui(156), height = ui(30);
-    const RECT target{width-margin-buttonWidth, margin, width-margin, margin+height};
+    const int top = margin + topMenuBarInset();
+    const RECT target{width-margin-buttonWidth, top, width-margin, top+height};
     RECT current{};
     GetWindowRect(gIrSkinButton, &current);
     MapWindowPoints(nullptr, gWindow, reinterpret_cast<POINT*>(&current), 2);

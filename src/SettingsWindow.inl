@@ -44,7 +44,7 @@ void scrollSettings(HWND window, int position) {
     const int viewportHeight = std::max(1, static_cast<int>(client.bottom) - 174);
     MoveWindow(gSettingsBody, 0, 96, client.right, viewportHeight, TRUE);
     const int pageHeight = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-        gSettingsCategory == 1 ? 660 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530;
+        gSettingsCategory == 1 ? 730 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530;
     const int contentHeight = pageHeight - 96;
     gSettingsScroll = std::clamp(position, 0, std::max(0, contentHeight - viewportHeight));
     SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
@@ -250,7 +250,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         case SB_THUMBTRACK: case SB_THUMBPOSITION: position = info.nTrackPos; break;
         case SB_TOP: position = 0; break;
         case SB_BOTTOM: position = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-            gSettingsCategory == 1 ? 660 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530; break;
+            gSettingsCategory == 1 ? 730 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530; break;
         }
         scrollSettings(window, position); return 0;
     }
@@ -363,6 +363,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         performanceChoice(L"절전 모드 작동 대기 시간",ID_SELECT_POWER_DELAY,24,542,SelectFrameClock::powerSavingDelays,
                           [](int seconds) { return std::to_wstring(seconds)+L"초"; });
         performanceChoice(L"절전 모드 FPS 제한",ID_SELECT_POWER_FPS,400,542,SelectFrameClock::powerSavingRates,fpsLabel);
+        performanceChoice(L"상단 메뉴바",ID_TOP_MENU_BAR,24,606,std::array{0,1,2},
+                          [](int mode) { return std::wstring(mode == 1 ? L"고정" : mode == 2 ? L"숨기기" : L"자동 숨김"); });
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -667,7 +669,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                 if (selection >= static_cast<int>(bms::bgaVideoScaleOptions.size())) return 0;
                 value = bms::bgaVideoScaleOptions[selection].first;
             }
-            else if (id == ID_BGA_VIDEO_FPS || id == ID_SELECT_POWER_DELAY || id == ID_SELECT_POWER_FPS) {
+            else if (id == ID_BGA_VIDEO_FPS || id == ID_SELECT_POWER_DELAY || id == ID_SELECT_POWER_FPS || id == ID_TOP_MENU_BAR) {
                 const auto data = SendMessageW(reinterpret_cast<HWND>(lParam),CB_GETITEMDATA,selection,0);
                 if (data == CB_ERR) return 0;
                 value = static_cast<int>(data);
