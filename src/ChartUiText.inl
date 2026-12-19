@@ -3,6 +3,14 @@
 struct ChartUiTranslation { std::wstring_view korean, english, japanese; };
 constexpr ChartUiTranslation chartUiTranslations[]{
     // Menu bar
+    {L"리플레이", L"Replay", L"リプレイ"}, {L"최고 EX 점수", L"Best EX Score", L"最高EXスコア"},
+    {L"최근 플레이", L"Latest Play", L"最新プレイ"}, {L"최대 콤보", L"Longest Combo", L"最大コンボ"},
+    {L"슬롯 1", L"Slot 1", L"スロット1"}, {L"슬롯 2", L"Slot 2", L"スロット2"},
+    {L"슬롯 3", L"Slot 3", L"スロット3"}, {L"슬롯 4", L"Slot 4", L"スロット4"},
+    {L"곡 · 스킨 가져오기", L"Import Songs and Skins", L"楽曲・スキンを取り込む"},
+    {L"곡 경로 복사", L"Copy Chart Path", L"譜面パスをコピー"},
+    {L"곡 경로 복사 완료", L"Chart path copied", L"譜面パスをコピーしました"},
+    {L"곡 경로 복사 실패", L"Could not copy the chart path", L"譜面パスをコピーできませんでした"},
     {L"게임", L"Game", L"ゲーム"}, {L"파일", L"File", L"ファイル"}, {L"채보", L"Chart", L"譜面"},
     {L"빠른 설정", L"Quick Settings", L"クイック設定"}, {L"플레이어 설정", L"Player Settings", L"プレイヤー設定"},
     {L"플레이 설정", L"Gameplay Settings", L"プレイ設定"}, {L"화면 설정", L"Display Settings", L"画面設定"},

@@ -16,6 +16,16 @@ bool canImportDrop() {
     return !gStartupSplash && !gPlaying && !gShowingResult && !gLoading && !gSettingsWindow && !gChartWindow;
 }
 
+void startPackageImport(HWND window, std::vector<std::filesystem::path> paths);
+
+void openPackageImportPicker() {
+    if (!canImportDrop() || gDropImportWorker.joinable()) return;
+    releaseControls();
+    std::vector<std::filesystem::path> paths;
+    if (bms::ui::chooseSongSources(gWindow, {}, paths, true))
+        startPackageImport(gWindow, std::move(paths));
+}
+
 void beginDropImport(HWND window, HDROP drop) {
     std::vector<std::filesystem::path> paths;
     const UINT count = DragQueryFileW(drop, 0xffffffff, nullptr, 0);
@@ -30,9 +40,20 @@ void beginDropImport(HWND window, HDROP drop) {
         }
     }
     DragFinish(drop);
+    if (count > bms::drop_import::maxDropItems) {
+        setStatus(L"한 번에 최대 128개 항목을 가져올 수 있습니다.");
+        return;
+    }
+    startPackageImport(window, std::move(paths));
+}
+
+void startPackageImport(HWND window, std::vector<std::filesystem::path> paths) {
+    if (paths.size() > bms::drop_import::maxDropItems) {
+        setStatus(L"한 번에 최대 128개 항목을 가져올 수 있습니다.");
+        return;
+    }
     if (paths.empty()) {
-        if (count > bms::drop_import::maxDropItems) setStatus(L"한 번에 최대 128개 항목을 가져올 수 있습니다.");
-        else if (gDropImportWorker.joinable()) setStatus(L"이전 가져오기가 아직 진행 중입니다.");
+        if (gDropImportWorker.joinable()) setStatus(L"이전 가져오기가 아직 진행 중입니다.");
         else if (!canImportDrop()) setStatus(L"곡 선택 화면에서 곡 또는 스킨을 드롭하세요.");
         return;
     }

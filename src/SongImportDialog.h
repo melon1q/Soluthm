@@ -38,8 +38,8 @@ public:
     HRESULT STDMETHODCALLTYPE OnCheckButtonToggled(IFileDialogCustomize*,DWORD,BOOL) override{return S_OK;}
     HRESULT STDMETHODCALLTYPE OnControlActivating(IFileDialogCustomize*,DWORD) override{return S_OK;}
 };
-inline bool chooseSongSources(HWND owner,const std::filesystem::path& initial,std::vector<std::filesystem::path>& selected) {
-    selected.clear();bool folders=true;
+inline bool chooseSongSources(HWND owner,const std::filesystem::path& initial,std::vector<std::filesystem::path>& selected,bool copyPackages=false) {
+    selected.clear();bool folders=!copyPackages;
     for(;;) {
         Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
         if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return false;
@@ -47,17 +47,23 @@ inline bool chooseSongSources(HWND owner,const std::filesystem::path& initial,st
         flags|=FOS_ALLOWMULTISELECT|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR;
         flags|=folders?FOS_PICKFOLDERS:FOS_FILEMUSTEXIST;
         if(FAILED(dialog->SetOptions(flags)))return false;
-        dialog->SetTitle(folders?L"곡 폴더 여러 개 선택 (Ctrl / Shift) — 아래에서 채보 파일 선택으로 전환 가능":L"채보 파일 여러 개 선택 (Ctrl / Shift) — 채보가 있는 폴더를 복사 없이 등록합니다");
-        dialog->SetOkButtonLabel(L"곡 추가");
+        dialog->SetTitle(copyPackages?L"곡 · 스킨 가져오기":folders?L"곡 폴더 여러 개 선택 (Ctrl / Shift) — 아래에서 채보 파일 선택으로 전환 가능":L"채보 파일 여러 개 선택 (Ctrl / Shift) — 채보가 있는 폴더를 복사 없이 등록합니다");
+        dialog->SetOkButtonLabel(copyPackages?L"가져오기":L"곡 추가");
         const COMDLG_FILTERSPEC filter{L"BMS 채보 (*.bms;*.bme;*.bml;*.pms;*.bmson;*.mbm)",L"*.bms;*.bme;*.bml;*.pms;*.bmson;*.mbm"};
-        if(!folders)dialog->SetFileTypes(1,&filter);
+        const COMDLG_FILTERSPEC packages[]{{
+            L"곡 · 스킨 · 압축 파일", L"*.bms;*.bme;*.bml;*.pms;*.bmson;*.mbm;*.lr2skin;*.lr2ss;*.json;*.luaskin;*.semaskin;*.zip;*.7z;*.rar;*.tar;*.tgz;*.gz;*.bz2;*.xz;*.tbz2;*.txz;*.zst"
+        }, {L"모든 파일", L"*.*"}};
+        if(!folders) {
+            if(copyPackages)dialog->SetFileTypes(static_cast<UINT>(std::size(packages)),packages);
+            else dialog->SetFileTypes(1,&filter);
+        }
         Microsoft::WRL::ComPtr<IShellItem> initialItem;
         if(SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(),nullptr,IID_PPV_ARGS(&initialItem))))dialog->SetFolder(initialItem.Get());
         Microsoft::WRL::ComPtr<IFileDialogCustomize> custom;
         Microsoft::WRL::ComPtr<SongPickerEvents> events;events.Attach(new SongPickerEvents);
         DWORD cookie{};bool advised=false;
         if(SUCCEEDED(dialog.As(&custom))) {
-            custom->AddPushButton(1,folders?L"채보 파일 선택...":L"곡 폴더 선택...");
+            custom->AddPushButton(1,folders?(copyPackages?L"파일 선택...":L"채보 파일 선택..."):L"폴더 선택...");
             advised=SUCCEEDED(dialog->Advise(events.Get(),&cookie));
         }
         const auto result=dialog->Show(owner);

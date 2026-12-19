@@ -9,13 +9,17 @@ int gTopMenuItemHover = -1;
 constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
 // The last one is the display mode button at the right end of the bar.
-constexpr std::array<const wchar_t*, 4> topMenuTitles{L"게임", L"파일", L"채보", L"..."};
-constexpr int topMenuOptions = 3;
+constexpr std::array<const wchar_t*, 5> topMenuTitles{L"게임", L"파일", L"채보", L"리플레이", L"..."};
+constexpr int topMenuReplay = 3, topMenuOptions = 4;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
 constexpr int topMenuChartPreview = 11, topMenuChartDetails = 12;
 constexpr int topMenuBarModeFirst = 13; // + TopMenuBarMode
+constexpr int topMenuImportPackages = 16, topMenuCopyChartPath = 17, topMenuReplayFirst = 18;
+constexpr int topMenuAutomaticSlots = static_cast<int>(bms::replaySlotCount);
+constexpr int topMenuReplayEnd = topMenuReplayFirst + topMenuAutomaticSlots + 4;
+bool copySongText(const std::wstring& text);
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
 std::filesystem::path gTopMenuFolder, gTopMenuDocument; // of the chart selected when the file menu opened
@@ -58,12 +62,35 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
         return modes;
     }
     const int index = chartWindowIndex();
+    if (menu == topMenuReplay) {
+        constexpr std::array labels{L"최고 EX 점수", L"최근 플레이", L"최소 BP", L"최대 콤보",
+            L"슬롯 1", L"슬롯 2", L"슬롯 3", L"슬롯 4"};
+        std::vector<TopMenuEntry> entries;
+        const bool canReplay = index >= 0 && !gShowingResult && !gCourse.active() && canImportDrop();
+        const auto key = canReplay ? chartRecordId(gCharts[index]).key : std::wstring{};
+        auto& store = replayStore();
+        const auto slots = canReplay ? store.availableSlots(key) : bms::ReplaySlots{};
+        for (int i = 0; i < static_cast<int>(labels.size()); ++i) {
+            bool enabled = false;
+            if (i < topMenuAutomaticSlots) enabled = slots[i];
+            else if (canReplay) {
+                auto path = store.file(key, bms::ReplaySlot::Last);
+                path += L".manual" + std::to_wstring(i - topMenuAutomaticSlots + 1);
+                std::error_code error;
+                enabled = std::filesystem::is_regular_file(path, error);
+            }
+            entries.push_back({labels[i], topMenuReplayFirst + i, enabled, i == topMenuAutomaticSlots});
+        }
+        return entries;
+    }
     if (menu == 2)
         return {{L"채보 미리보기", topMenuChartPreview, index >= 0}, {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0}};
     gTopMenuFolder = index >= 0
         ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
     gTopMenuDocument = gTopMenuFolder.empty() ? std::filesystem::path{} : soluthm::findSongDocument(gTopMenuFolder);
-    std::vector<TopMenuEntry> entries{{L"곡 폴더 열기", topMenuOpenFolder, !gTopMenuFolder.empty()}};
+    std::vector<TopMenuEntry> entries{{L"곡 · 스킨 가져오기", topMenuImportPackages, canImportDrop() && !gDropImportWorker.joinable()},
+        {L"곡 폴더 열기", topMenuOpenFolder, !gTopMenuFolder.empty(), true},
+        {L"곡 경로 복사", topMenuCopyChartPath, index >= 0}};
     if (!gTopMenuDocument.empty()) entries.push_back({L"곡 README 열기", topMenuOpenDocument});
     return entries;
 }
@@ -79,6 +106,16 @@ void runTopMenuCommand(int command) {
         if (gSettingsWindow) selectSettingsCategory(command);
     } else if (command == topMenuQuit) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
+    } else if (command == topMenuImportPackages) {
+        openPackageImportPicker();
+    } else if (command == topMenuCopyChartPath) {
+        const int index = chartWindowIndex();
+        if (index >= 0)
+            setStatus(chartUiText(copySongText(gCharts[index].path.wstring()) ? L"곡 경로 복사 완료" : L"곡 경로 복사 실패"));
+    } else if (command >= topMenuReplayFirst && command < topMenuReplayEnd) {
+        const int slot = command - topMenuReplayFirst;
+        if (slot < topMenuAutomaticSlots) startSelectedReplay(static_cast<bms::ReplaySlot>(slot));
+        else startSelectedReplay(bms::ReplaySlot::Last, false, slot - topMenuAutomaticSlots + 1);
     } else if (command == topMenuOpenFolder && !gTopMenuFolder.empty()) {
         open(gTopMenuFolder, L"곡 폴더를 열 수 없습니다.");
     } else if (command == topMenuOpenDocument && !gTopMenuDocument.empty()) {

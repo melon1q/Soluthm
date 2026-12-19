@@ -57,6 +57,23 @@ bool libraryShortcut(const MSG& m) {
     const bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0;
     const auto k=m.wParam;
     const bool repeated=(m.lParam&(1LL<<30))!=0;
+    if(!gShowingResult&&ctrl&&(k==VK_UP||k==VK_DOWN)){
+        if(!repeated){
+            clearSongListHeldKey();
+            const int count=ListView_GetItemCount(gList), step=k==VK_UP?1:-1;
+            for(int row=k==VK_UP?0:count-1;row>=0&&row<count;row+=step){
+                LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
+                if(!ListView_GetItem(gList,&item)||item.lParam<0)continue;
+                selectSongListRow(row,row,false);
+                gSongListScroll.snap(row);
+                ListView_EnsureVisible(gList,row,FALSE);
+                InvalidateRect(gList,nullptr,FALSE);
+                InvalidateRect(gWindow,nullptr,FALSE);
+                break;
+            }
+        }
+        return true;
+    }
     if(!gShowingResult&&ctrl&&(GetKeyState(VK_SHIFT)&0x8000)&&k>='1'&&k<='9'){
         const int index=selectedIndex();
         if(!repeated&&index>=0)historyPlayReplay(size_t(index),int(k-'0'));

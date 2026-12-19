@@ -1297,7 +1297,7 @@ int selectSkinFadeoutMilliseconds();
 void rebuildBeatorajaFolderStats();
 void invalidateSkinSelectBars();
 #endif
-void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false);
+void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false, int manual = 0);
 void beginSongEntry(const bms::Chart&);
 bool songEntryActive();
 bool skipSongEntry();
@@ -3547,12 +3547,12 @@ void startSelectedChartFromEnter() {
     if (!gControls.modifierHeld()) beginSelectedChart();
 }
 
-void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing) {
+void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing, int manual) {
     if (gSettingsWindow || gLoading || gPlaying || gShowingResult) return;
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return;
     const auto key = chartRecordId(gCharts[static_cast<size_t>(index)]).key;
-    auto data = replayStore().load(key, slot);
+    auto data = replayStore().load(key, slot, manual);
     if (!data && latestIfMissing) data = replayStore().load(key, bms::ReplaySlot::Last);
     if (!data) { setStatus(L"이 채보에는 볼 수 있는 리플레이가 없습니다."); return; }
     beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
@@ -6006,8 +6006,8 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
 #include "ChartUiText.inl"
 #include "ChartInfoWindow.inl"
 #include "ChartPreviewWindow.inl"
-#include "TopMenuBarHost.inl"
 #include "DropImportHost.inl"
+#include "TopMenuBarHost.inl"
 #include "PlayerWindow.inl"
 
 } // namespace
