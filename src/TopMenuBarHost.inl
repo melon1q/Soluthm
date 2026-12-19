@@ -100,7 +100,7 @@ void syncTopMenuBar() {
         }
         return;
     }
-    if (!gTopMenuBarWindow) {
+    if (!IsWindow(gTopMenuBarWindow)) {
         static const ATOM registered = [] {
             WNDCLASSW type{};
             type.lpfnWndProc = topMenuBarProc;
@@ -111,6 +111,7 @@ void syncTopMenuBar() {
         }();
         (void)registered;
         // Owned by the main window, so destroyed with it.
+        DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         gTopMenuBarWindow = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"SoluthmTopMenuBar", L"",
             WS_POPUP, 0, 0, 1, 1, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!gTopMenuBarWindow) return;
