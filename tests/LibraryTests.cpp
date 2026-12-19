@@ -1,5 +1,6 @@
 #include "SongLibrary.h"
 #include "DropImport.h"
+#include "GoalFolders.h"
 #include "PlayTools.h"
 #include "Replay.h"
 #include "PlayHistory.h"
@@ -66,6 +67,90 @@ void dropImportTests(const fs::path& root) {
     require(!imported.songs && !imported.skins && imported.errors.size() == 1, "invalid archive should report a failure");
     for (const auto& item : fs::directory_iterator(install))
         require(!item.path().filename().wstring().starts_with(L".importing-"), "temporary folder leaked");
+}
+
+void goalFolderTests(const fs::path& root) {
+    using namespace bms::goal_folders;
+    const auto source = root / L"scratch.bms";
+    write(source, "#PLAYER 1\n#TITLE Scratch\n#BPM 120\n#00116:01010101\n#00111:0101\n");
+    const auto chart = bms::BmsParser().parse(source).chart;
+    const auto summary = bms::chartSummary(chart);
+    require(summary.scratchNotes == 4 && summary.judgementNotes == 6, "BMS scratch lanes were not counted");
+    bms::SongMetadataCache cache(root, 0);
+    cache.save(chart);
+    bms::Chart loaded;
+    require(cache.load(source, loaded) && loaded.catalogOnly &&
+        matches(loaded.catalogSummary, nullptr, false, false) == bit(Scratch), "cached scratch chart did not qualify");
+    const auto entry = fs::directory_iterator(root / L".soluthm-index")->path();
+    auto oldEntry = read(entry);
+    require(oldEntry.size() >= 12 && oldEntry.front() == '\x09', "unexpected chart cache layout");
+    oldEntry.front() = '\x08';
+    oldEntry.erase(oldEntry.size() - 12, 4); // the previous version ended with the two LN fields
+    write(entry, oldEntry);
+    require(!cache.load(source, loaded), "the index must reparse entries without scratch counts");
+    const auto oldCatalog = cache.startupSnapshot();
+    require(oldCatalog.size() == 1 && oldCatalog.front().catalogSummary.scratchNotes == -1,
+        "the startup list could not use chart metadata from an earlier version");
+    auto keyChart = summary;
+    keyChart.scratchNotes = 0;
+    require(matches(keyChart, nullptr, false, false) == bit(Keys), "unplayed key chart did not qualify");
+    keyChart.scratchNotes = -1;
+    require(matches(keyChart, nullptr, false, false) == 0, "old cache was treated as having no scratch notes");
+
+    bms::ChartSummary thousand;
+    thousand.judgementNotes = 1000;
+    PlayRecord record;
+    record.played = true;
+    record.noteCount = 1000;
+    record.maxCombo = 500;
+    record.minMissCount = 3;
+    const std::array targets{bms::TargetKind::RankA, bms::TargetKind::RankAA, bms::TargetKind::RankAAA};
+    const std::array folders{RankA, RankAA, RankAAA};
+    for (size_t i = 0; i < targets.size(); ++i) {
+        const int border = bms::targetExScore(targets[i], {}, 1000, 0);
+        record.bestExScore = border - 1;
+        require(matches(thousand, &record, false, false) & bit(folders[i]), "DJ border did not count a near miss");
+        record.bestExScore = border;
+        require(!(matches(thousand, &record, false, false) & bit(folders[i])), "already reached DJ border remained in the folder");
+    }
+    record.bestExScore = 1999;
+    auto goals = matches(thousand, &record, true, true);
+    require((goals & bit(Max)) && (goals & bit(FullCombo)) && (goals & bit(Hard)) && (goals & bit(ExHard)),
+        "near MAX, low-BP FC or gauge goals were missing");
+    record.bestKnownClear = RecordClearInfo{RecordClearLamp::Hard, {}, {}};
+    goals = matches(thousand, &record, true, true);
+    require(!(goals & bit(Hard)) && (goals & bit(ExHard)), "HARD clear did not remove the chart from its goal");
+    record.bestKnownClear = RecordClearInfo{RecordClearLamp::FullCombo, {}, {}};
+    record.bestExScore = 2000;
+    require(matches(thousand, &record, true, true) == bit(Keys), "achieved goals did not disappear");
+    record.noteCount = 999;
+    record.bestKnownClear.reset();
+    record.bestExScore = 1999;
+    require(matches(thousand, &record, true, true) == bit(Keys), "different note count allowed an old score goal");
+
+    bms::history::Store store(L":memory:");
+    require(store.open(), "goal history failed to open");
+    bms::history::NearGaugeCharts live;
+    const auto add = [&](const wchar_t* chart, const wchar_t* gauge, int judged, bool quit, bool clear, int notes = 1000) {
+        bms::history::Play play;
+        play.chart = chart;
+        play.gauge = gauge;
+        play.notes = notes;
+        play.judgements[0] = judged;
+        play.abandoned = quit;
+        play.cleared = clear;
+        require(store.insert(play), "goal history insert failed");
+        bms::history::rememberNearGaugeAttempt(live, play);
+    };
+    add(L"hard", L"HARD", 950, false, false);
+    add(L"hard", L"HARD", 990, false, false, 1040);
+    add(L"ex", L"EX-HARD", 950, false, false);
+    add(L"early", L"HARD", 949, false, false);
+    add(L"quit", L"HARD", 999, true, false);
+    add(L"clear", L"EX-HARD", 1000, false, true);
+    const auto persisted = store.nearGaugeCharts(L"");
+    require(persisted == live && persisted[0].size() == 1 && persisted[0].at(L"hard") == 1040 &&
+        persisted[1].size() == 1 && persisted[1].contains(L"ex"), "gauge folders mixed rules, clears or incomplete attempts");
 }
 void scoreImportTests(){
     sqlite3* raw=nullptr;
@@ -268,6 +353,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         created = fs::create_directory(root); require(created, "temporary fixture must be unique");
         dropImportTests(root / L"drop-import");
+        goalFolderTests(root / L"goal-folders");
         const auto source = root / L"원본" / L"Cat's_곡";
         const auto library = root / L"게임" / L"Songs";
         const std::string header = "#PLAYER 1\n#TITLE fixture\n#BPM 120\n#PLAYLEVEL 3\n";

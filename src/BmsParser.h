@@ -91,6 +91,7 @@ struct ChartSummary {
     bool hasLongNotes{};
     double minBpm{}, maxBpm{};
     int longNoteCount{}, chargeTailCount{};
+    int scratchNotes{}; // note heads, or -1 in an older cached catalog
 };
 
 struct Chart {

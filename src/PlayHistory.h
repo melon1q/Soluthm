@@ -10,10 +10,12 @@
 #include <winsqlite/winsqlite3.h>
 #pragma comment(lib,"winsqlite3.lib")
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -40,6 +42,21 @@ struct Play {
     bool hasReplay{};                 // Set on reads: the row still holds its replay.
 };
 struct Day { long long start{}; int plays{}, keyPresses{}; };
+
+inline constexpr int nearGaugeProgress = 95;
+inline constexpr int nearGaugeChartLimit = 100'000;
+using NearGaugeCharts = std::array<std::unordered_map<std::wstring,int>, 2>; // HARD, EX-HARD, by chart and note count
+
+inline void rememberNearGaugeAttempt(NearGaugeCharts& charts, const Play& play) {
+    if (play.cleared || play.abandoned || play.migrated || play.notes <= 0) return;
+    const int slot = play.gauge == L"HARD" ? 0 : play.gauge == L"EX-HARD" ? 1 : -1;
+    if (slot < 0) return;
+    int64_t judged{};
+    for (int count : play.judgements) judged += count;
+    if (judged * 100 >= nearGaugeProgress * int64_t{play.notes} &&
+        (charts[0].size() + charts[1].size() < nearGaugeChartLimit || charts[slot].contains(play.chart)))
+        charts[slot][play.chart] = play.notes;
+}
 
 inline std::string utf8(const std::wstring& text) {
     if(text.empty())return {};
@@ -181,6 +198,23 @@ public:
         if(!s)return out;
         text(s.get(),1,rule);sqlite3_bind_int64(s.get(),2,since);
         while(sqlite3_step(s.get())==SQLITE_ROW)out.insert(wide(sqlite3_column_text(s.get(),0)));
+        return out;
+    }
+
+    NearGaugeCharts nearGaugeCharts(const std::wstring& rule) const {
+        NearGaugeCharts out;
+        // SQLite takes notes from the row having MAX(id): the latest qualifying attempt for that chart and gauge.
+        auto s=prepare("SELECT chart,gauge,notes,MAX(id) FROM plays WHERE rule=?1 AND source='play' AND NOT cleared AND NOT abandoned "
+                       "AND gauge IN ('HARD','EX-HARD') AND notes>0 AND (pg+gr+gd+bd+pr)*100>=notes*?2 "
+                       "GROUP BY chart,gauge ORDER BY MAX(id) DESC LIMIT ?3");
+        if(!s)return out;
+        text(s.get(),1,rule);
+        sqlite3_bind_int(s.get(),2,nearGaugeProgress);
+        sqlite3_bind_int(s.get(),3,nearGaugeChartLimit);
+        while(sqlite3_step(s.get())==SQLITE_ROW) {
+            const auto gauge=wide(sqlite3_column_text(s.get(),1));
+            out[gauge==L"HARD"?0:1].emplace(wide(sqlite3_column_text(s.get(),0)),sqlite3_column_int(s.get(),2));
+        }
         return out;
     }
     // Every rule's plays per local day, newest day first. dayOffset: seconds to add to UTC (local bias).

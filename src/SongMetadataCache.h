@@ -15,7 +15,8 @@ class SongMetadataCache {
     std::filesystem::path directory_;
     std::filesystem::path sourceRoot_;
     uint64_t seed_;
-    static constexpr uint64_t snapshotVersion=0x534D535441525404ull;
+    static constexpr uint64_t snapshotVersion=0x534D535441525405ull;
+    static constexpr uint64_t entryVersion=0x534D434143480009ull;
     template<class T> static void io(std::iostream& f,T& v,bool write) {
         if(write)f.write(reinterpret_cast<const char*>(&v),sizeof(v));
         else f.read(reinterpret_cast<char*>(&v),sizeof(v));
@@ -34,13 +35,15 @@ class SongMetadataCache {
         return directory_/(std::to_wstring(h)+L".meta");
     }
     void transfer(std::iostream& f,Chart& c,bool w,bool validate=true){
-        uint64_t magic=0x534D434143480008ull,seed=seed_,size=validate?std::filesystem::file_size(c.path):0;
+        uint64_t magic=entryVersion,seed=seed_,size=validate?std::filesystem::file_size(c.path):0;
         int64_t time=validate?std::filesystem::last_write_time(c.path).time_since_epoch().count():0;
         int64_t parent=validate?std::filesystem::last_write_time(c.path.parent_path()).time_since_epoch().count():0;
-        const auto expectedMagic=magic,expectedSeed=seed_,expectedSize=size;
+        const auto expectedSeed=seed_,expectedSize=size;
         const auto expectedTime=time,expectedParent=parent;auto expectedPath=c.path;
         io(f,magic,w);io(f,seed,w);io(f,size,w);io(f,time,w);io(f,parent,w);path(f,c.path,w);
-        if(!w&&(magic!=expectedMagic||seed!=expectedSeed||(validate&&(size!=expectedSize||time!=expectedTime||parent!=expectedParent||c.path!=expectedPath))))throw std::runtime_error("stale cache");
+        // Old snapshots can still open promptly while the index worker reparses their entries.
+        const bool oldSnapshot=!w&&!validate&&magic==entryVersion-1;
+        if(!w&&((magic!=entryVersion&&!oldSnapshot)||seed!=expectedSeed||(validate&&(size!=expectedSize||time!=expectedTime||parent!=expectedParent||c.path!=expectedPath))))throw std::runtime_error("stale cache");
         for(auto* s:{&c.title,&c.subtitle,&c.artist,&c.genre,&c.playLevel,&c.subartist,&c.comment,&c.blockReason,&c.partialLoadReason,&c.catalogGroupKey,&c.md5,&c.sha256})text(f,*s,w);
         for(auto* p:{&c.banner,&c.titleImage,&c.previewAudio,&c.fallbackVideo,&c.finishImage})path(f,*p,w);
         int mode=int(c.mode),play=c.playable,partial=c.partialLoad,defined=c.previewStartDefined;
@@ -58,6 +61,10 @@ class SongMetadataCache {
            summary.longNoteCount>summary.judgementNotes-summary.chargeTailCount||
            summary.longNoteCount>INT_MAX-summary.judgementNotes||summary.hasLongNotes!=(summary.longNoteCount!=0))
             throw std::runtime_error("invalid cached long note counts");
+        if(oldSnapshot)summary.scratchNotes=-1;
+        else io(f,summary.scratchNotes,w);
+        if(summary.scratchNotes<(validate?0:-1)||summary.scratchNotes>summary.judgementNotes-summary.chargeTailCount)
+            throw std::runtime_error("invalid cached scratch note count");
         int lnMode=static_cast<int>(c.longNoteMode),declared=c.explicitLnMode;
         io(f,lnMode,w);io(f,declared,w);
         if(lnMode<1||lnMode>3||declared<0||declared>1)throw std::runtime_error("invalid LN mode");
@@ -94,7 +101,7 @@ public:
             if(file) {
                 uint64_t version{},count{};
                 io(file,version,false);
-                if(version!=snapshotVersion)throw std::runtime_error("unsupported snapshot");
+                if(version!=snapshotVersion&&version!=snapshotVersion-1)throw std::runtime_error("unsupported snapshot");
                 io(file,count,false);
                 std::vector<Chart> charts;
                 for(uint64_t i=0;i<count&&file;++i) {

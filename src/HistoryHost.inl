@@ -15,6 +15,7 @@ struct HistorySets {
     std::wstring rule;
     long long today{};
     std::unordered_set<std::wstring> updated, recent; // charts improved today / played in the last 7 days
+    bms::history::NearGaugeCharts nearGauge;
     int todayPlays{}, todayKeys{};
     long long totalPlays{}, totalKeys{};
     bool failed{};
@@ -122,6 +123,7 @@ void historyAttach() {
         sets->rule=rule;sets->today=today;
         sets->updated=store.chartsSince(rule,today,true);
         sets->recent=store.chartsSince(rule,today-6*86400,false);
+        sets->nearGauge=store.nearGaugeCharts(rule);
         const auto days=store.days(offset,1);
         if(!days.empty()&&days.front().start==today){sets->todayPlays=days.front().plays;sets->todayKeys=days.front().keyPresses;}
         std::tie(sets->totalPlays,sets->totalKeys)=store.totals();
@@ -136,8 +138,10 @@ void historyReady(std::unique_ptr<HistorySets> sets) {
         return;
     }
     if(sets->rule!=ruleSuffix())return; // a later attach is on its way
+    const bool gaugeGoalsChanged=sets->rule!=gHistorySets.rule||sets->nearGauge!=gHistorySets.nearGauge;
     gHistorySets=std::move(*sets);
-    if(gHistoryFolder>=0&&!gPlaying&&!gShowingResult&&!gLoading)rebuildSongRows(selectedGroupIndex());
+    if((gHistoryFolder>=0||(gaugeGoalsChanged&&(gGoalFolder>=0||gSongFolders.isRoot())))&&
+        !gPlaying&&!gShowingResult&&!gLoading&&!gSettingsWindow)rebuildSongRows(selectedGroupIndex());
 }
 
 bool rivalAhead(size_t chartIndex);
@@ -192,6 +196,7 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
     p.improvedLamp=!abandoned&&(!previous||p.lamp>recordLampValue(*previous));
     if(replay){p.keyPresses=replayKeyPresses(replay->events);p.replay=bms::serializeReplay(*replay);}
     if(p.rule==gHistorySets.rule){
+        bms::history::rememberNearGaugeAttempt(gHistorySets.nearGauge,p);
         // Past midnight since the sets were loaded: today's lists start over (RECENT keeps its 7 days).
         if(const auto today=localDayStart(p.playedAt);today!=gHistorySets.today){
             gHistorySets.today=today;gHistorySets.updated.clear();gHistorySets.todayPlays=gHistorySets.todayKeys=0;

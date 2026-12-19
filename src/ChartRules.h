@@ -194,9 +194,12 @@ inline int songBarLongNoteLabel(const Chart& chart,int choice) {
 inline ChartSummary chartSummary(const Chart& chart) {
     if(chart.catalogOnly)return chart.catalogSummary;
     ChartSummary summary;
-    for(const auto& note:chart.notes)if(note.longNote()){
-        ++summary.longNoteCount;
-        if(note.mode!=LongNoteMode::LN)++summary.chargeTailCount;
+    for(const auto& note:chart.notes){
+        if(isScratchLane(chart,note.lane))++summary.scratchNotes;
+        if(note.longNote()){
+            ++summary.longNoteCount;
+            if(note.mode!=LongNoteMode::LN)++summary.chargeTailCount;
+        }
     }
     summary.hasLongNotes=summary.longNoteCount!=0;
     summary.judgementNotes=static_cast<int>(std::min<size_t>(chart.notes.size()+summary.chargeTailCount,2147483647u));

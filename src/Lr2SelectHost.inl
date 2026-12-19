@@ -220,7 +220,7 @@ int lr2FolderBarBody(int id) {
     if(id<=bms::ui::settingsItemRowBase)return 0;           // a setting: the song bar, with its value as the level
     if(id==bms::ui::settingsRowId)return 4;
     if(id<bms::ui::settingsRowId)return 1;                 // the SETTINGS categories
-    if(id==favoriteFolderId||id==ignoreFolderId||id==-2||isFilterFolderId(id)||isHistoryFolderId(id))return 2;
+    if(id==favoriteFolderId||id==ignoreFolderId||id==-2||isFilterFolderId(id)||isHistoryFolderId(id)||isGoalFolderId(id))return 2;
     if(id<=courseFolderBase)return 6;                      // COURSE and the class courses
     if(id<=courseRowBase)return 8;                         // one course
     if(id<=tableRowBase)return 2;                          // a difficulty table and its levels
@@ -534,13 +534,17 @@ void rebuildBeatorajaFolderStats() {
         for(const auto& hash:level.sha256)sha256Folders[hash].push_back(id);
     };
     const int rows=ListView_GetItemCount(gList);
+    bms::goal_folders::Mask visibleGoals{};
     for(int row=0;row<rows;++row){
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
         if(!ListView_GetItem(gList,&item))continue;
         const int id=static_cast<int>(item.lParam);
         if(id>=0)break; // folder and command rows precede song rows
         if(id==-1)continue;
-        if(id==favoriteFolderId||id==ignoreFolderId||id==-2){
+        if(isGoalFolderId(id)){
+            visibleGoals|=bms::goal_folders::bit(static_cast<bms::goal_folders::Folder>(goalFolderBase-id));
+            gBeatorajaFolderStats.try_emplace(id);
+        }else if(id==favoriteFolderId||id==ignoreFolderId||id==-2){
             gBeatorajaFolderStats.try_emplace(id);
         }else if(id<=courseRowBase){
             continue;
@@ -585,6 +589,11 @@ void rebuildBeatorajaFolderStats() {
         }
         if(all)add(-2);
         if(favorites&&isFavoriteChart(chart))add(favoriteFolderId);
+        if(visibleGoals&&i<gChartGoalFolders.size()){
+            const auto goals=visibleGoals&gChartGoalFolders[i];
+            for(int folder=0;folder<bms::goal_folders::Count;++folder)
+                if(goals&bms::goal_folders::bit(static_cast<bms::goal_folders::Folder>(folder)))add(goalFolderBase-folder);
+        }
         const auto addTableMatches=[&](const auto& index,const std::wstring& hash){
             if(hash.empty())return;
             const auto matches=index.find(hash);

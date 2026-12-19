@@ -64,6 +64,7 @@ bool skinGearForMode(int gearMode);
 #include "UpdateLaunch.h"
 #include "SongImportDialog.h"
 #include "DropImport.h"
+#include "GoalFolders.h"
 #include "SystemSoundSet.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/lr2/Lr2SoundSet.h"
@@ -2550,6 +2551,11 @@ void showSelectedChartErrors() {
 }
 
 #include "FavoriteHost.inl"
+constexpr int goalFolderBase = -6000300;
+bool isGoalFolderId(int id) { return id <= goalFolderBase && id > goalFolderBase - bms::goal_folders::Count; }
+int gGoalFolder = -1, gGoalFolderReturnId{};
+std::vector<bms::goal_folders::Mask> gChartGoalFolders;
+bms::goal_folders::Mask gAvailableGoalFolders{};
 void rebuildSongRows(int preferred);
 #include "HistoryHost.inl"
 void setSongRowText(size_t index, int rowIndex) {
@@ -2612,6 +2618,27 @@ const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex) {
 
     return gLr2ChartSummaries.emplace(chartIndex, bms::assistedSummary(bms::selectionSummary(gCharts[chartIndex],gLnChoice),gLegacy)).first->second;
 }
+void rebuildGoalFolders() {
+    using namespace bms::goal_folders;
+    gChartGoalFolders.assign(gCharts.size(), 0);
+    gAvailableGoalFolders = 0;
+    if (gShowHiddenCharts) return;
+    const bool currentHistory = gHistorySets.rule == ruleSuffix();
+    for (size_t i = 0; i < gCharts.size(); ++i) {
+        const auto& chart = gCharts[i];
+        if (!chart.playable || isIgnoredChart(chart)) continue;
+        const auto summary = bms::assistedSummary(bms::selectionSummary(chart, gLnChoice), gLegacy);
+        const auto hasNearGaugeAttempt = [&](int slot) {
+            if (!currentHistory || gScoreSource || i >= gChartRecordKeys.size()) return false;
+            const auto& charts = gHistorySets.nearGauge[slot];
+            const auto found = charts.find(gChartRecordKeys[i]);
+            return found != charts.end() && found->second == summary.judgementNotes;
+        };
+        const auto mask = matches(summary, playRecordForChart(i), hasNearGaugeAttempt(0), hasNearGaugeAttempt(1));
+        gChartGoalFolders[i] = mask;
+        gAvailableGoalFolders |= mask;
+    }
+}
 bool chartMatchesKeyMode(size_t chartIndex) {
     for(const auto* query:{&gQuery,gFilterFolder>=0?&gFilterQuery:nullptr}){
         if(!query||!query->active()||chartIndex>=gCharts.size())continue;
@@ -2619,6 +2646,8 @@ bool chartMatchesKeyMode(size_t chartIndex) {
         if(!query->matches(gCharts[chartIndex],lr2ChartSummary(chartIndex),lr2ClearLamp(r),r&&r->played))return false;
     }
     if(!chartInHistoryFolder(chartIndex))return false;
+    if(gGoalFolder>=0&&gSameFolder.empty()&&(chartIndex>=gChartGoalFolders.size()||
+        !(gChartGoalFolders[chartIndex]&bms::goal_folders::bit(static_cast<bms::goal_folders::Folder>(gGoalFolder)))))return false;
     return chartIndex < gCharts.size() && bms::keyModeFilterMatches(gKeyModeFilter, gCharts[chartIndex].mode) &&
         (gLampFilter<0 || lr2ClearLamp(playRecordForChart(chartIndex))==gLampFilter) && bms::difficultyFilterMatches(gDifficultyFilter, gCharts[chartIndex].difficulty) &&
         (!gSameFolder.empty() ? !isIgnoredChart(gCharts[chartIndex]) : chartInTableLevel(gCharts[chartIndex]) && chartInFavorites(gCharts[chartIndex]));
@@ -2701,17 +2730,29 @@ void rebuildSongRows(int preferred = -1) {
     gSongListScroll.snap(0.0);
     gSongListRenderWindowStart = songListInvalidRenderWindow;
     gSongListRenderWindowSize = 0;
+    int preferredFolder = std::exchange(gGoalFolderReturnId, 0);
+    if (!preferredFolder && gGoalFolder < 0 && gSongFolders.isRoot()) {
+        LVITEMW selected{};
+        selected.mask = LVIF_PARAM;
+        selected.iItem = ListView_GetNextItem(gList, -1, LVNI_SELECTED);
+        if (selected.iItem >= 0 && ListView_GetItem(gList, &selected) && isGoalFolderId(static_cast<int>(selected.lParam)))
+            preferredFolder = static_cast<int>(selected.lParam);
+    }
     SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(gList);
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
     if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
     rebuildTableLevels();
-    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0, inFavorites=gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0||gHistoryFolder>=0;
+    const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0;
+    const bool inVirtualFolder=gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0||gHistoryFolder>=0||gGoalFolder>=0;
+    if (gGoalFolder>=0 || (gSongFolders.isRoot() && !inVirtualFolder && !inTable && !inCourses && gSettingsFolder<0))
+        rebuildGoalFolders();
     if(inTable)setText(gFolder,tableLocationText());
     if(inCourses)setText(gFolder,courseFolderLocationText());
     if(gFavoriteFolder)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
     if(gIgnoreFolder)setText(gFolder,L"IGNORE (LR2 스킨의 즐겨찾기 버튼으로 뺍니다)");
     if(gHistoryFolder>=0)setText(gFolder,historyFolderLocation());
+    if(gGoalFolder>=0)setText(gFolder,bms::goal_folders::names[gGoalFolder]);
     if(gFilterFolder>=0&&gFilterFolder<int(gFilterFolders.size()))
         setText(gFolder,L"필터: "+gFilterFolders[size_t(gFilterFolder)].first+L"  ("+gFilterFolders[size_t(gFilterFolder)].second+L")");
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
@@ -2725,8 +2766,8 @@ void rebuildSongRows(int preferred = -1) {
     } else if(inCourses) {
         folderRow(-1,L"UP");
         for(const auto& entry:courseFolderEntries(gCourseFolder))folderRow(courseRowId(entry.table,entry.index),courseRowLabel(*entry.course,tableDisplayName(gTables[static_cast<size_t>(entry.table)])));
-    } else if(inFavorites) {
-        folderRow(-1,L"UP"); // then the favorite songs, listed like any song group (the filter is chartInFavorites)
+    } else if(inVirtualFolder) {
+        folderRow(-1,L"UP"); // then the matching songs, listed like any song group
     } else if(inTable) {
         folderRow(-1,L"UP");
         if(gTableLevel<0) {
@@ -2747,6 +2788,9 @@ void rebuildSongRows(int preferred = -1) {
         for(size_t i=0;i<gSongFolders.folders.size();++i)folderRow(-3-int(i),gSongFolders.folders[i].filename().wstring());
         // After the folders, so the saved row cursor of the entries above does not shift.
         if(gSongFolders.isRoot())folderRow(bms::ui::settingsRowId,L"SETTINGS");
+        if(gSongFolders.isRoot())for(int i=0;i<bms::goal_folders::Count;++i)
+            if(gAvailableGoalFolders&bms::goal_folders::bit(static_cast<bms::goal_folders::Folder>(i)))
+                folderRow(goalFolderBase-i,bms::goal_folders::names[i]);
     }
     int selectedRow = -1;
     refreshHiddenChartCount();
@@ -2758,7 +2802,7 @@ void rebuildSongRows(int preferred = -1) {
         if (!sameFolder && ((inTable && gTableLevel < 0) || inCourses || gSettingsFolder >= 0)) break;
         if (group.chartIndices.empty()) continue;
         const auto& first = gCharts[group.chartIndices.front()];
-        if (sameFolder ? chartFolderKey(first) != gSameFolder : (!inTable && !inFavorites && !gSongFolders.accepts(first.path))) continue;
+        if (sameFolder ? chartFolderKey(first) != gSameFolder : (!inTable && !inVirtualFolder && !gSongFolders.accepts(first.path))) continue;
         if (first.playable == gShowHiddenCharts) continue;
         if (!groupMatchesKeyMode(group) || !groupMatchesSearch(group)) continue;
         normalizeGroupVariantForKeyMode(i);
@@ -2787,12 +2831,19 @@ void rebuildSongRows(int preferred = -1) {
     }
     // Every song folder (not the ROOT list, a table, the same-folder view or the hidden files) offers a
     // RANDOM row ahead of its songs; it picks one of the songs listed below and plays it.
-    if (!shown.empty() && !sameFolder && !inTable && !inCourses && !inFavorites && gSettingsFolder < 0 && !gShowHiddenCharts &&
+    if (!shown.empty() && !sameFolder && !inTable && !inCourses && !inVirtualFolder && gSettingsFolder < 0 && !gShowHiddenCharts &&
         !gSongFolders.isRoot() && (gLibrarySources.configured() ? !gLibrarySources.roots.empty() : !gCurrentFolder.empty()))
         folderRow(bms::ui::randomSelectRowId, L"RANDOM");
     for (const size_t i : shown) {
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
+    }
+    if (preferredFolder && gGoalFolder < 0 && gSongFolders.isRoot() && !inVirtualFolder && !inTable && !inCourses && gSettingsFolder < 0) {
+        LVFINDINFOW find{};
+        find.flags = LVFI_PARAM;
+        find.lParam = preferredFolder;
+        selectedRow = ListView_FindItem(gList, -1, &find);
+        if (selectedRow < 0) selectedRow = 0; // the goal disappeared after its last chart was completed
     }
     if (selectedRow < 0 && ListView_GetItemCount(gList) > 0) selectedRow = std::clamp(gSongFolders.cursor(),0,ListView_GetItemCount(gList)-1);
     if (gSettingsCursor >= 0) selectedRow = std::min(gSettingsCursor, ListView_GetItemCount(gList) - 1);
@@ -2864,6 +2915,8 @@ bool navigateSongFolder(bool back=false) {
     if(!back&&id>courseFolderBase&&id<=courseRowBase){startCourseByCode(courseRowBase-id);return true;}
     // The FAVORITE folder's ID is below the course folders' (the test for those is id<=courseFolderBase), so it goes first.
     if((gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0||gHistoryFolder>=0)&&id==-1){gFavoriteFolder=gIgnoreFolder=false;gFilterFolder=gHistoryFolder=-1;}
+    else if(gGoalFolder>=0&&id==-1){gGoalFolderReturnId=goalFolderBase-gGoalFolder;gGoalFolder=-1;}
+    else if(!back&&isGoalFolderId(id)){gGoalFolder=goalFolderBase-id;gCourseFolder=gTableView=gTableLevel=-1;}
     else if(!back&&isHistoryFolderId(id)){gHistoryFolder=historyTodayFolderId-id;gCourseFolder=gTableView=gTableLevel=-1;}
     else if(!back&&isFilterFolderId(id)&&size_t(filterFolderBase-id)<gFilterFolders.size()){
         gFilterFolder=filterFolderBase-id;gFilterQuery=bms::SongQuery(bms::toLower(gFilterFolders[size_t(gFilterFolder)].second));
@@ -3258,7 +3311,7 @@ void applyLibraryView() {
     // A flattened directory need not be a destination in smart mode. Return to
     // the selected chart's new display parent when changing topology.
     gSongFolders.build(gCharts);
-    if(!selected.empty())gSongFolders.restore(gSongFolders.displayParent(selected),gCharts);
+    if(gGoalFolder<0&&!selected.empty())gSongFolders.restore(gSongFolders.displayParent(selected),gCharts);
     rebuildSongRows(restoreLibraryChart(selected));saveLibraryNavigation();
 }
 bool registerLibraryPaths(const std::vector<std::filesystem::path>& paths) {
@@ -3480,6 +3533,7 @@ void showBrowseView() {
     if (!gCourseStatus.empty()) { setStatus(gCourseStatus); gCourseStatus.clear(); }
     // Between stages nothing refreshes the song list: the stages are library indices (checked again as the next one starts).
     if (courseNext) { PostMessageW(gWindow, WM_COURSE_NEXT, 0, 0); return; }
+    if (leavingResult && gGoalFolder >= 0) rebuildSongRows(selectedGroupIndex());
     if (gList && ListView_GetItemCount(gList) > 0)
         ListView_RedrawItems(gList, 0, ListView_GetItemCount(gList) - 1);
     updateSelection();

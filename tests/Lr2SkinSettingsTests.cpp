@@ -148,7 +148,30 @@ int wmain(int argc,wchar_t** argv) {
         gWindow=CreateWindowW(L"Lr2SettingsOwner",L"Lr2Settings",WS_OVERLAPPEDWINDOW,0,0,1280,860,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         require(gWindow&&bms::ui::RmlSettingsHost::available(),"default RML host unavailable");
         bms::Chart chart;chart.path=L"synthetic.bms";chart.title=L"Lr2Settings";chart.playable=true;chart.initialBpm=120;
-        gCharts={chart};gActiveChartIndex=0;buildSongGroups();rebuildSongRows();
+        auto keyboard=chart, scratch=chart;
+        keyboard.path=L"keys.bms";keyboard.title=L"Keys";keyboard.mode=bms::ChartMode::SevenKey;keyboard.notes={{1,1.0}};
+        scratch.path=L"scratch.bms";scratch.title=L"Scratch";scratch.mode=bms::ChartMode::SevenKey;scratch.notes={{0,1.0}};
+        gCharts={keyboard,scratch};rebuildChartRecordKeys();buildSongGroups();rebuildSongRows();
+        rebuildBeatorajaFolderStats();
+        for(const auto goal:{bms::goal_folders::Keys,bms::goal_folders::Scratch}) {
+            LVFINDINFOW find{};
+            find.flags=LVFI_PARAM;
+            find.lParam=goalFolderBase-goal;
+            const int rootBar=ListView_FindItem(gList,-1,&find);
+            require(rootBar>=0&&beatorajaFolderStats(static_cast<int>(find.lParam)).charts==1,"practice bar or skin counts missing at ROOT");
+            ListView_SetItemState(gList,rootBar,LVIS_SELECTED|LVIS_FOCUSED,LVIS_SELECTED|LVIS_FOCUSED);
+            require(navigateSongFolder()&&gGoalFolder==goal&&ListView_GetItemCount(gList)==2,"practice bar did not open the matching chart");
+            LVITEMW songRow{};
+            songRow.mask=LVIF_PARAM;
+            songRow.iItem=1;
+            const auto& groups=gSongSelection.groups();
+            require(ListView_GetItem(gList,&songRow)&&songRow.lParam>=0&&static_cast<size_t>(songRow.lParam)<groups.size()&&
+                gCharts[groups[static_cast<size_t>(songRow.lParam)].chartIndices.front()].path==(goal==bms::goal_folders::Keys?keyboard.path:scratch.path),
+                "practice bar opened the wrong chart");
+            require(navigateSongFolder(true)&&gGoalFolder<0&&
+                ListView_GetNextItem(gList,-1,LVNI_SELECTED)==ListView_FindItem(gList,-1,&find),"UP did not return to the practice bar");
+        }
+        gCharts={chart};gActiveChartIndex=0;rebuildChartRecordKeys();buildSongGroups();rebuildSongRows();
 
         const auto oldRoot=output/L"external";
         writeText(oldRoot/L"outside.lr2skin","#INFORMATION,5,Outside,Author\n");
