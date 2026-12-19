@@ -1280,6 +1280,8 @@ void openSettings();
 void syncTopMenuBar();
 void topMenuBarPointerMoved(int y);
 int topMenuBarInset();
+HWND gChartInfoWindow{}; // the chart details window, while it is open
+void openChartInfoWindow();
 void runTopMenuCommand(int command);
 bool handleTopMenuMessage(const MSG& message);
 void restartSongInformationEntrance();
@@ -5933,6 +5935,19 @@ LRESULT handleCustomDraw(LPARAM lParam) {
 
 #include "SettingsFolderHost.inl"
 #include "ControlHost.inl"
+struct ChartTempoSummary {double mainBpm{},minBpm{},maxBpm{};};
+ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
+    ChartTempoSummary out{chart.initialBpm,chart.initialBpm,chart.initialBpm};
+    std::map<double,double> spans;double at=0,current=chart.initialBpm;
+    for(const auto& tempo:chart.tempos){
+        spans[current]+=std::max(0.,tempo.timeSeconds-at);at=tempo.timeSeconds;current=tempo.bpm;
+        out.minBpm=std::min(out.minBpm,tempo.bpm);out.maxBpm=std::max(out.maxBpm,tempo.bpm);
+    }
+    spans[current]+=std::max(0.,chart.durationSeconds-at);
+    double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;out.mainBpm=value;}
+    return out;
+}
+#include "ChartInfoWindow.inl"
 #include "TopMenuBarHost.inl"
 #include "PlayerWindow.inl"
 
@@ -6188,18 +6203,6 @@ void captureBeatorajaGraphs(soluthm::skin::SkinDataProvider& provider,const bms:
 }
 // Main (longest-lasting), lowest and highest BPM only change with the chart, but skin data is captured every
 // frame; soflan charts can carry thousands of tempo events, so the scan runs once per chart.
-struct ChartTempoSummary {double mainBpm{},minBpm{},maxBpm{};};
-ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
-    ChartTempoSummary out{chart.initialBpm,chart.initialBpm,chart.initialBpm};
-    std::map<double,double> spans;double at=0,current=chart.initialBpm;
-    for(const auto& tempo:chart.tempos){
-        spans[current]+=std::max(0.,tempo.timeSeconds-at);at=tempo.timeSeconds;current=tempo.bpm;
-        out.minBpm=std::min(out.minBpm,tempo.bpm);out.maxBpm=std::max(out.maxBpm,tempo.bpm);
-    }
-    spans[current]+=std::max(0.,chart.durationSeconds-at);
-    double longest=-1;for(const auto& [value,seconds]:spans)if(seconds>longest){longest=seconds;out.mainBpm=value;}
-    return out;
-}
 const ChartTempoSummary& chartTempoSummary(const bms::Chart& chart) {
     static struct {const void* chart{};const void* tempos{};std::size_t count{};double initial{},duration{};ChartTempoSummary value;} cache;
     if(cache.chart==&chart&&cache.tempos==chart.tempos.data()&&cache.count==chart.tempos.size()&&

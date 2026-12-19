@@ -14,7 +14,7 @@ constexpr int topMenuOptions = 3;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
-constexpr int topMenuChartPreview = 11, topMenuChartDetails = 12; // not connected to anything yet
+constexpr int topMenuChartPreview = 11, topMenuChartDetails = 12; // the preview is not connected yet
 constexpr int topMenuBarModeFirst = 13; // + TopMenuBarMode
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
@@ -51,7 +51,6 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
         return {{L"빠른 설정", 4}, {L"플레이어 설정", 7}, {L"플레이 설정", 0}, {L"화면 설정", 1},
                 {L"소리 설정", 2}, {L"키 · 입력 설정", 6}, {L"스킨 설정", 5}, {L"시스템 설정", 3},
                 {L"게임 종료", topMenuQuit, true, true}};
-    if (menu == 2) return {{L"채보 미리보기", topMenuChartPreview}, {L"채보 상세 정보 보기", topMenuChartDetails}};
     if (menu == topMenuOptions) {
         std::vector<TopMenuEntry> modes{{L"자동 숨기기", topMenuBarModeFirst}, {L"고정", topMenuBarModeFirst + 1},
                                         {L"숨기기", topMenuBarModeFirst + 2}};
@@ -59,6 +58,9 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
         return modes;
     }
     const int index = gShowingResult ? gActiveChartIndex : selectedIndex();
+    if (menu == 2)
+        return {{L"채보 미리보기", topMenuChartPreview},
+                {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0 && index < static_cast<int>(gCharts.size())}};
     gTopMenuFolder = index >= 0 && index < static_cast<int>(gCharts.size())
         ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
     gTopMenuDocument = gTopMenuFolder.empty() ? std::filesystem::path{} : soluthm::findSongDocument(gTopMenuFolder);
@@ -82,6 +84,8 @@ void runTopMenuCommand(int command) {
         open(gTopMenuFolder, L"곡 폴더를 열 수 없습니다.");
     } else if (command == topMenuOpenDocument && !gTopMenuDocument.empty()) {
         open(gTopMenuDocument, L"곡 설명 파일을 열 수 없습니다.");
+    } else if (command == topMenuChartDetails) {
+        openChartInfoWindow();
     } else if (command >= topMenuBarModeFirst && command <= topMenuBarModeFirst + 2) {
         postSetting(ID_TOP_MENU_BAR, command - topMenuBarModeFirst); // saved and applied like the settings window's
     }

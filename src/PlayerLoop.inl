@@ -79,6 +79,10 @@ int runPlayerLoop() {
                 }
             }
             if (handleTopMenuMessage(message)) continue;
+            // The chart details window keeps its own keys: Enter there must not start the song behind it.
+            if (gChartInfoWindow && (message.hwnd == gChartInfoWindow || IsChild(gChartInfoWindow, message.hwnd))) {
+                TranslateMessage(&message); DispatchMessageW(&message); continue;
+            }
             if (handleSettingsShortcut(message)) continue;
             if (handleScreenshotShortcut(message)) continue;
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }
