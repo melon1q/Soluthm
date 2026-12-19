@@ -6,6 +6,12 @@
 #include <memory>
 #include <chrono>
 #include <array>
+#include <optional>
+
+struct PreviewPracticeRequest {
+    double start{}, end{};
+    std::vector<int> branches;
+};
 
 // One outstanding job, reusing gLoadWorker. UI flags are never touched by worker.
 // Publication uses the mutex for the immutable chart and release/acquire for completion.
@@ -17,6 +23,7 @@ struct PlaybackLoadJob {
     std::atomic_bool done{false};
     std::uintptr_t generation{};
     std::filesystem::path path;
+    std::optional<PreviewPracticeRequest> previewPractice; // UI thread only
     std::wstring error,partial;
     double parseMs{},audioMs{},rateMs{},videoMs{},imageMs{},gpuMs{},renderMaxMs{};
     size_t renders{};int assetWidth{},assetHeight{};std::array<double,6> sceneSignature{};

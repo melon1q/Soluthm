@@ -81,6 +81,16 @@ int main() {
         require(near(restored.startSeconds, 10) && near(restored.endSeconds, 20) && restored.judgeRank == 150 &&
             restored.gaugeType == 3 && restored.option1P == 3 && restored.total == 300, "saved settings did not restore");
 
+        require(practice.selectPreviewRange(59.275, 60.0001) && practice.valid(),
+            "a short final measure should be playable without snapping to tenths");
+        require(near(practice.playFromSeconds(), 58.275) && near(practice.endSeconds, 60.0001),
+            "preview section lost a measure boundary");
+        practice.save([&](const wchar_t* key, const std::wstring& value) { saved[key] = value; });
+        require(saved[L"Start"] == L"10.000000" && saved[L"End"] == L"20.000000",
+            "preview playback replaced the saved practice range");
+        practice.adjust(PracticeMode::EndTime, 1, false);
+        require(!practice.previewRange && practice.valid(), "editing should resume normal practice range controls");
+
         bms::Chart dp = chart; dp.mode = bms::ChartMode::FourteenKey; dp.notes = {{1, 12, 0, L"01"}}; dp.mines = {};
         practice.configure(dp); practice.flip = true; practice.apply(dp);
         require(practice.rows() == PracticeMode::rowCount && dp.notes[0].lane == 9, "FLIP did not swap the sides");

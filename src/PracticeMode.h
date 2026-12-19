@@ -21,6 +21,7 @@ struct PracticeMode {
     static constexpr int gaugeTypeCount = 9, categoryCount = 4, graphTypeCount = 3, laneChoiceCount = 10, popnLaneChoiceCount = 7;
 
     bool enabled{};
+    bool previewRange{};
     double startSeconds{}, endSeconds = 1, maximumSeconds = 1, chartSeconds{};
     int gaugeType = 2, category = 1, gaugeValue = 20;      // NORMAL, SEVENKEYS, 20 %
     int judgeRank = 75, chartJudgeRank = 75;               // percent; the second is the chart's own
@@ -60,6 +61,11 @@ struct PracticeMode {
 
     // One left (-1) or right (+1) press on a row; fast is beatoraja's turbo key.
     void adjust(int row, int direction, bool fast) {
+        if (previewRange && (row == StartTime || row == EndTime)) {
+            startSeconds = std::min(startLimit(), roundTenth(startSeconds));
+            endSeconds = std::clamp(roundTenth(endSeconds), roundTenth(startSeconds + 1), maximumSeconds);
+            previewRange = false;
+        }
         const int step = direction > 0 ? 1 : -1;
         const auto wrap = [step](int value, int count) { return (value + step + count) % count; };
         const double seconds = step * (fast ? 2.5 : 0.1);
@@ -161,10 +167,19 @@ struct PracticeMode {
         endSeconds = std::min(maximumSeconds, std::max(1.0, roundTenth(end)));
         startSeconds = std::clamp(roundTenth(start), 0.0, std::min(startLimit(), endSeconds - 1.0));
     }
+    bool selectPreviewRange(double start, double end) {
+        if (!std::isfinite(start) || !std::isfinite(end) || start < 0 ||
+            end > maximumSeconds || end - start <= 1e-6) return false;
+        startSeconds = start;
+        endSeconds = end;
+        previewRange = true;
+        return true;
+    }
     bool valid() const noexcept {
         return ratePercent >= 50 && ratePercent <= 200 && songSpeedTenths >= 5 && songSpeedTenths <= 20 &&
             std::isfinite(startSeconds) && std::isfinite(endSeconds) &&
-            startSeconds >= 0 && endSeconds - startSeconds >= 1.0 - 1e-6 && endSeconds <= maximumSeconds + 1e-6;
+            startSeconds >= 0 && endSeconds - startSeconds >= (previewRange ? 1e-6 : 1.0 - 1e-6) &&
+            endSeconds <= maximumSeconds + 1e-6;
     }
 
     // beatoraja PracticeModifier: a note outside [start, end) is no longer played but still sounds. A long note
@@ -199,8 +214,10 @@ struct PracticeMode {
 
     // Kept per chart. write(key, text): an empty text removes the key (the value follows the chart).
     template<class Write> void save(Write&& write) const {
-        write(L"Start", std::to_wstring(startSeconds));
-        write(L"End", std::to_wstring(endSeconds));
+        if (!previewRange) {
+            write(L"Start", std::to_wstring(startSeconds));
+            write(L"End", std::to_wstring(endSeconds));
+        }
         write(L"GaugeType", std::to_wstring(gaugeType));
         write(L"GaugeCategory", std::to_wstring(category));
         write(L"GaugeValue", std::to_wstring(gaugeValue));

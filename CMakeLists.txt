@@ -141,7 +141,7 @@ target_link_libraries(BmsCoreTests PRIVATE bms_core)
 add_test(NAME BmsCoreTests COMMAND BmsCoreTests)
 
 add_executable(BmsLibraryTests tests/LibraryTests.cpp)
-target_link_libraries(BmsLibraryTests PRIVATE bms_core bms_song_selection)
+target_link_libraries(BmsLibraryTests PRIVATE bms_core bms_song_selection ole32)
 add_test(NAME BmsLibraryTests COMMAND BmsLibraryTests --test ${CMAKE_CURRENT_BINARY_DIR})
 
 add_executable(BmsSongGroupingTests tests/SongGroupingTests.cpp)

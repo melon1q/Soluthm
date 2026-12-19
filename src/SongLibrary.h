@@ -6,6 +6,8 @@
 #include <vector>
 
 namespace bms {
+bool isChartFile(const std::filesystem::path& path);
+
 inline bool libraryCacheStartAllowed(const std::vector<std::filesystem::path>& sources,const std::filesystem::path& root){
     return sources.empty()||(sources.size()==1&&toLower(std::filesystem::absolute(sources.front()).lexically_normal().wstring())==toLower(std::filesystem::absolute(root).lexically_normal().wstring()));
 }

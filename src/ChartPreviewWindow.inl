@@ -7,7 +7,7 @@ struct ChartPreview {
     struct Object { std::size_t lane{}; double beat{}, endBeat{}; bool mine{}; };
     struct Mark { double beat{}; std::wstring text; COLORREF color{}; };
     struct Button { std::wstring text; double beat{}, endBeat{}; int branch = -1; };
-    enum class Drag { None, Chart, ChartBar, PanelBar };
+    enum class Drag { None, Chart, ChartBar, PanelBar, PracticeRange };
 
     std::filesystem::path path;
     std::vector<bms::RandomBranch> branches;
@@ -15,6 +15,9 @@ struct ChartPreview {
     int lanesWidth{};
     std::vector<Object> objects;
     std::vector<double> bars;
+    std::vector<double> barTimes;
+    double practiceEndTime{}, practiceEndBeat{};
+    int practiceAnchor = -1, practiceEdge = -1;
     std::vector<Mark> marks; // by beat
     std::vector<Button> buttons;
     double endBeat{};
@@ -109,7 +112,12 @@ ChartPreview gatherChartPreview(const std::filesystem::path& path, std::vector<i
     };
     for (const auto& mine : chart.mines) add(mine.lane, mine.timeSeconds, 0, true);
     for (const auto& note : chart.notes) add(note.lane, note.timeSeconds, note.longNote() ? note.lengthSeconds : 0, false);
-    for (const double time : chart.measureTimes) out.bars.push_back(beats.at(time));
+    out.barTimes.push_back(0);
+    for (const double time : chart.measureTimes)
+        if (time > out.barTimes.back() && time <= chart.durationSeconds) out.barTimes.push_back(time);
+    for (const double time : out.barTimes) out.bars.push_back(beats.at(time));
+    out.practiceEndTime = chart.durationSeconds + 0.0001; // include a final note exactly at the song end
+    out.practiceEndBeat = beats.at(out.practiceEndTime);
     if (!out.bars.empty()) out.endBeat = std::max(out.endBeat, out.bars.back());
     out.endBeat = std::max(out.endBeat, beats.at(chart.durationSeconds)) + 1;
 
@@ -210,12 +218,13 @@ struct ChartPreviewLayout {
     RECT client{}, chart{}, chartBar{}, panel{}, panelBar{};
     int lanesLeft{}, lanesRight{}, base{}; // base: the y of the beat at the bottom of the view
     double beatHeight{}, viewBeats{}, maxScroll{};
-    int buttonHeight{}, maxPanelScroll{};
+    int buttonHeight{}, maxPanelScroll{}, panelTop{};
 
     explicit ChartPreviewLayout(HWND window) {
         GetClientRect(window, &client);
-        panelBar = {client.right - ui(14), 0, client.right, client.bottom};
-        panel = {panelBar.left - ui(360), 0, panelBar.left, client.bottom};
+        panelTop = ui(66);
+        panelBar = {client.right - ui(14), panelTop, client.right, client.bottom};
+        panel = {panelBar.left - ui(360), panelTop, panelBar.left, client.bottom};
         chartBar = {panel.left - ui(20), 0, panel.left - ui(6), client.bottom};
         chart = {0, 0, chartBar.left, client.bottom};
         lanesLeft = ui(52);
@@ -225,13 +234,20 @@ struct ChartPreviewLayout {
         viewBeats = base / beatHeight;
         maxScroll = std::max(0.0, gChartPreview.endBeat - viewBeats);
         buttonHeight = std::max(1, ui(34));
-        maxPanelScroll = std::max(0, static_cast<int>(gChartPreview.buttons.size()) * buttonHeight + ui(12) - static_cast<int>(client.bottom));
+        maxPanelScroll = std::max(0, static_cast<int>(gChartPreview.buttons.size()) * buttonHeight + ui(12) -
+            (static_cast<int>(client.bottom) - panelTop));
     }
     // Far-off places are only ever off the view, so they are brought near enough for an int.
     int y(double beat) const { return base - static_cast<int>(std::clamp((beat - gChartPreview.scroll) * beatHeight, -1e5, 1e5)); }
     RECT button(std::size_t index) const {
-        const int top = ui(6) + static_cast<int>(index) * buttonHeight - gChartPreview.panelScroll;
+        const int top = panelTop + ui(6) + static_cast<int>(index) * buttonHeight - gChartPreview.panelScroll;
         return {panel.left + ui(6), top + ui(2), panel.right - ui(6), top + buttonHeight - ui(2)};
+    }
+    RECT practiceButton() const { return {panel.left + ui(6), ui(30), panel.right - ui(6), ui(62)}; }
+    int practiceBar(int y) const {
+        const double beat = gChartPreview.scroll + (base - y + 0.5) / beatHeight;
+        const auto next = std::upper_bound(gChartPreview.bars.begin(), gChartPreview.bars.end(), beat);
+        return std::max(0, static_cast<int>(next - gChartPreview.bars.begin()) - 1);
     }
     // position: 0 at the top of the track, 1 at its end. Empty when everything is in view.
     static RECT thumb(const RECT& track, double visible, double position) {
@@ -244,7 +260,7 @@ struct ChartPreviewLayout {
         return thumb(chartBar, viewBeats / std::max(viewBeats, gChartPreview.endBeat), maxScroll > 0 ? 1 - gChartPreview.scroll / maxScroll : 0);
     }
     RECT panelThumb() const {
-        return thumb(panelBar, static_cast<double>(client.bottom) / std::max<LONG>(1, client.bottom + maxPanelScroll),
+        return thumb(panelBar, static_cast<double>(client.bottom - panelTop) / std::max<LONG>(1, client.bottom - panelTop + maxPanelScroll),
             maxPanelScroll > 0 ? static_cast<double>(gChartPreview.panelScroll) / maxPanelScroll : 0);
     }
     // The position that puts the middle of the thumb at y.
@@ -253,6 +269,27 @@ struct ChartPreviewLayout {
         return room > 0 ? std::clamp(static_cast<double>(y - height / 2 - track.top) / room, 0.0, 1.0) : 0;
     }
 };
+
+void startChartPreviewPractice() {
+    const auto& preview = gChartPreview;
+    if (preview.practiceAnchor < 0 || gLoading || gPlaying || gCourse.active()) return;
+    const auto chart = std::find_if(gCharts.begin(), gCharts.end(), [&](const auto& item) { return item.path == preview.path; });
+    if (chart == gCharts.end()) {
+        MessageBeep(MB_ICONWARNING);
+        return;
+    }
+    const int first = std::min(preview.practiceAnchor, preview.practiceEdge);
+    const int after = std::max(preview.practiceAnchor, preview.practiceEdge) + 1;
+    PreviewPracticeRequest request{preview.barTimes[first],
+        after < static_cast<int>(preview.barTimes.size()) ? preview.barTimes[after] : preview.practiceEndTime, {}};
+    for (const auto& branch : preview.branches) request.branches.push_back(branch.selected);
+    const auto path = preview.path;
+    closeChartWindow();
+    if (gShowingResult) showBrowseView();
+    const auto current = std::find_if(gCharts.begin(), gCharts.end(), [&](const auto& item) { return item.path == path; });
+    if (current != gCharts.end())
+        beginSelectedChart(true, false, {}, static_cast<int>(current - gCharts.begin()), std::move(request));
+}
 
 void scrollChartPreview(HWND window, double beat) {
     gChartPreview.scroll = std::clamp(beat, 0.0, ChartPreviewLayout(window).maxScroll);
@@ -305,6 +342,12 @@ void paintChartPreview(HDC dc, const ChartPreviewLayout& layout) {
         return RECT{left + ui(lane.left) + 1, top, left + ui(lane.left + lane.width), bottom};
     };
     for (const auto& lane : preview.lanes) fillRect(dc, laneRect(lane, 0, layout.client.bottom), lane.back);
+    if (preview.practiceAnchor >= 0) {
+        const int first = std::min(preview.practiceAnchor, preview.practiceEdge);
+        const int after = std::max(preview.practiceAnchor, preview.practiceEdge) + 1;
+        const double end = after < static_cast<int>(preview.bars.size()) ? preview.bars[after] : preview.practiceEndBeat;
+        fillRect(dc, {left, layout.y(end), right, layout.y(preview.bars[first]) + 1}, RGB(42, 83, 92));
+    }
     if (preview.flashing)
         fillRect(dc, {left, layout.y(preview.flashEnd) - ui(3), right, layout.y(preview.flashBeat) + ui(3)}, RGB(110, 98, 30));
 
@@ -384,6 +427,19 @@ void paintChartPreview(HDC dc, const ChartPreviewLayout& layout) {
     }
     for (const RECT& thumb : {layout.chartThumb(), layout.panelThumb()})
         if (!IsRectEmpty(&thumb)) fillRect(dc, thumb, RGB(0x60, 0x60, 0x60));
+    fillRect(dc, {layout.panel.left, 0, layout.client.right, layout.panel.top}, RGB(34, 34, 34));
+    const bool canPractice = preview.practiceAnchor >= 0 && !gCourse.active();
+    RECT hint{layout.panel.left + ui(8), 0, layout.panel.right, ui(29)};
+    const auto text = gCourse.active() ? chartUiText(L"코스 종료 후 구간 연습 가능") : preview.practiceAnchor < 0
+        ? chartUiText(L"레인에서 마디를 드래그하세요")
+        : chartUiText(L"마디") + L" " + std::to_wstring(std::min(preview.practiceAnchor, preview.practiceEdge)) +
+          L" – " + std::to_wstring(std::max(preview.practiceAnchor, preview.practiceEdge));
+    SetTextColor(dc, RGB(218, 228, 240));
+    DrawTextW(dc, text.c_str(), -1, &hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    RECT practice = layout.practiceButton();
+    fillRect(dc, practice, canPractice ? RGB(40, 90, 103) : RGB(51, 51, 51));
+    SetTextColor(dc, canPractice ? RGB(240, 250, 255) : RGB(155, 155, 155));
+    DrawTextW(dc, chartUiText(L"이 구간 연습 (Enter)").c_str(), -1, &practice, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 
 LRESULT CALLBACK chartPreviewProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -392,7 +448,7 @@ LRESULT CALLBACK chartPreviewProc(HWND window, UINT message, WPARAM wParam, LPAR
     const POINT pointer{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
     const auto buttonAt = [&](const ChartPreviewLayout& layout) {
         if (!PtInRect(&layout.panel, pointer)) return -1;
-        const int index = (pointer.y + preview.panelScroll - ui(6)) / layout.buttonHeight;
+        const int index = (pointer.y - layout.panelTop + preview.panelScroll - ui(6)) / layout.buttonHeight;
         if (index < 0 || index >= static_cast<int>(preview.buttons.size())) return -1;
         const RECT box = layout.button(static_cast<std::size_t>(index));
         return PtInRect(&box, pointer) ? index : -1;
@@ -419,6 +475,7 @@ LRESULT CALLBACK chartPreviewProc(HWND window, UINT message, WPARAM wParam, LPAR
     // On release: a press would leave the key's repeat to the game window.
     case WM_KEYUP:
         if (wParam == VK_ESCAPE) closeChartWindow();
+        if (wParam == VK_RETURN) startChartPreviewPractice();
         return 0;
     case WM_MOUSEWHEEL: {
         const double notches = static_cast<double>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA;
@@ -426,11 +483,27 @@ LRESULT CALLBACK chartPreviewProc(HWND window, UINT message, WPARAM wParam, LPAR
         ScreenToClient(window, &at);
         const ChartPreviewLayout layout(window);
         if (at.x >= layout.panel.left) scrollChartPreviewPanel(window, preview.panelScroll - static_cast<int>(notches * layout.buttonHeight * 3));
-        else scrollChartPreview(window, preview.scroll + notches * 2);
+        else {
+            scrollChartPreview(window, preview.scroll + notches * 2);
+            if (preview.drag == Drag::PracticeRange) preview.practiceEdge = layout.practiceBar(at.y);
+        }
         return 0;
     }
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
         const ChartPreviewLayout layout(window);
+        const RECT practice = layout.practiceButton();
+        if (PtInRect(&practice, pointer)) {
+            startChartPreviewPractice();
+            return 0;
+        }
+        if (PtInRect(&layout.chart, pointer) && pointer.x < layout.lanesRight) {
+            preview.practiceEdge = layout.practiceBar(pointer.y);
+            if (!(wParam & MK_SHIFT) || preview.practiceAnchor < 0) preview.practiceAnchor = preview.practiceEdge;
+            preview.drag = Drag::PracticeRange;
+            SetCapture(window);
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
         if (const int index = buttonAt(layout); index >= 0) {
             const auto button = preview.buttons[static_cast<std::size_t>(index)];
             const RECT box = layout.button(static_cast<std::size_t>(index));
@@ -449,7 +522,10 @@ LRESULT CALLBACK chartPreviewProc(HWND window, UINT message, WPARAM wParam, LPAR
     }
     case WM_MOUSEMOVE: {
         const ChartPreviewLayout layout(window);
-        if (preview.drag == Drag::Chart) {
+        if (preview.drag == Drag::PracticeRange) {
+            preview.practiceEdge = layout.practiceBar(std::clamp(pointer.y, 0L, std::max(0L, layout.chart.bottom - 1)));
+            InvalidateRect(window, nullptr, FALSE);
+        } else if (preview.drag == Drag::Chart) {
             scrollChartPreview(window, preview.scroll + (pointer.y - preview.dragY) / layout.beatHeight);
             preview.dragY = pointer.y;
         } else if (preview.drag != Drag::None) {

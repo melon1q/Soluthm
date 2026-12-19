@@ -53,7 +53,11 @@ bool prepareSelectedChartData(bool deferred=false) {
     playingChart.courseJudgeLimit=gCourse.running()?gCourse.constraints().judgeLimit:0;
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
-    if (gPractice.enabled) loadPracticeSetup(playingChart);
+    if (gPractice.enabled) {
+        loadPracticeSetup(playingChart);
+        if (const auto& request = gPlaybackJob.previewPractice)
+            gPractice.selectPreviewRange(request->start, request->end);
+    }
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
     // Practice has its own lane options and never changes the saved ones.
     gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) :
@@ -163,10 +167,11 @@ bool startPreparedChart(bool notifyFailure=true) {
     }
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
     if (gPractice.enabled) {
-        // beatoraja practice: the play screen opens on the setup rows and waits for key 1.
+        // Regular practice waits for key 1. A preview's selected range runs immediately.
         gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();
         gFpsEpoch = std::chrono::steady_clock::now();gFpsFrameCount = 0;gMeasuredFps = 0;
         enterPracticeStandby();
+        if (gPractice.previewRange) startPracticeRun();
         return true;
     }
     gAudio.enableReplayClock(bool(gReplay));

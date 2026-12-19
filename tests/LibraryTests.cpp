@@ -1,4 +1,5 @@
 #include "SongLibrary.h"
+#include "DropImport.h"
 #include "PlayTools.h"
 #include "Replay.h"
 #include "PlayHistory.h"
@@ -27,6 +28,44 @@ void write(const fs::path& file, const std::string& text) {
 std::string read(const fs::path& file) {
     std::ifstream input(file, std::ios::binary);
     return {(std::istreambuf_iterator<char>(input)), {}};
+}
+
+void dropImportTests(const fs::path& root) {
+    namespace importer = bms::drop_import;
+    const auto loose = root / L"원본" / L"연습곡";
+    const auto bundle = root / L"패키지";
+    const auto install = root / L"게임";
+    const auto archive = root / L"설치 자료.zip";
+    write(loose / L"chart.bms", "#BPM 120");
+    write(loose / L"음원.ogg", "sound");
+    write(bundle / L"테마" / L"play.lr2skin", "skin");
+    write(bundle / L"테마" / L".assets" / L"배경.png", "image");
+    write(bundle / L"곡" / L"charted.bme", "#BPM 180");
+    fs::create_directories(install);
+    importer::runTar(root, L"-acf \"" + archive.wstring() + L"\" -C \"" + bundle.wstring() + L"\" .", {});
+
+    auto imported = importer::run({loose / L"chart.bms", archive}, install, nullptr, {});
+    require(imported.songs == 2 && imported.skins == 1 && imported.errors.empty(), "mixed archive and loose chart import failed");
+    require(read(install / L"Songs" / L"연습곡" / L"음원.ogg") == "sound" &&
+        read(install / L"Songs" / L"곡" / L"charted.bme") == "#BPM 180" &&
+        read(install / L"Theme" / L"테마" / L".assets" / L"배경.png") == "image", "import lost relative assets");
+    write(install / L"Songs" / L"연습곡" / L"음원.ogg", "existing");
+    imported = importer::run({loose}, install, nullptr, {});
+    require(imported.songs == 1 && imported.errors.empty() &&
+        read(install / L"Songs" / L"연습곡" / L"음원.ogg") == "existing" &&
+        read(install / L"Songs" / L"연습곡 (2)" / L"음원.ogg") == "sound", "import overwrote an existing folder");
+
+    const auto skinArchive = root / L"스킨.7z";
+    importer::runTar(root, L"-acf \"" + skinArchive.wstring() + L"\" -C \"" + (bundle / L"테마").wstring() + L"\" .", {});
+    imported = importer::run({skinArchive}, install, nullptr, {});
+    require(imported.skins == 1 && imported.errors.empty() &&
+        read(install / L"Theme" / L"스킨" / L".assets" / L"배경.png") == "image", "7z skin import failed");
+
+    write(root / L"invalid.zip", "invalid archive");
+    imported = importer::run({root / L"invalid.zip"}, install, nullptr, {});
+    require(!imported.songs && !imported.skins && imported.errors.size() == 1, "invalid archive should report a failure");
+    for (const auto& item : fs::directory_iterator(install))
+        require(!item.path().filename().wstring().starts_with(L".importing-"), "temporary folder leaked");
 }
 void scoreImportTests(){
     sqlite3* raw=nullptr;
@@ -228,6 +267,7 @@ int wmain(int argc, wchar_t** argv) {
     int result = 0;
     try {
         created = fs::create_directory(root); require(created, "temporary fixture must be unique");
+        dropImportTests(root / L"drop-import");
         const auto source = root / L"원본" / L"Cat's_곡";
         const auto library = root / L"게임" / L"Songs";
         const std::string header = "#PLAYER 1\n#TITLE fixture\n#BPM 120\n#PLAYLEVEL 3\n";

@@ -8,10 +8,12 @@ Import your BMS library, preview songs, and browse charts individually or use th
 
 1. Download a Windows build from the [Soluthm releases page](https://github.com/melon1q/Soluthm/releases). The installer lets you choose song folders, a skin, and automatic or manual updates during setup. If you use the ZIP, extract it to a folder you can write to and keep `Soluthm.exe`, `SoluthmLauncher.exe`, and the `Assets` folder together.
 2. Open `SoluthmLauncher.exe` to add folders under **Songs** or adjust display, audio, and BGA settings under **Others**, then select **Start Game**. You can also launch `Soluthm.exe` directly.
-3. In-game, add folders from **SETTINGS > SYSTEM > Song Library** or drag them onto the game window. You can also place song folders inside `Songs` and press **F2** to rescan. Keep each chart, its audio, and its BGA files in their original folder structure.
+3. To register a song folder in place, use **SETTINGS > SYSTEM > Song Library**. On the song select screen, drop a song or skin file, its folder, or a ZIP, 7z, RAR or TAR archive onto the game window to copy it into `Songs` or `Theme`. Dropping an individual chart or skin file also copies its containing folder so shared assets stay together. Imported songs are indexed automatically. Select imported LR2 and beatoraja skins from skin settings. You can also place song folders inside `Songs` and press **F2** to rescan.
 4. Use **Up / Down** to select a chart and **Enter** to play. Use **Right / Left** to open or close folders. If a chart is missing from the list, press **1** until the key mode filter shows **ALL**.
 
 Bring your own charts. The download contains no songs. Soluthm reads `.bms`, `.bme`, `.bml`, `.pms`, and `.bmson` charts in supported modes.
+
+To practise part of a chart, open **Chart > Chart Preview**, drag across the bars on the lanes, then click **Practice This Section** or press **Enter**. After the run, the practice setup lets you play the same section again.
 
 ## Controls
 

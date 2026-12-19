@@ -36,6 +36,9 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"14키", L"14 Keys", L"14鍵"}, {L"PMS 9키", L"PMS 9 Keys", L"PMS 9鍵"},
     {L"기타", L"Other", L"その他"}, {L"판별 불가", L"Unknown", L"判別不可"},
     // Chart preview
+    {L"레인에서 마디를 드래그하세요", L"Drag across bars on the lanes", L"レーン上で小節をドラッグ"},
+    {L"이 구간 연습 (Enter)", L"Practice This Section (Enter)", L"この区間を練習 (Enter)"},
+    {L"코스 종료 후 구간 연습 가능", L"Finish the course to practise a section", L"コース終了後に区間練習できます"},
     {L"고점 밀도", L"Densest", L"最高密度"}, {L"저점 밀도", L"Sparsest", L"最低密度"}, {L"BPM 변화", L"BPM Change", L"BPM変化"},
     {L"#RANDOM 분기", L"#RANDOM Branch", L"#RANDOM分岐"}, {L"#SWITCH 분기", L"#SWITCH Branch", L"#SWITCH分岐"},
     {L"판정 변화", L"Judge Change", L"判定変化"}, {L"첫 지뢰", L"First Mine", L"最初の地雷"},

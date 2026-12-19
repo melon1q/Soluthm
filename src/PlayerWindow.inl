@@ -149,15 +149,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         syncLibrarySettings();return 0;
     }
-    case WM_DROPFILES: {
-        const auto drop=reinterpret_cast<HDROP>(wParam);std::vector<std::filesystem::path> paths;
-        const UINT count=DragQueryFileW(drop,0xffffffff,nullptr,0);
-        for(UINT i=0;i<count;++i){const UINT n=DragQueryFileW(drop,i,nullptr,0);std::wstring path(n+1,L'\0');DragQueryFileW(drop,i,path.data(),n+1);path.resize(n);paths.emplace_back(path);}
-        DragFinish(drop);
-        if(!gPlaying&&!gShowingResult&&!gLoading&&!gSettingsWindow)registerLibraryPaths(paths);
-        else setStatus(L"곡 선택 화면으로 돌아온 뒤 폴더를 드롭하세요.");
+    case WM_DROPFILES:
+        beginDropImport(window, reinterpret_cast<HDROP>(wParam));
         return 0;
-    }
+    case WM_DROP_IMPORT_DONE:
+        finishDropImport(window);
+        return 0;
     case WM_TABLES_UPDATED:
         applyTableResults();
         return 0;
@@ -465,6 +462,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
+        if (wParam == ID_DROP_IMPORT_NOTICE) { finishDropImport(window); return 0; }
         if(wParam==ID_CONTROLLER_POLL){pollControllerInput();return 0;}
         if(wParam==ID_RESULT_SOUND) {
             KillTimer(window,ID_RESULT_SOUND);
@@ -820,6 +818,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        if (gDropImportWorker.joinable()) {
+            gDropImportWorker.request_stop();
+            gDropImportWorker.join();
+        }
         savePlayAdjustments();
         gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
         gScreenshot.wait(); // before GDI+ shuts down

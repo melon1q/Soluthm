@@ -79,11 +79,12 @@ DWORD CALLBACK copyProgress(LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_I
 bool sourceReadFailure(DWORD error) {
     return error == ERROR_READ_FAULT || error == ERROR_CRC || error == ERROR_HANDLE_EOF;
 }
-bool chartExtension(const fs::path& path) {
+} // namespace
+
+bool isChartFile(const fs::path& path) {
     const auto extension = toLower(path.extension().wstring());
     return extension == L".bms" || extension == L".bme" || extension == L".bml" || (extension == L".pms" || extension == L".bmson" || extension == L".mbm");
 }
-} // namespace
 
 ImportedFolder importSongFolder(const fs::path& sourcePath, const fs::path& libraryPath,
     const std::atomic_bool* cancelled, const LibraryProgress& progress) {
@@ -211,7 +212,7 @@ ImportedSongs importSongSources(const std::vector<fs::path>& sources, const fs::
         checkCancelled(cancelled);
         try {
             const bool directory=fs::is_directory(source);
-            if(!directory&&(!fs::is_regular_file(source)||!chartExtension(source)))
+            if(!directory&&(!fs::is_regular_file(source)||!isChartFile(source)))
                 throw LibraryError(L"지원하는 채보 파일 또는 곡 폴더가 아닙니다: "+source.wstring());
             const auto folder=resolvedDirectory(directory?source:fs::absolute(source).parent_path());
             if(within(library,folder)&&!within(folder,library))
@@ -260,7 +261,7 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
             if(it->is_directory(ec)) {
                 const auto attributes=GetFileAttributesW(it->path().c_str());
                 if(it->path().filename()==L".soluthm-index" || it->path().filename()==L".sevenmania-index" || (attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT)))it.disable_recursion_pending();
-            } else if(chartExtension(it->path())) {
+            } else if(isChartFile(it->path())) {
                 const auto attributes=GetFileAttributesW(it->path().c_str());
                 if(attributes!=INVALID_FILE_ATTRIBUTES&&!(attributes&FILE_ATTRIBUTE_REPARSE_POINT)&&it->is_regular_file(ec)&&!ec)paths.push_back(it->path());
             }

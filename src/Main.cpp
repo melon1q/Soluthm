@@ -63,6 +63,7 @@ bool skinGearForMode(int gearMode);
 #include "SharedStartupSettings.h"
 #include "UpdateLaunch.h"
 #include "SongImportDialog.h"
+#include "DropImport.h"
 #include "SystemSoundSet.h"
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #include "skin/lr2/Lr2SoundSet.h"
@@ -1288,7 +1289,8 @@ RECT playBgaViewport(bool* fixedSize = nullptr);
 int bgaDarknessShown();
 void layoutControls();
 void saveDisplaySettings();
-void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {}, int chartIndex = -1);
+void beginSelectedChart(bool practice = false, bool autoplay = false, std::shared_ptr<const bms::ReplayData> replay = {},
+    int chartIndex = -1, std::optional<PreviewPracticeRequest> previewPractice = {});
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 int selectSkinFadeoutMilliseconds();
 void rebuildBeatorajaFolderStats();
@@ -1302,7 +1304,7 @@ void drawSongEntry(HDC);
 
 void drawPreviewNotes(HDC);
 bool previewKey(WPARAM);
-void beginPlaybackLoadWorker(const std::filesystem::path&,int,int);
+void beginPlaybackLoadWorker(const std::filesystem::path&,int,int,std::optional<PreviewPracticeRequest>);
 void openPracticeSetup();
 void loadPracticeSetup(const bms::Chart&);
 void enterPracticeStandby();
@@ -3502,8 +3504,9 @@ void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing) {
     beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
 }
 
-void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms::ReplayData> replay, int chartIndex) {
-    const bool direct = chartIndex >= 0; // a course stage: the chart is given, not the list's selection
+void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms::ReplayData> replay, int chartIndex,
+    std::optional<PreviewPracticeRequest> previewPractice) {
+    const bool direct = chartIndex >= 0; // a course stage or chart preview supplies its own selection
     if(direct||selectedIndex()>=0)gSongIndexWorker.cancel();
     if(!direct&&navigateSongFolder())return;
     gScoreSource=0;
@@ -3592,7 +3595,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
     UpdateWindow(gWindow);
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
-    beginPlaybackLoadWorker(path,videoWidth,videoHeight);
+    beginPlaybackLoadWorker(path,videoWidth,videoHeight,std::move(previewPractice));
     if(!entryStarted)beginSongEntry(gCharts[index]);
     InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
 }
@@ -5950,6 +5953,7 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
 #include "ChartInfoWindow.inl"
 #include "ChartPreviewWindow.inl"
 #include "TopMenuBarHost.inl"
+#include "DropImportHost.inl"
 #include "PlayerWindow.inl"
 
 } // namespace

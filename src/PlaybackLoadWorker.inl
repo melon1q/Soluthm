@@ -1,8 +1,10 @@
 // Existing decoder sequence, now publishing an immutable chart before media preparation.
 bool playBgaImagesVisible();
 bool waitingForLr2Play();
-void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height) {
+void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int height,std::optional<PreviewPracticeRequest> previewPractice) {
     gPlaybackJob.begin(path);gPlaybackJob.selected=gPlaybackLoadStarted;const auto generation=gPlaybackJob.generation;
+    auto branches = previewPractice ? std::move(previewPractice->branches) : std::vector<int>{};
+    gPlaybackJob.previewPractice = std::move(previewPractice);
     const int scalePercent = gPlaybackJob.bgaVideoScalePercent = gBgaVideoScalePercent;
     const int sharpening = gPlaybackJob.bgaSharpening = gBgaSharpening;
     const int fpsLimit = gPlaybackJob.bgaVideoFps = gBgaVideoFps;
@@ -21,7 +23,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     // LR2 can suppress BGA in its play skin. The UI will know after the scene is loaded.
     const bool prepareVideo=playBgaImagesVisible()&&!waitingForLr2Play();
     const auto cache=gNormalizePlay?gSettingsFile.parent_path():std::filesystem::path{};
-    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,scalePercent,sharpening,fpsLimit,loader=gAudio.makeSongLoader()]() mutable {
+    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,scalePercent,sharpening,fpsLimit,branches=std::move(branches),loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try {
             auto begin=PlaybackLoadJob::Clock::now();
@@ -33,6 +35,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
             // A replay needs the #RANDOM branches and random chart options of the recorded play.
             if(replay)parser.useSeeds(replay->controlSeed,replay->optionSeed);
             else if(retry)parser.useSeeds(retry->controlSeed,retry->optionSeed);
+            if (!branches.empty()) parser.chooseBranches(std::move(branches));
             auto parsed=parser.parse(path).chart;
             if (const auto mode=bms::selectedLongNoteMode(parsed,lnChoice);mode!=parsed.longNoteMode) {
                 parsed.longNoteMode=mode;
