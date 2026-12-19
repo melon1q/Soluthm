@@ -676,8 +676,9 @@ bool gGpuFrame{}, gGpuNotePass{}, gGpuUnavailable{};
 // SOLUTHM_GPU_NOTES=1 (A/B runs): the built-in gear's notes are GPU sprites, and the part of the gear
 // column above the key beams is uploaded only when what is painted there changes.
 bool gGpuNotes{}, gNearestNotes{};
-int gGearStaticHeight{};
+std::array<int, 3> gGearBandCuts{}; // rows that split the gear column into kept bands; all zero for none
 std::array<int64_t, 3> gGearStaticKey{};
+std::optional<CompositionPresenter::RegionStamp> gGearBandStamp; // what every band shares, when split this frame
 GpuSubmitLimiter gGpuSubmitLimiter;
 HMONITOR gGpuLimitMonitor{}; // the monitor whose rate gGpuLimitMonitorHz holds
 int gGpuLimitMonitorHz{};
@@ -3918,7 +3919,7 @@ void drawResourceUsageOverlay(HDC dc) {
                 drawResourceUsageLine, false, gpuResource);
         } catch (...) { gResourceTextRaster.clear(); }
         if (!drawn) {
-            if (gGpuFrame) gCompositionPresenter.invalidateStaticRegion();
+            if (gGpuFrame) gCompositionPresenter.invalidateRegionStamps();
             drawResourceUsageLine(dc, line, bounds, font, RGB(248, 250, 252));
             GdiFlush();
         }
@@ -3962,7 +3963,7 @@ void drawBenchmarkBadge(HDC dc) {
             text, bounds, font, RGB(255, 214, 20), 1.0, drawLeftTextBody, false,
             gGpuFrame ? TextRasterCache::GpuDraw(gPlayBpmGuideAssist ? queueGpuTextOverSkin : queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
     }
-    if (gGpuFrame) gCompositionPresenter.invalidateStaticRegion();
+    if (gGpuFrame) gCompositionPresenter.invalidateRegionStamps();
     drawLeftTextBody(dc, text, bounds, font, RGB(255, 214, 20));
 }
 
@@ -4275,7 +4276,7 @@ void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT
         }
         } catch (...) { gHudTextRaster.clear(); gHudMaskRaster.clear(); }
     }
-    if (gGpuFrame) gCompositionPresenter.invalidateStaticRegion(); // CPU text may land in the kept part
+    if (gGpuFrame) gCompositionPresenter.invalidateRegionStamps(); // CPU text may land in a kept band
     const int measured = SaveDC(dc);
     if (font) SelectObject(dc, font);
     SIZE extent{}; GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
@@ -4727,7 +4728,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             fieldX + cpuGearWidth > outputWidth - 450 - padding;
         static std::vector<RECT> regions;
         hybridCpuRegions(regions,outputWidth,outputHeight,fieldX,cpuGearWidth,leftHud,rightHud);
-        const bool staticTop = splitGearRegion(regions,fieldX,outputHeight,gGearStaticHeight);
+        const bool banded = splitGearRegion(regions,fieldX,outputHeight,gGearBandCuts);
         if (gDirectBgaVideo || gDirectBgaSource) {
             static AsyncVideoBga::Regions needed;
             needed.clear();
@@ -4787,9 +4788,12 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         gCompositionPresenter.hybridBackground(visibleBga ? gpuSource : nullptr, backgroundGeneration,
             darkness, lane, visibleBga ? laneShade : 0, regions, gDirectBgaFrame, gDirectBgaOverlay,
             gDirectBgaSource, gDirectBgaVideo, size);
-        if (staticTop) gCompositionPresenter.setStaticRegion({static_cast<int64_t>(backdropRevision), darkness, laneShade,
-            gGearStaticKey[0], gGearStaticKey[1], gGearStaticKey[2],
-            bgaViewport.left, bgaViewport.top, bgaViewport.right, bgaViewport.bottom});
+        if (banded) {
+            gGearBandStamp = CompositionPresenter::RegionStamp{static_cast<int64_t>(backdropRevision), darkness, laneShade,
+                gGearStaticKey[0], gGearStaticKey[1], gGearStaticKey[2],
+                bgaViewport.left, bgaViewport.top, bgaViewport.right, bgaViewport.bottom};
+            gCompositionPresenter.setRegionStamp(0, *gGearBandStamp); // above the key beams: nothing else
+        }
         BMS_PERF_SCOPE(bgaCopyMs);
         GdiFlush();
         auto* destination = static_cast<uint32_t*>(gBackBufferPixels);

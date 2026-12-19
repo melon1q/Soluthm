@@ -133,9 +133,16 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     // Built-in gear on the hybrid renderer. REVERSE stays on the CPU: its deck has to cover the notes.
     const bool builtInGpuNotes=gGpuNotes&&hybridRendererEnabled&&gGpuFrame&&!lr2Play&&!beatorajaPlay&&!reverse&&
         dc==gBackBufferDc&&gBackBufferPixels;
-    // Above the key beams only the backdrop and the covers are painted, unless a guide option adds lines.
-    gGearStaticHeight=builtInGpuNotes&&!gJudgeArea&&!gPlayBpmGuide&&!gPractice.enabled&&!gPaused?judgeY-std::max(1,judgeY/2):0;
+    // The gear column is kept in bands, each uploaded again only when what is painted into it changes: above the key
+    // beams, the beams, the deck (every time: the turntable spins) and the gauge and text under it. Guide options add
+    // moving lines, and LINEMOVE would move the bands themselves every frame.
+    const bool banded=builtInGpuNotes&&!gJudgeArea&&!gPlayBpmGuide&&!gPractice.enabled&&!gPaused&&
+        !gChartOptions.crazy.contains(L"linemove")&&!gChartOptions.crazy.contains(L"linemove2");
+    // Beam top, just above the scratch rim, and below the deck panel.
+    gGearBandCuts=banded?std::array<int,3>{judgeY-std::max(1,judgeY/2),judgeY-std::max(2,ui(4)),
+        std::min(canvasHeight-1,judgeY+ui(112)+4)}:std::array<int,3>{};
     gGearStaticKey={coverSetting,gLaneHiddenPercent,judgeY};
+    gGearBandStamp.reset();
 
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
     else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth()); }
@@ -167,7 +174,12 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     if (!lr2Play && !beatorajaPlay && dc == gBackBufferDc && gBackBufferPixels) {
         BMS_PERF_SCOPE(beamsMs);
         GdiFlush();
-        gKeyBeams.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+        const auto beams=gKeyBeams.draw(static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight, fieldX, laneWidth, judgeY, gPlayhead, scratchWidth);
+        if(gGearBandStamp) {
+            auto stamp=*gGearBandStamp;
+            for(std::size_t lane=0;lane<beams.size();++lane)stamp[10+lane/4]|=static_cast<int64_t>(beams[lane]&0xffff)<<(lane%4*16);
+            gCompositionPresenter.setRegionStamp(1,stamp);
+        }
     }
     const bms::TempoEvent* tempo = chart.tempos.empty() ? nullptr : &chart.tempos.front();
     const auto nextTempo = std::upper_bound(chart.tempos.begin(), chart.tempos.end(), gPlayhead,
@@ -807,6 +819,9 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             SelectObject(dc, oldFont);
         }
     }
+    // Text and values painted under the deck, folded into the stamp of that band.
+    std::uint64_t infoHash=14695981039346656037ull;
+    const auto mixInfo=[&](std::wstring_view text){infoHash=(infoHash^std::hash<std::wstring_view>{}(text))*1099511628211ull;};
     const int gaugeX = fieldX + ui(2);
     const int gaugeY = normalJudgeY + ui(121);
     const int gaugeWidth = std::max(1, layout.totalWidth() - ui(4));
@@ -842,6 +857,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frameRect(dc, iconRect, RGB(139, 148, 160));
         if (slot <= 1) {
             const std::wstring speed = slot==0?number(gNoteSpeed,2)+L"x":activeGaugeModeText();
+            mixInfo(speed);
             RECT valueRect{ x + ui(2), iconTop + ui(12), x + iconSize - ui(2), iconTop + iconSize - ui(2) };
             SetTextColor(dc, RGB(24, 28, 33));
             SetBkMode(dc, TRANSPARENT);
@@ -867,7 +883,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const int infoTop = std::max(judgeY + ui(116), canvasHeight - ui(64));
     const COLORREF infoColor = RGB(255, 255, 255);
     const auto chartText=bms::textAt(chart,gPlayhead);
-    if(!chartText.empty())drawText(dc,chartText,infoX,infoTop-ui(32),RGB(255,255,255),gPlayFont);
+    if(!chartText.empty()){drawText(dc,chartText,infoX,infoTop-ui(32),RGB(255,255,255),gPlayFont);mixInfo(chartText);}
     if (gShowResourceUsage) {
 #ifdef BMS_FRAME_DIAGNOSTICS
     static std::wstring diagnosticFps;
@@ -879,6 +895,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         diagnosticTextTime=fpsNow;
     }
     drawText(dc,diagnosticFps,infoX,infoTop,infoColor,gPlaySmallFont);
+    mixInfo(diagnosticFps);
 #else
     const auto fpsText = hybridRendererEnabled && gGpuFrame ? L"FPS  " + std::to_wstring(gMeasuredFps) + L" / OUTPUT  " + std::to_wstring(gCompositionPresenter.presentationFps()) :
         L"FPS  " + std::to_wstring(gMeasuredFps) + L" / " + (gTargetFps == vsyncFps ? std::wstring(L"VSYNC") :
@@ -886,9 +903,23 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         (gGpuUnavailable || !gCompositionEnabled ? std::wstring(L"  [GDI]") : std::wstring{}) +
         (gNoInputBenchmark ? std::wstring(L"  [BENCH]") : std::wstring{});
     drawText(dc, fpsText, infoX, infoTop, infoColor, gPlaySmallFont);
+    mixInfo(fpsText);
 #endif
-    drawText(dc, L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1), infoX, infoTop + infoLine, infoColor, gPlaySmallFont);
-    drawText(dc, L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x", infoX, infoTop + infoLine * 2, infoColor, gPlaySmallFont);
+    const auto bpmText=L"BPM  " + number(tempo ? tempo->bpm : chart.initialBpm, 1);
+    const auto speedText=L"NOTE SPEED  " + number(gNoteSpeed, 2) + L"x";
+    drawText(dc, bpmText, infoX, infoTop + infoLine, infoColor, gPlaySmallFont);
+    drawText(dc, speedText, infoX, infoTop + infoLine * 2, infoColor, gPlaySmallFont);
+    mixInfo(bpmText); mixInfo(speedText);
+    }
+    if(gGearBandStamp) { // the gauge, icons and info lines under the deck
+        auto stamp=*gGearBandStamp;
+        bool hudHidden=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        hudHidden=skinOwnsHud(); // drawText paints nothing then
+#endif
+        stamp[10]=gaugeFillWidth; stamp[11]=(drawLegacySlots?1:0)|(hudHidden?2:0);
+        stamp[12]=static_cast<std::int64_t>(infoHash); stamp[13]=normalJudgeY;
+        gCompositionPresenter.setRegionStamp(3,stamp);
     }
     }
     }

@@ -26,8 +26,10 @@ public:
         if (state.target == target) return;
         state = { widthFraction(lane, time), target, time };
     }
-    void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, double time, int scratchWidth = 0) const {
-        if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0 || judgeY <= 0) return;
+    // Returns the width drawn in each lane: with the layout and judge line, all the painted pixels depend on.
+    std::array<int, 16> draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, double time, int scratchWidth = 0) const {
+        std::array<int, 16> drawn{};
+        if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0 || judgeY <= 0) return drawn;
         const int beamHeight = std::max(1, judgeY / 2);
         const int beamTop = judgeY - beamHeight;
         const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth,keys_,players_,popn_ };
@@ -38,6 +40,7 @@ public:
             const int left = layout.left(lane) + (layout.width(lane) - beamWidth) / 2;
             const int firstX = std::max(0, left), lastX = std::min(width, left + beamWidth);
             if (firstX >= lastX) continue;
+            if (lane < 16) drawn[static_cast<size_t>(lane)] = beamWidth;
             for (int y = std::max(0, beamTop); y < std::min(height, judgeY + 1); ++y) {
                 const unsigned alpha = static_cast<unsigned>(190.0 * (y - beamTop) / beamHeight);
                 if (!alpha) continue;
@@ -52,5 +55,6 @@ public:
                 }
             }
         }
+        return drawn;
     }
 };

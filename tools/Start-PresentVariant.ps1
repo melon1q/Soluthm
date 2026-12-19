@@ -17,7 +17,7 @@
     -VblankLeadUs N     how early before the vblank a frame starts (default 2000)
     -FrameLatency N     output queue depth (default 1; 2 adds one refresh of latency)
   Notes
-    -GpuNotes           built-in gear: draw notes on the GPU and upload the top of the gear column
+    -GpuNotes           built-in gear: draw notes on the GPU and upload the gear column in bands, each
                         only when it changes (default off; not measured yet)
   BGA
     -BgaGpuScale        upload plain full-screen BGA stills at source resolution and scale

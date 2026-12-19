@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <algorithm>
+#include <span>
 #include <vector>
 
 #ifdef BMS_HYBRID_RENDERER
@@ -27,12 +28,16 @@ inline void hybridCpuRegions(std::vector<RECT>& result,int width,int height,int 
     }
 }
 
-// Splits the full-height gear region (the first one) at `split`, so that its top part can be kept between uploads.
-inline bool splitGearRegion(std::vector<RECT>& regions, int gearX, int height, int split) {
-    if (split <= 0 || split >= height || regions.empty()) return false;
+// Splits the full-height gear region (the first one) into horizontal bands at the ascending rows `cuts`, so that
+// each band can be kept between uploads on its own. The bands replace it at the front, from the top.
+inline bool splitGearRegion(std::vector<RECT>& regions, int gearX, int height, std::span<const int> cuts) {
+    if (cuts.empty() || regions.empty()) return false;
     const RECT gear = regions.front();
     if (gear.left != std::max(0, gearX) || gear.top != 0 || gear.bottom != height) return false;
-    regions.front().top = split;
-    regions.insert(regions.begin(), RECT{gear.left, 0, gear.right, split});
+    for (std::size_t i = 0; i < cuts.size(); ++i)
+        if (cuts[i] <= (i ? cuts[i - 1] : 0) || cuts[i] >= height) return false;
+    regions.front().top = cuts.back();
+    for (std::size_t i = cuts.size(); i-- > 0;)
+        regions.insert(regions.begin(), RECT{gear.left, i ? cuts[i - 1] : 0, gear.right, cuts[i]});
     return true;
 }

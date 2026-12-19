@@ -1,6 +1,7 @@
 #include <windows.h>
 #include "CompositionPresenter.h"
 #include "HybridFrame.h"
+#include <array>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -386,40 +387,46 @@ int main(int argc,char** argv) {
                 require(lane.left == 48 ? shaded == 255 : shaded > 120 && shaded < 135,
                     "uncovered lane lost its shade");
             }
-            // The split gear column: its stamped top part is uploaded only when the stamp changes.
+            // The banded gear column: a stamped band is uploaded only when its stamp changes.
             {
+                const std::array<int, 2> cuts{16, 40}, outside{16, output}, unordered{40, 16};
                 std::vector<RECT> gear{{16, 0, 32, output}};
-                require(splitGearRegion(gear, 16, output, 32) && gear.size() == 2 && gear[0].bottom == 32 && gear[1].top == 32 &&
-                    !splitGearRegion(gear, 16, output, 16), "gear region split changed");
+                require(!splitGearRegion(gear, 16, output, outside) && !splitGearRegion(gear, 16, output, unordered) &&
+                    gear.size() == 1 && splitGearRegion(gear, 16, output, cuts) && gear.size() == 3 && gear[0].bottom == 16 &&
+                    gear[1].top == 16 && gear[1].bottom == 40 && gear[2].top == 40 && gear[2].bottom == output &&
+                    !splitGearRegion(gear, 16, output, cuts), "gear region split changed");
                 std::vector<uint32_t> hud(output * output, 0xff112233);
-                CompositionPresenter::RegionStamp stamp{1};
+                CompositionPresenter::RegionStamp top{1}, middle{1};
                 bool painted = false;
                 uint64_t sent = 0;
                 const auto draw = [&] {
-                    require(renderer.prepare(window, output, output), "static region setup failed");
+                    require(renderer.prepare(window, output, output), "stamped region setup failed");
                     renderer.hybridBackground(white.data(), 4, 0, {16, 0, 32, output}, 50, gear);
-                    renderer.setStaticRegion(stamp);
-                    if (painted) renderer.invalidateStaticRegion();
+                    renderer.setRegionStamp(0, top);
+                    if (painted) renderer.invalidateRegionStamps(); // before or after a stamp is set, it wins
+                    renderer.setRegionStamp(1, middle);
                     const auto before = renderer.uploadedBytes();
                     auto frame = GpuTestAccess::renderAndRead(renderer, hud, overlay, output);
                     sent = renderer.uploadedBytes() - before;
                     return frame;
                 };
-                const uint64_t part = 16 * 32 * 4;
+                const uint64_t row = 16 * 4, last = row * (output - 40), all = row * output;
                 draw();
                 std::fill(hud.begin(), hud.end(), 0xff445566);
                 auto frame = draw();
-                require(sent == part && (frame[8 * output + 20] & 0xffffff) == 0x112233 &&
-                    (frame[40 * output + 20] & 0xffffff) == 0x445566, "unchanged stamp did not keep the top part");
-                stamp[0] = 2;
+                require(sent == last && (frame[8 * output + 20] & 0xffffff) == 0x112233 &&
+                    (frame[20 * output + 20] & 0xffffff) == 0x112233 && (frame[48 * output + 20] & 0xffffff) == 0x445566,
+                    "unchanged stamps did not keep the bands, or an unstamped band was kept");
+                middle[0] = 2;
                 frame = draw();
-                require(sent == part * 2 && (frame[8 * output + 20] & 0xffffff) == 0x445566, "changed stamp was not uploaded");
+                require(sent == row * 24 + last && (frame[8 * output + 20] & 0xffffff) == 0x112233 &&
+                    (frame[20 * output + 20] & 0xffffff) == 0x445566, "one changed stamp did not upload its band alone");
                 painted = true; draw();
-                require(sent == part * 2, "painted-over top part was not uploaded");
+                require(sent == all, "painted-over bands were not uploaded");
                 painted = false; draw();
-                require(sent == part * 2, "painted-over top part was not uploaded clean again");
+                require(sent == all, "painted-over bands were not uploaded clean again");
                 draw();
-                require(sent == part, "static top part kept uploading");
+                require(sent == last, "kept bands kept uploading");
             }
             // Commands moved below the overlay are covered by it; the others stay on top.
             for (const bool below : {false, true}) {

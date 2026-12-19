@@ -216,10 +216,11 @@ class CompositionPresenter {
     // snapshot mirrors the bitmap contents so unchanged HUD pixels are not re-uploaded.
 public:
     // Everything that decides a region's pixels, as told by the code that paints them.
-    using RegionStamp = std::array<int64_t, 10>;
+    using RegionStamp = std::array<int64_t, 14>;
 private:
     struct CpuRegion { RECT rect{}; Ptr<ID2D1Bitmap> bitmap; std::vector<uint32_t> snapshot; std::optional<RegionStamp> stamp, uploaded; };
     std::vector<CpuRegion> hybridRegions_;
+    bool regionsPainted_{};
     std::size_t underlayCount_{}; // leading draw commands that go below the frame overlay
     uint64_t submittedFrames_{}, deferredFrames_{}, uploadedBytes_{};
     double totalGpuMilliseconds_{};
@@ -493,11 +494,12 @@ public:
             hybridRegions_[i].rect = regions[i];
             hybridRegions_[i].stamp.reset();
         }
+        regionsPainted_ = false;
     }
-    // The first region is re-uploaded only when its stamp differs from the uploaded one.
-    void setStaticRegion(const RegionStamp& stamp) { if (!hybridRegions_.empty()) hybridRegions_.front().stamp = stamp; }
-    // Something else was painted into it: upload this frame and the one that paints it clean again.
-    void invalidateStaticRegion() noexcept { if (!hybridRegions_.empty()) { hybridRegions_.front().stamp.reset(); hybridRegions_.front().uploaded.reset(); } }
+    // A stamped region is re-uploaded only when its stamp differs from the uploaded one.
+    void setRegionStamp(std::size_t region, const RegionStamp& stamp) { if (region < hybridRegions_.size()) hybridRegions_[region].stamp = stamp; }
+    // Something no stamp describes was painted this frame: upload every region now and again once it is clean.
+    void invalidateRegionStamps() noexcept { regionsPainted_ = true; }
     std::size_t commandCount() const noexcept { return rectangles_.size(); }
     // Draws the commands queued since `first` below the frame overlay, like CPU-painted pixels.
     void drawBelowOverlay(std::size_t first) {
@@ -843,7 +845,7 @@ private:
             const auto* source = pixels + static_cast<size_t>(r.top) * width + r.left;
             HUD_REGION(probeRegion,unsigned(rw*rh*4));
             if (rw <= 0 || rh <= 0) continue;
-            if (region.bitmap && region.stamp && region.stamp == region.uploaded) continue;
+            if (!regionsPainted_ && region.bitmap && region.stamp && region.stamp == region.uploaded) continue;
             HRESULT result = S_OK;
             const size_t area = static_cast<size_t>(rw) * rh;
             // Skip an unchanged region; otherwise overwrite it whole (no partial-update GPU sync).
@@ -854,7 +856,7 @@ private:
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &region.bitmap);
             else result = region.bitmap->CopyFromMemory(nullptr, source, width * 4);
             if (FAILED(result)) { region.snapshot.clear(); return false; }
-            region.uploaded = region.stamp;
+            region.uploaded = regionsPainted_ ? std::nullopt : region.stamp;
             if (!skipUnchangedUploads_) { region.snapshot.clear(); uploadedBytes_ += uint64_t(rw) * rh * 4; continue; }
             region.snapshot.resize(area);
             for (int y = 0; y < rh; ++y)
