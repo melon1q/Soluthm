@@ -154,6 +154,11 @@ static void testReleases() {
     CHECK(update::newer(version(L"v0.10.0"), version(L"0.9.9")));
     CHECK(!update::newer(version(L"0.4.0"), version(L"0.9.0-beta.1")));
     CHECK(!update::parseVersion(L"latest"));
+    CHECK(update::parseVersion(L"v0.5.7.1-beta").has_value());
+    CHECK(update::newer(version(L"0.5.7.1-beta"), version(L"0.5.7-beta")));
+    CHECK(update::newer(version(L"0.5.8-beta"), version(L"0.5.7.1-beta")));
+    CHECK(!update::newer(version(L"0.5.7.0-beta"), version(L"0.5.7-beta")));
+    CHECK(!update::parseVersion(L"0.5.7.x-beta"));
 
     const std::wstring digest(64, L'a');
     const auto release = [&](const std::wstring& tag, const std::wstring& name, const std::wstring& host, const std::wstring& sum, bool draft = false) {

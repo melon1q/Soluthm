@@ -19,13 +19,13 @@ inline constexpr wchar_t releasesUrl[] = L"https://api.github.com/repos/melon1q/
 inline constexpr wchar_t downloadPrefix[] = L"https://github.com/melon1q/Soluthm/releases/download/";
 
 struct Version {
-    unsigned major{}, minor{}, patch{};
+    unsigned major{}, minor{}, patch{}, revision{};
     std::vector<std::wstring> pre; // "beta.1"; empty for a final release
 };
 inline bool digits(const std::wstring& text) {
     return !text.empty() && text.size() <= 9 && std::all_of(text.begin(), text.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; });
 }
-// "v1.2.3" or "1.2.3-beta.1".
+// "v1.2.3", "1.2.3-beta.1" or "1.2.3.4-beta". An omitted revision is zero.
 inline std::optional<Version> parseVersion(std::wstring text) {
     if (!text.empty() && (text[0] == L'v' || text[0] == L'V')) text.erase(0, 1);
     if (const auto build = text.find(L'+'); build != text.npos) text.resize(build);
@@ -40,8 +40,9 @@ inline std::optional<Version> parseVersion(std::wstring text) {
         }
     };
     const auto core = split(text.substr(0, dash));
-    if (core.size() != 3 || !digits(core[0]) || !digits(core[1]) || !digits(core[2])) return std::nullopt;
-    Version version{unsigned(std::stoul(core[0])), unsigned(std::stoul(core[1])), unsigned(std::stoul(core[2])), {}};
+    if ((core.size() != 3 && core.size() != 4) || !std::all_of(core.begin(), core.end(), digits)) return std::nullopt;
+    Version version{unsigned(std::stoul(core[0])), unsigned(std::stoul(core[1])), unsigned(std::stoul(core[2])),
+        core.size() == 4 ? unsigned(std::stoul(core[3])) : 0, {}};
     if (dash != text.npos) {
         version.pre = split(text.substr(dash + 1));
         if (std::any_of(version.pre.begin(), version.pre.end(), [](const auto& part) { return part.empty(); })) return std::nullopt;
@@ -53,6 +54,7 @@ inline bool newer(const Version& a, const Version& b) {
     if (a.major != b.major) return a.major > b.major;
     if (a.minor != b.minor) return a.minor > b.minor;
     if (a.patch != b.patch) return a.patch > b.patch;
+    if (a.revision != b.revision) return a.revision > b.revision;
     if (a.pre.empty() || b.pre.empty()) return a.pre.empty() && !b.pre.empty();
     for (std::size_t i = 0; i < a.pre.size() && i < b.pre.size(); ++i) {
         if (a.pre[i] == b.pre[i]) continue;
