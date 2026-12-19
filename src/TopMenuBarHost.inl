@@ -3,9 +3,11 @@
 // take the keyboard from the game. A pinned bar overlays the screen; no renderer reserves room for it.
 HWND gTopMenuBarWindow{};
 HWND gTopMenuDropdown{};
+HWND gTopMenuReplayDropdown{};
 int gTopMenuBarHover = -1;
 int gTopMenuOpen = -1;         // the menu that is dropped down, or -1
 int gTopMenuItemHover = -1;
+int gTopMenuReplayHover = -1;
 constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
 // The last one is the display mode button at the right end of the bar.
@@ -21,11 +23,12 @@ constexpr int topMenuAutomaticSlots = static_cast<int>(bms::replaySlotCount);
 constexpr int topMenuReplayEnd = topMenuReplayFirst + topMenuAutomaticSlots + 4;
 constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1, topMenuPractice = topMenuAuto + 1,
     topMenuRandom = topMenuPractice + 1, topMenuContinuous = topMenuRandom + 1,
-    topMenuShowReplays = topMenuContinuous + 1, topMenuBackToPlay = topMenuShowReplays + 1;
+    topMenuShowReplays = topMenuContinuous + 1;
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
+std::vector<TopMenuEntry> gTopMenuReplayEntries;
 std::filesystem::path gTopMenuFolder, gTopMenuDocument; // of the chart selected when the file menu opened
 
 int topMenuBarHeight() { return ui(32); }
@@ -40,15 +43,23 @@ RECT topMenuBarItemRect(int index) {
 }
 
 int topMenuEntryHeight() { return ui(30); }
-RECT topMenuEntryRect(int index, int width) {
+RECT topMenuEntryRect(const std::vector<TopMenuEntry>& entries, int index, int width) {
     int top = ui(4);
-    for (int i = 0; i < index; ++i) top += topMenuEntryHeight() + (gTopMenuEntries[static_cast<std::size_t>(i + 1)].separated ? ui(9) : 0);
+    for (int i = 0; i < index; ++i) top += topMenuEntryHeight() + (entries[static_cast<std::size_t>(i + 1)].separated ? ui(9) : 0);
     return {0, top, width, top + topMenuEntryHeight()};
+}
+
+void closeTopMenuReplay() {
+    if (!IsWindowVisible(gTopMenuReplayDropdown)) return;
+    ShowWindow(gTopMenuReplayDropdown, SW_HIDE);
+    gTopMenuReplayHover = -1;
+    InvalidateRect(gTopMenuDropdown, nullptr, FALSE);
 }
 
 void closeTopMenu() {
     if (gTopMenuOpen < 0) return;
     gTopMenuOpen = gTopMenuItemHover = -1;
+    closeTopMenuReplay();
     if (IsWindow(gTopMenuDropdown)) ShowWindow(gTopMenuDropdown, SW_HIDE);
     if (IsWindow(gTopMenuBarWindow)) InvalidateRect(gTopMenuBarWindow, nullptr, FALSE);
 }
@@ -86,7 +97,6 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
         constexpr std::array labels{L"최고 EX 점수", L"최근 플레이", L"최소 BP", L"최대 콤보",
             L"슬롯 1", L"슬롯 2", L"슬롯 3", L"슬롯 4"};
         std::vector<TopMenuEntry> entries;
-        entries.push_back({L"플레이 메뉴로", topMenuBackToPlay});
         const bool canReplay = selected;
         const auto key = canReplay ? chartRecordId(gCharts[index]).key : std::wstring{};
         auto& store = replayStore();
@@ -100,7 +110,7 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
                 std::error_code error;
                 enabled = std::filesystem::is_regular_file(path, error);
             }
-            entries.push_back({labels[i], topMenuReplayFirst + i, enabled, i == 0 || i == topMenuAutomaticSlots});
+            entries.push_back({labels[i], topMenuReplayFirst + i, enabled, i == topMenuAutomaticSlots});
         }
         return entries;
     }
@@ -158,16 +168,19 @@ void runTopMenuCommand(int command) {
     }
 }
 
-void openTopMenu(int menu, bool showReplays = false);
+void openTopMenuReplay(int row);
 
 LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    const bool submenu = window == gTopMenuReplayDropdown;
+    const auto& entries = submenu ? gTopMenuReplayEntries : gTopMenuEntries;
+    auto& hover = submenu ? gTopMenuReplayHover : gTopMenuItemHover;
     RECT client{};
     GetClientRect(window, &client);
     const auto entryAt = [&] {
         const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-        for (int i = 0; i < static_cast<int>(gTopMenuEntries.size()); ++i) {
-            const RECT rect = topMenuEntryRect(i, client.right);
-            if (PtInRect(&rect, point)) return gTopMenuEntries[static_cast<std::size_t>(i)].enabled ? i : -1;
+        for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
+            const RECT rect = topMenuEntryRect(entries, i, client.right);
+            if (PtInRect(&rect, point)) return entries[static_cast<std::size_t>(i)].enabled ? i : -1;
         }
         return -1;
     };
@@ -176,21 +189,26 @@ LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, L
     case WM_MOUSEMOVE: {
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
         TrackMouseEvent(&track);
-        if (const int entry = entryAt(); entry != gTopMenuItemHover) {
-            gTopMenuItemHover = entry;
+        const int entry = entryAt();
+        if (!submenu) {
+            if (entry >= 0 && entries[entry].command == topMenuShowReplays) openTopMenuReplay(entry);
+            else closeTopMenuReplay();
+        }
+        if (entry != hover) {
+            hover = entry;
             InvalidateRect(window, nullptr, FALSE);
         }
         return 0;
     }
     case WM_MOUSELEAVE:
-        gTopMenuItemHover = -1;
+        hover = -1;
         InvalidateRect(window, nullptr, FALSE);
         return 0;
     case WM_LBUTTONUP:
         if (const int entry = entryAt(); entry >= 0) {
-            const int command = gTopMenuEntries[static_cast<std::size_t>(entry)].command;
-            if (command == topMenuShowReplays || command == topMenuBackToPlay) {
-                openTopMenu(topMenuPlay, command == topMenuShowReplays);
+            const int command = entries[static_cast<std::size_t>(entry)].command;
+            if (command == topMenuShowReplays) {
+                openTopMenuReplay(entry);
                 return 0;
             }
             closeTopMenu();
@@ -206,11 +224,12 @@ LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, L
         fillRect(dc, {1, 0, client.right - 1, client.bottom - 1}, RGB(0x22, 0x22, 0x22));
         SetBkMode(dc, TRANSPARENT);
         const HGDIOBJ previous = SelectObject(dc, gSmallFont);
-        for (int i = 0; i < static_cast<int>(gTopMenuEntries.size()); ++i) {
-            const auto& entry = gTopMenuEntries[static_cast<std::size_t>(i)];
-            RECT rect = topMenuEntryRect(i, client.right);
+        for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
+            const auto& entry = entries[static_cast<std::size_t>(i)];
+            RECT rect = topMenuEntryRect(entries, i, client.right);
             if (entry.separated) fillRect(dc, {ui(10), rect.top - ui(5), client.right - ui(10), rect.top - ui(4)}, RGB(0x3a, 0x3a, 0x3a));
-            if (i == gTopMenuItemHover) fillRect(dc, {1, rect.top, client.right - 1, rect.bottom}, RGB(0x38, 0x38, 0x38));
+            if (i == hover || (entry.command == topMenuShowReplays && IsWindowVisible(gTopMenuReplayDropdown)))
+                fillRect(dc, {1, rect.top, client.right - 1, rect.bottom}, RGB(0x38, 0x38, 0x38));
             SetTextColor(dc, entry.enabled ? RGB(218, 228, 240) : RGB(110, 110, 110));
             rect.left += ui(16);
             DrawTextW(dc, chartUiText(entry.label).c_str(), -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
@@ -239,30 +258,58 @@ HWND createTopMenuPopup(const wchar_t* className, WNDPROC procedure) {
         gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
 }
 
-void openTopMenu(int menu, bool showReplays) {
-    if (!IsWindow(gTopMenuDropdown)) gTopMenuDropdown = createTopMenuPopup(L"SoluthmTopMenuDropdown", topMenuDropdownProc);
-    if (!gTopMenuDropdown) return;
-    gTopMenuEntries = topMenuEntries(menu, showReplays);
-    gTopMenuOpen = menu;
-    gTopMenuItemHover = -1;
-    const RECT button = topMenuBarItemRect(menu);
+int topMenuDropdownWidth(HWND window, const std::vector<TopMenuEntry>& entries) {
     int width = ui(200); // or what the longest entry needs, with its margins and check mark
-    const HDC dc = GetDC(gTopMenuDropdown);
+    const HDC dc = GetDC(window);
     const HGDIOBJ previous = SelectObject(dc, gSmallFont);
-    for (const auto& entry : gTopMenuEntries) {
+    for (const auto& entry : entries) {
         const auto label = chartUiText(entry.label);
         SIZE size{};
         GetTextExtentPoint32W(dc, label.c_str(), static_cast<int>(label.size()), &size);
         width = std::max(width, static_cast<int>(size.cx) + ui(50));
     }
     SelectObject(dc, previous);
-    ReleaseDC(gTopMenuDropdown, dc);
+    ReleaseDC(window, dc);
+    return width;
+}
+
+void openTopMenuReplay(int row) {
+    if (IsWindowVisible(gTopMenuReplayDropdown)) return;
+    if (!IsWindow(gTopMenuReplayDropdown))
+        gTopMenuReplayDropdown = createTopMenuPopup(L"SoluthmTopMenuDropdown", topMenuDropdownProc);
+    if (!gTopMenuReplayDropdown) return;
+    gTopMenuReplayEntries = topMenuEntries(topMenuPlay, true);
+    RECT parent{};
+    GetWindowRect(gTopMenuDropdown, &parent);
+    const RECT item = topMenuEntryRect(gTopMenuEntries, row, parent.right - parent.left);
+    const int width = topMenuDropdownWidth(gTopMenuReplayDropdown, gTopMenuReplayEntries);
+    const int height = topMenuEntryRect(gTopMenuReplayEntries, static_cast<int>(gTopMenuReplayEntries.size()) - 1, width).bottom + ui(4);
+    MONITORINFO monitor{sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromWindow(gTopMenuDropdown, MONITOR_DEFAULTTONEAREST), &monitor);
+    const auto work = monitor.rcWork;
+    const LONG side = parent.right + width <= work.right ? parent.right : parent.left - width;
+    const LONG x = std::clamp<LONG>(side, work.left, std::max(work.left, work.right - width));
+    const LONG y = std::clamp<LONG>(parent.top + item.top - ui(4), work.top, std::max(work.top, work.bottom - height));
+    SetWindowPos(gTopMenuReplayDropdown, HWND_TOP, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(gTopMenuReplayDropdown, nullptr, FALSE);
+    InvalidateRect(gTopMenuDropdown, nullptr, FALSE);
+}
+
+void openTopMenu(int menu) {
+    closeTopMenuReplay();
+    if (!IsWindow(gTopMenuDropdown)) gTopMenuDropdown = createTopMenuPopup(L"SoluthmTopMenuDropdown", topMenuDropdownProc);
+    if (!gTopMenuDropdown) return;
+    gTopMenuEntries = topMenuEntries(menu, false);
+    gTopMenuOpen = menu;
+    gTopMenuItemHover = -1;
+    const RECT button = topMenuBarItemRect(menu);
+    const int width = topMenuDropdownWidth(gTopMenuDropdown, gTopMenuEntries);
     RECT bar{};
     GetClientRect(gTopMenuBarWindow, &bar);
     // The drop-down of the button at the right end ends with the bar instead of hanging past it.
     POINT origin{std::min<LONG>(button.left, bar.right - width), button.bottom};
     ClientToScreen(gTopMenuBarWindow, &origin);
-    const int height = topMenuEntryRect(static_cast<int>(gTopMenuEntries.size()) - 1, 0).bottom + ui(4);
+    const int height = topMenuEntryRect(gTopMenuEntries, static_cast<int>(gTopMenuEntries.size()) - 1, width).bottom + ui(4);
     SetWindowPos(gTopMenuDropdown, HWND_TOP, origin.x, origin.y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(gTopMenuDropdown, nullptr, FALSE);
     InvalidateRect(gTopMenuBarWindow, nullptr, FALSE);
@@ -279,7 +326,7 @@ bool handleTopMenuMessage(const MSG& message) {
         return message.wParam == VK_ESCAPE;
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_LBUTTONDBLCLK:
     case WM_RBUTTONDBLCLK: case WM_MOUSEWHEEL:
-        if (message.hwnd == gTopMenuBarWindow || message.hwnd == gTopMenuDropdown) return false;
+        if (message.hwnd == gTopMenuBarWindow || message.hwnd == gTopMenuDropdown || message.hwnd == gTopMenuReplayDropdown) return false;
         closeTopMenu();
         return true;
     case WM_NCLBUTTONDOWN: case WM_NCRBUTTONDOWN:
@@ -338,6 +385,13 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
     case WM_TIMER: {
         if (wParam != ID_TOP_MENU_BAR_WATCH) return 0;
         if (gTopMenuOpen >= 0 && GetForegroundWindow() != gWindow) closeTopMenu();
+        if (IsWindowVisible(gTopMenuReplayDropdown)) {
+            POINT cursor{};
+            RECT parent{}, replay{};
+            if (GetCursorPos(&cursor) && GetWindowRect(gTopMenuDropdown, &parent) &&
+                GetWindowRect(gTopMenuReplayDropdown, &replay) &&
+                !PtInRect(&parent, cursor) && !PtInRect(&replay, cursor)) closeTopMenuReplay();
+        }
         if (gTopMenuOpen >= 0) return 0; // an open menu keeps the bar up
         POINT cursor{};
         RECT bounds{};

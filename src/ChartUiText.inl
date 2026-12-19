@@ -6,7 +6,6 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"플레이", L"Play", L"プレイ"}, {L"일반 플레이", L"Play Chart", L"通常プレイ"},
     {L"오토플레이", L"Autoplay", L"オートプレイ"}, {L"구간 연습", L"Section Practice", L"区間練習"},
     {L"랜덤 선곡", L"Select Random Chart", L"ランダム選曲"}, {L"연속 플레이", L"Continuous Play", L"連続プレイ"},
-    {L"플레이 메뉴로", L"Back to Play Menu", L"プレイメニューに戻る"},
     {L"리플레이", L"Replay", L"リプレイ"}, {L"최고 EX 점수", L"Best EX Score", L"最高EXスコア"},
     {L"최근 플레이", L"Latest Play", L"最新プレイ"}, {L"최대 콤보", L"Longest Combo", L"最大コンボ"},
     {L"슬롯 1", L"Slot 1", L"スロット1"}, {L"슬롯 2", L"Slot 2", L"スロット2"},
