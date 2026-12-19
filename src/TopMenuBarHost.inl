@@ -11,8 +11,8 @@ int gTopMenuReplayHover = -1;
 constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
 // The last one is the display mode button at the right end of the bar.
-constexpr std::array<const wchar_t*, 5> topMenuTitles{L"게임", L"파일", L"채보", L"플레이", L"..."};
-constexpr int topMenuPlay = 3, topMenuOptions = 4;
+constexpr std::array<const wchar_t*, 6> topMenuTitles{L"게임", L"파일", L"채보", L"플레이", L"보기", L"..."};
+constexpr int topMenuPlay = 3, topMenuView = 4, topMenuOptions = 5;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
@@ -24,6 +24,8 @@ constexpr int topMenuReplayEnd = topMenuReplayFirst + topMenuAutomaticSlots + 4;
 constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1, topMenuPractice = topMenuAuto + 1,
     topMenuRandom = topMenuPractice + 1, topMenuContinuous = topMenuRandom + 1,
     topMenuShowReplays = topMenuContinuous + 1;
+constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFullscreen + 1,
+    topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1;
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
@@ -77,6 +79,11 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
         return modes;
     }
     const int index = chartWindowIndex();
+    if (menu == topMenuView)
+        return {{L"전체화면 전환", topMenuFullscreen, true, false, gScreenMode == 2},
+            {L"FPS 표시", topMenuFps, true, false, gShowResourceUsage},
+            {L"플레이 기록", topMenuHistory, index >= 0, true},
+            {L"스킨 새로고침", topMenuRefreshSkin, canImportDrop()}};
     if (menu == topMenuPlay) {
         const bool onSelect = canImportDrop() && !gCourse.active();
         const bool selected = onSelect && index >= 0 && gCharts[index].playable;
@@ -139,6 +146,21 @@ void runTopMenuCommand(int command) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
     } else if (command == topMenuImportPackages) {
         openPackageImportPicker();
+    } else if (command == topMenuFullscreen) {
+        postSetting(ID_SCREEN_MODE, gScreenMode == 2 ? 0 : 2);
+    } else if (command == topMenuFps) {
+        postSetting(ID_RESOURCE_USAGE, gShowResourceUsage ? 0 : 1);
+    } else if (command == topMenuHistory) {
+        openChartHistoryWindow();
+    } else if (command == topMenuRefreshSkin) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        if (!canImportDrop()) return;
+        gLr2SkinsScanned = false;
+        gBeatorajaResultFromSlot = false;
+        gBeatorajaCourseResultSource.clear();
+        restoreSkinSelection();
+        applyLr2SkinSettings();
+#endif
     } else if (command >= topMenuNormal && command <= topMenuContinuous) {
         if (!canImportDrop() || gCourse.active()) return;
         if (command == topMenuRandom) startRandomSelectedSong(false);

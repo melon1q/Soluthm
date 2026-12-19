@@ -3,6 +3,9 @@
 struct ChartUiTranslation { std::wstring_view korean, english, japanese; };
 constexpr ChartUiTranslation chartUiTranslations[]{
     // Menu bar
+    {L"보기", L"View", L"表示"}, {L"전체화면 전환", L"Toggle Fullscreen", L"全画面切り替え"},
+    {L"FPS 표시", L"Show FPS", L"FPSを表示"}, {L"플레이 기록", L"Play History", L"プレイ履歴"},
+    {L"스킨 새로고침", L"Reload Skins", L"スキンを再読み込み"},
     {L"플레이", L"Play", L"プレイ"}, {L"일반 플레이", L"Play Chart", L"通常プレイ"},
     {L"오토플레이", L"Autoplay", L"オートプレイ"}, {L"구간 연습", L"Section Practice", L"区間練習"},
     {L"랜덤 선곡", L"Select Random Chart", L"ランダム選曲"}, {L"연속 플레이", L"Continuous Play", L"連続プレイ"},

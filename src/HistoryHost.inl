@@ -7,6 +7,7 @@
 #include <functional>
 
 constexpr UINT WM_HISTORY_READY=WM_APP+117, WM_HISTORY_TEXT=WM_APP+118, WM_HISTORY_REPLAY=WM_APP+119;
+constexpr UINT WM_HISTORY_WINDOW_TEXT=WM_APP+132;
 // ROOT folder rows below the saved filters (-6000100 and 63 below).
 constexpr int historyTodayFolderId=-6000200, historyRecentFolderId=-6000201;
 bool isHistoryFolderId(int id){return id<=historyTodayFolderId&&id>=historyTodayFolderId-2;} // TODAY, RECENT, RIVAL AHEAD
@@ -225,26 +226,28 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
 }
 
 // The song information panel: the chart's latest plays as a small text graph (EX against the maximum).
-void historyRequestChartText(size_t chartIndex) {
+void historyRequestChartText(size_t chartIndex, WPARAM windowRequest = 0) {
     if(chartIndex>=gCharts.size())return;
     const auto key=chartRecordId(gCharts[chartIndex]).key;
-    gHistory.post([key,rule=ruleSuffix(),chartIndex,window=gWindow](bms::history::Store& store){
+    gHistory.post([key,rule=ruleSuffix(),chartIndex,windowRequest,window=gWindow](bms::history::Store& store){
         const auto plays=store.chartPlays(key,rule,10);
-        std::wstring text=L"\n\n최근 플레이 (Ctrl+Shift+번호: 리플레이)";
+        std::wstring text=windowRequest?L"":L"\n\n최근 플레이 (Ctrl+Shift+번호: 리플레이)";
         int n=0;
         for(const auto& p:plays){
             if(p.migrated)continue;
             wchar_t date[32]{};
             const time_t t=time_t(p.playedAt);tm local{};
             if(!localtime_s(&local,&t))wcsftime(date,32,L"%m/%d %H:%M",&local);
-            const int max=std::max(1,p.notes*2);
-            const int bar=std::clamp(p.ex*10/max,0,10);
-            text+=L"\n"+std::to_wstring(++n)+L". "+date+L"  "+std::wstring(size_t(bar),L'■')+std::wstring(size_t(10-bar),L'□')+
+            const auto max=std::max(1LL,2LL*p.notes);
+            const auto bar=std::clamp(10LL*p.ex/max,0LL,10LL);
+            if(!text.empty())text+=L"\n";
+            text+=std::to_wstring(++n)+L". "+date+L"  "+std::wstring(size_t(bar),L'■')+std::wstring(size_t(10-bar),L'□')+
                 L"  EX "+std::to_wstring(p.ex)+L"  BP "+std::to_wstring(p.miss)+(p.abandoned?L"  QUIT":L"")+(p.hasReplay?L"  ▶":L"");
         }
-        if(!n)text+=L"\n(아직 없음)";
+        if(!n)text+=windowRequest?L"기록 없음":L"\n(아직 없음)";
         auto* out=new std::wstring(std::move(text));
-        if(!PostMessageW(window,WM_HISTORY_TEXT,WPARAM(chartIndex)+1,LPARAM(out)))delete out;
+        if(!PostMessageW(window,windowRequest?WM_HISTORY_WINDOW_TEXT:WM_HISTORY_TEXT,
+                         windowRequest?windowRequest:WPARAM(chartIndex)+1,LPARAM(out)))delete out;
     });
 }
 

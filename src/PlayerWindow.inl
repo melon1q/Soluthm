@@ -176,6 +176,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         beginSelectedChart(false, false, std::make_shared<const bms::ReplayData>(std::move(*data)));
         return 0;
     }
+    case WM_HISTORY_WINDOW_TEXT: {
+        const std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lParam));
+        setChartHistoryText(wParam, *text);
+        return 0;
+    }
     case WM_LIBRARY_INDEX: {
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;

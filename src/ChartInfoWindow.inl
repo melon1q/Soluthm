@@ -4,6 +4,8 @@
 struct ChartInfoRow { std::wstring label, value; };
 struct ChartInfoSection { std::wstring title; std::vector<ChartInfoRow> rows; };
 std::array<std::vector<ChartInfoSection>, 3> gChartInfo; // left column, right column, full width below
+bool gChartHistoryVisible{};
+WPARAM gChartHistoryRequest{};
 
 // The chart the chart windows are about, or -1 on a row without one.
 int chartWindowIndex() {
@@ -139,6 +141,7 @@ LRESULT CALLBACK chartInfoProc(HWND window, UINT message, WPARAM wParam, LPARAM 
         return 0;
     case WM_DESTROY:
         gChartWindow = nullptr;
+        gChartHistoryVisible = false;
         gChartInfo = {};
         return 0;
     case WM_ERASEBKGND: return 1;
@@ -192,6 +195,25 @@ void createChartWindow(const wchar_t* className, WNDPROC procedure, const std::w
     EnableWindow(gWindow, FALSE);
     ShowWindow(gChartWindow, SW_SHOW);
     SetFocus(gChartWindow);
+}
+
+void openChartHistoryWindow() {
+    const int index = chartWindowIndex();
+    if (gChartWindow || index < 0) return;
+    const auto title = chartUiText(L"플레이 기록") + L" - " + gCharts[index].title;
+    gChartInfo = {};
+    gChartInfo[2].push_back({chartUiText(L"최근 플레이"), {{L"", chartUiText(L"기록 없음")}}});
+    createChartWindow(L"SoluthmChartInfo", chartInfoProc, title, ui(640), ui(335));
+    if (!gChartWindow) return;
+    gChartHistoryVisible = true;
+    if (!++gChartHistoryRequest) ++gChartHistoryRequest;
+    historyRequestChartText(static_cast<size_t>(index), gChartHistoryRequest);
+}
+
+void setChartHistoryText(WPARAM request, const std::wstring& text) {
+    if (!gChartHistoryVisible || request != gChartHistoryRequest || !gChartWindow) return;
+    gChartInfo[2].front().rows.front().value = text == L"기록 없음" ? chartUiText(L"기록 없음") : text;
+    InvalidateRect(gChartWindow, nullptr, FALSE);
 }
 
 void openChartInfoWindow() {
