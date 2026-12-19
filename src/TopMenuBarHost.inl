@@ -8,16 +8,25 @@ int gTopMenuOpen = -1;         // the menu that is dropped down, or -1
 int gTopMenuItemHover = -1;
 constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
-constexpr std::array<const wchar_t*, 2> topMenuTitles{L"게임", L"파일"};
+// The last one is the display mode button at the right end of the bar.
+constexpr std::array<const wchar_t*, 4> topMenuTitles{L"게임", L"파일", L"채보", L"..."};
+constexpr int topMenuOptions = 3;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
-struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; };
+constexpr int topMenuChartPreview = 11, topMenuChartDetails = 12; // not connected to anything yet
+constexpr int topMenuBarModeFirst = 13; // + TopMenuBarMode
+struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
 std::filesystem::path gTopMenuFolder, gTopMenuDocument; // of the chart selected when the file menu opened
 
 int topMenuBarHeight() { return ui(32); }
 RECT topMenuBarItemRect(int index) {
+    if (index == topMenuOptions) {
+        RECT client{};
+        GetClientRect(gTopMenuBarWindow, &client);
+        return {client.right - ui(48), 0, client.right - ui(8), topMenuBarHeight()};
+    }
     const int left = ui(8) + index * ui(72);
     return {left, 0, left + ui(72), topMenuBarHeight()};
 }
@@ -42,6 +51,13 @@ std::vector<TopMenuEntry> topMenuEntries(int menu) {
         return {{L"빠른 설정", 4}, {L"플레이어 설정", 7}, {L"플레이 설정", 0}, {L"화면 설정", 1},
                 {L"소리 설정", 2}, {L"키 · 입력 설정", 6}, {L"스킨 설정", 5}, {L"시스템 설정", 3},
                 {L"게임 종료", topMenuQuit, true, true}};
+    if (menu == 2) return {{L"채보 미리보기", topMenuChartPreview}, {L"채보 상세 정보 보기", topMenuChartDetails}};
+    if (menu == topMenuOptions) {
+        std::vector<TopMenuEntry> modes{{L"자동 숨기기", topMenuBarModeFirst}, {L"고정", topMenuBarModeFirst + 1},
+                                        {L"숨기기", topMenuBarModeFirst + 2}};
+        modes[static_cast<std::size_t>(gTopMenuBarMode)].checked = true;
+        return modes;
+    }
     const int index = gShowingResult ? gActiveChartIndex : selectedIndex();
     gTopMenuFolder = index >= 0 && index < static_cast<int>(gCharts.size())
         ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
@@ -66,6 +82,8 @@ void runTopMenuCommand(int command) {
         open(gTopMenuFolder, L"곡 폴더를 열 수 없습니다.");
     } else if (command == topMenuOpenDocument && !gTopMenuDocument.empty()) {
         open(gTopMenuDocument, L"곡 설명 파일을 열 수 없습니다.");
+    } else if (command >= topMenuBarModeFirst && command <= topMenuBarModeFirst + 2) {
+        postSetting(ID_TOP_MENU_BAR, command - topMenuBarModeFirst); // saved and applied like the settings window's
     }
 }
 
@@ -119,6 +137,8 @@ LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, L
             SetTextColor(dc, entry.enabled ? RGB(218, 228, 240) : RGB(110, 110, 110));
             rect.left += ui(16);
             DrawTextW(dc, entry.label, -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            rect.right -= ui(14);
+            if (entry.checked) DrawTextW(dc, L"✓", -1, &rect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(dc, previous);
         EndPaint(window, &paint);
@@ -148,7 +168,10 @@ void openTopMenu(int menu) {
     gTopMenuOpen = menu;
     gTopMenuItemHover = -1;
     const RECT button = topMenuBarItemRect(menu);
-    POINT origin{button.left, button.bottom};
+    RECT bar{};
+    GetClientRect(gTopMenuBarWindow, &bar);
+    // The drop-down of the button at the right end ends with the bar instead of hanging past it.
+    POINT origin{std::min<LONG>(button.left, bar.right - ui(200)), button.bottom};
     ClientToScreen(gTopMenuBarWindow, &origin);
     const int height = topMenuEntryRect(static_cast<int>(gTopMenuEntries.size()) - 1, 0).bottom + ui(4);
     SetWindowPos(gTopMenuDropdown, HWND_TOP, origin.x, origin.y, ui(200), height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
