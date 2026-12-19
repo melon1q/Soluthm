@@ -1,20 +1,180 @@
-// The top menu bar. It is an owned popup, not a child: the game's DirectComposition visual is topmost and
-// would cover a child window on GPU and skinned screens. It never takes the keyboard from the game.
-// Pinned overlays the top of the screen; no renderer reserves room for it.
+// The top menu bar and its drop-down menus. Both are owned popups, not children: the game's
+// DirectComposition visual is topmost and would cover a child window on GPU and skinned screens. They never
+// take the keyboard from the game. A pinned bar overlays the screen; no renderer reserves room for it.
 HWND gTopMenuBarWindow{};
+HWND gTopMenuDropdown{};
 int gTopMenuBarHover = -1;
-constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while an auto-hidden bar is up
+int gTopMenuOpen = -1;         // the menu that is dropped down, or -1
+int gTopMenuItemHover = -1;
+constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
-struct TopMenuBarItem { const wchar_t* label; UINT message; WPARAM command; };
-constexpr std::array<TopMenuBarItem, 2> topMenuBarItems{{
-    {L"설정", WM_COMMAND, ID_SETTINGS},
-    {L"게임 종료", WM_CLOSE, 0},
-}};
+constexpr std::array<const wchar_t*, 2> topMenuTitles{L"게임", L"파일"};
+
+// Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
+constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
+struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; };
+std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
+std::filesystem::path gTopMenuFolder, gTopMenuDocument; // of the chart selected when the file menu opened
 
 int topMenuBarHeight() { return ui(32); }
 RECT topMenuBarItemRect(int index) {
-    const int left = ui(8) + index * ui(112);
-    return {left, 0, left + ui(112), topMenuBarHeight()};
+    const int left = ui(8) + index * ui(72);
+    return {left, 0, left + ui(72), topMenuBarHeight()};
+}
+
+int topMenuEntryHeight() { return ui(30); }
+RECT topMenuEntryRect(int index, int width) {
+    int top = ui(4);
+    for (int i = 0; i < index; ++i) top += topMenuEntryHeight() + (gTopMenuEntries[static_cast<std::size_t>(i + 1)].separated ? ui(9) : 0);
+    return {0, top, width, top + topMenuEntryHeight()};
+}
+
+void closeTopMenu() {
+    if (gTopMenuOpen < 0) return;
+    gTopMenuOpen = gTopMenuItemHover = -1;
+    if (IsWindow(gTopMenuDropdown)) ShowWindow(gTopMenuDropdown, SW_HIDE);
+    if (IsWindow(gTopMenuBarWindow)) InvalidateRect(gTopMenuBarWindow, nullptr, FALSE);
+}
+
+// The settings pages in the order of the settings window's own list, then the rest of each menu.
+std::vector<TopMenuEntry> topMenuEntries(int menu) {
+    if (menu == 0)
+        return {{L"빠른 설정", 4}, {L"플레이어 설정", 7}, {L"플레이 설정", 0}, {L"화면 설정", 1},
+                {L"소리 설정", 2}, {L"키 · 입력 설정", 6}, {L"스킨 설정", 5}, {L"시스템 설정", 3},
+                {L"게임 종료", topMenuQuit, true, true}};
+    const int index = gShowingResult ? gActiveChartIndex : selectedIndex();
+    gTopMenuFolder = index >= 0 && index < static_cast<int>(gCharts.size())
+        ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
+    gTopMenuDocument = gTopMenuFolder.empty() ? std::filesystem::path{} : soluthm::findSongDocument(gTopMenuFolder);
+    std::vector<TopMenuEntry> entries{{L"곡 폴더 열기", topMenuOpenFolder, !gTopMenuFolder.empty()}};
+    if (!gTopMenuDocument.empty()) entries.push_back({L"곡 README 열기", topMenuOpenDocument});
+    return entries;
+}
+
+void runTopMenuCommand(int command) {
+    const auto open = [](const std::filesystem::path& path, const wchar_t* failure) {
+        if (reinterpret_cast<INT_PTR>(ShellExecuteW(gWindow, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+            setStatus(failure);
+    };
+    gAudio.triggerEffect(L"click");
+    if (command >= 0 && command < topMenuSettingsEnd) {
+        openSettings();
+        if (gSettingsWindow) selectSettingsCategory(command);
+    } else if (command == topMenuQuit) {
+        PostMessageW(gWindow, WM_CLOSE, 0, 0);
+    } else if (command == topMenuOpenFolder && !gTopMenuFolder.empty()) {
+        open(gTopMenuFolder, L"곡 폴더를 열 수 없습니다.");
+    } else if (command == topMenuOpenDocument && !gTopMenuDocument.empty()) {
+        open(gTopMenuDocument, L"곡 설명 파일을 열 수 없습니다.");
+    }
+}
+
+LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    RECT client{};
+    GetClientRect(window, &client);
+    const auto entryAt = [&] {
+        const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+        for (int i = 0; i < static_cast<int>(gTopMenuEntries.size()); ++i) {
+            const RECT rect = topMenuEntryRect(i, client.right);
+            if (PtInRect(&rect, point)) return gTopMenuEntries[static_cast<std::size_t>(i)].enabled ? i : -1;
+        }
+        return -1;
+    };
+    switch (message) {
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_MOUSEMOVE: {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+        TrackMouseEvent(&track);
+        if (const int entry = entryAt(); entry != gTopMenuItemHover) {
+            gTopMenuItemHover = entry;
+            InvalidateRect(window, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        gTopMenuItemHover = -1;
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+    case WM_LBUTTONUP:
+        if (const int entry = entryAt(); entry >= 0) {
+            const int command = gTopMenuEntries[static_cast<std::size_t>(entry)].command;
+            closeTopMenu();
+            gTopMenuBarRevealed = false;
+            syncTopMenuBar();
+            PostMessageW(gWindow, WM_TOP_MENU_COMMAND, static_cast<WPARAM>(command), 0);
+        }
+        return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT paint{};
+        const HDC dc = BeginPaint(window, &paint);
+        fillRect(dc, client, RGB(0x3a, 0x3a, 0x3a));
+        fillRect(dc, {1, 0, client.right - 1, client.bottom - 1}, RGB(0x22, 0x22, 0x22));
+        SetBkMode(dc, TRANSPARENT);
+        const HGDIOBJ previous = SelectObject(dc, gSmallFont);
+        for (int i = 0; i < static_cast<int>(gTopMenuEntries.size()); ++i) {
+            const auto& entry = gTopMenuEntries[static_cast<std::size_t>(i)];
+            RECT rect = topMenuEntryRect(i, client.right);
+            if (entry.separated) fillRect(dc, {ui(10), rect.top - ui(5), client.right - ui(10), rect.top - ui(4)}, RGB(0x3a, 0x3a, 0x3a));
+            if (i == gTopMenuItemHover) fillRect(dc, {1, rect.top, client.right - 1, rect.bottom}, RGB(0x38, 0x38, 0x38));
+            SetTextColor(dc, entry.enabled ? RGB(218, 228, 240) : RGB(110, 110, 110));
+            rect.left += ui(16);
+            DrawTextW(dc, entry.label, -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        }
+        SelectObject(dc, previous);
+        EndPaint(window, &paint);
+        return 0;
+    }
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+HWND createTopMenuPopup(const wchar_t* className, WNDPROC procedure) {
+    WNDCLASSW type{};
+    type.lpfnWndProc = procedure;
+    type.hInstance = GetModuleHandleW(nullptr);
+    type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    type.lpszClassName = className;
+    RegisterClassW(&type); // fails harmlessly once registered
+    // Owned by the main window, so destroyed with it.
+    DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    return CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, className, L"", WS_POPUP, 0, 0, 1, 1,
+        gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
+}
+
+void openTopMenu(int menu) {
+    if (!IsWindow(gTopMenuDropdown)) gTopMenuDropdown = createTopMenuPopup(L"SoluthmTopMenuDropdown", topMenuDropdownProc);
+    if (!gTopMenuDropdown) return;
+    gTopMenuEntries = topMenuEntries(menu);
+    gTopMenuOpen = menu;
+    gTopMenuItemHover = -1;
+    const RECT button = topMenuBarItemRect(menu);
+    POINT origin{button.left, button.bottom};
+    ClientToScreen(gTopMenuBarWindow, &origin);
+    const int height = topMenuEntryRect(static_cast<int>(gTopMenuEntries.size()) - 1, 0).bottom + ui(4);
+    SetWindowPos(gTopMenuDropdown, HWND_TOP, origin.x, origin.y, ui(200), height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(gTopMenuDropdown, nullptr, FALSE);
+    InvalidateRect(gTopMenuBarWindow, nullptr, FALSE);
+    SetTimer(gTopMenuBarWindow, ID_TOP_MENU_BAR_WATCH, 100, nullptr);
+}
+
+// Called for every posted message: a press or key anywhere else closes the open menu. True when the
+// message was only meant to close it, so a click beside the menu does not also pick a song.
+bool handleTopMenuMessage(const MSG& message) {
+    if (gTopMenuOpen < 0) return false;
+    switch (message.message) {
+    case WM_KEYDOWN: case WM_SYSKEYDOWN:
+        closeTopMenu();
+        return message.wParam == VK_ESCAPE;
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN: case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDBLCLK: case WM_MOUSEWHEEL:
+        if (message.hwnd == gTopMenuBarWindow || message.hwnd == gTopMenuDropdown) return false;
+        closeTopMenu();
+        return true;
+    case WM_NCLBUTTONDOWN: case WM_NCRBUTTONDOWN:
+        closeTopMenu();
+        return false;
+    }
+    return false;
 }
 
 // Never over a song or a loading screen, and not while another window of the game is in front.
@@ -36,7 +196,7 @@ int topMenuBarInset() {
 LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     const auto itemAt = [lParam] {
         const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
-        for (int i = 0; i < static_cast<int>(topMenuBarItems.size()); ++i) {
+        for (int i = 0; i < static_cast<int>(topMenuTitles.size()); ++i) {
             const RECT rect = topMenuBarItemRect(i);
             if (PtInRect(&rect, point)) return i;
         }
@@ -50,31 +210,32 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
         if (const int item = itemAt(); item != gTopMenuBarHover) {
             gTopMenuBarHover = item;
             InvalidateRect(window, nullptr, FALSE);
+            // With a menu open, pointing at the other title switches to it.
+            if (gTopMenuOpen >= 0 && item >= 0 && item != gTopMenuOpen) openTopMenu(item);
         }
         return 0;
     }
+    case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
+        if (const int item = itemAt(); item >= 0 && item != gTopMenuOpen) openTopMenu(item);
+        else closeTopMenu();
+        return 0;
     case WM_MOUSELEAVE: // only the highlight: the watch timer decides when an auto-hidden bar goes
         gTopMenuBarHover = -1;
         InvalidateRect(window, nullptr, FALSE);
         return 0;
     case WM_TIMER: {
+        if (wParam != ID_TOP_MENU_BAR_WATCH) return 0;
+        if (gTopMenuOpen >= 0 && GetForegroundWindow() != gWindow) closeTopMenu();
+        if (gTopMenuOpen >= 0) return 0; // an open menu keeps the bar up
         POINT cursor{};
         RECT bounds{};
-        if (wParam == ID_TOP_MENU_BAR_WATCH && GetCursorPos(&cursor) && GetWindowRect(window, &bounds) &&
-                !PtInRect(&bounds, cursor)) {
+        if (gTopMenuBarMode != soluthm::TopMenuBarMode::AutoHide) KillTimer(window, ID_TOP_MENU_BAR_WATCH);
+        else if (GetCursorPos(&cursor) && GetWindowRect(window, &bounds) && !PtInRect(&bounds, cursor)) {
             gTopMenuBarRevealed = false;
             syncTopMenuBar();
         }
         return 0;
     }
-    case WM_LBUTTONUP:
-        if (const int item = itemAt(); item >= 0) {
-            gTopMenuBarRevealed = false;
-            syncTopMenuBar();
-            PostMessageW(gWindow, topMenuBarItems[static_cast<std::size_t>(item)].message,
-                topMenuBarItems[static_cast<std::size_t>(item)].command, 0);
-        }
-        return 0;
     case WM_PAINT: {
         PAINTSTRUCT paint{};
         const HDC dc = BeginPaint(window, &paint);
@@ -85,10 +246,10 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(218, 228, 240));
         const HGDIOBJ previous = SelectObject(dc, gSmallFont);
-        for (int i = 0; i < static_cast<int>(topMenuBarItems.size()); ++i) {
+        for (int i = 0; i < static_cast<int>(topMenuTitles.size()); ++i) {
             RECT rect = topMenuBarItemRect(i);
-            if (i == gTopMenuBarHover) fillRect(dc, rect, RGB(0x38, 0x38, 0x38));
-            DrawTextW(dc, topMenuBarItems[static_cast<std::size_t>(i)].label, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (i == gTopMenuBarHover || i == gTopMenuOpen) fillRect(dc, rect, RGB(0x38, 0x38, 0x38));
+            DrawTextW(dc, topMenuTitles[static_cast<std::size_t>(i)], -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(dc, previous);
         EndPaint(window, &paint);
@@ -103,6 +264,7 @@ void syncTopMenuBar() {
     const bool available = topMenuBarAvailable();
     if (!available) gTopMenuBarRevealed = false;
     if (!soluthm::topMenuBarVisible(gTopMenuBarMode, available, gTopMenuBarRevealed)) {
+        closeTopMenu();
         if (gTopMenuBarWindow && IsWindowVisible(gTopMenuBarWindow)) {
             gTopMenuBarHover = -1;
             KillTimer(gTopMenuBarWindow, ID_TOP_MENU_BAR_WATCH);
@@ -110,22 +272,8 @@ void syncTopMenuBar() {
         }
         return;
     }
-    if (!IsWindow(gTopMenuBarWindow)) {
-        static const ATOM registered = [] {
-            WNDCLASSW type{};
-            type.lpfnWndProc = topMenuBarProc;
-            type.hInstance = GetModuleHandleW(nullptr);
-            type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-            type.lpszClassName = L"SoluthmTopMenuBar";
-            return RegisterClassW(&type);
-        }();
-        (void)registered;
-        // Owned by the main window, so destroyed with it.
-        DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        gTopMenuBarWindow = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"SoluthmTopMenuBar", L"",
-            WS_POPUP, 0, 0, 1, 1, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
-        if (!gTopMenuBarWindow) return;
-    }
+    if (!IsWindow(gTopMenuBarWindow)) gTopMenuBarWindow = createTopMenuPopup(L"SoluthmTopMenuBar", topMenuBarProc);
+    if (!gTopMenuBarWindow) return;
     RECT client{};
     GetClientRect(gWindow, &client);
     POINT origin{};
@@ -134,6 +282,7 @@ void syncTopMenuBar() {
     RECT current{};
     GetWindowRect(gTopMenuBarWindow, &current);
     if (!EqualRect(&target, &current) || !IsWindowVisible(gTopMenuBarWindow)) {
+        closeTopMenu(); // it would be left behind
         SetWindowPos(gTopMenuBarWindow, HWND_TOP, target.left, target.top, client.right, topMenuBarHeight(),
             SWP_NOACTIVATE | SWP_SHOWWINDOW);
         InvalidateRect(gTopMenuBarWindow, nullptr, FALSE);

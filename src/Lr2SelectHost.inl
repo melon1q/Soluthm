@@ -903,19 +903,8 @@ struct BeatorajaSelectMedia {
     }
 
     static Document findDocument(std::filesystem::path directory) {
-        Document result{std::move(directory),{}};
-        std::error_code error;
-        const std::filesystem::directory_iterator end;
-        for(std::filesystem::directory_iterator it(result.directory,error);!error&&it!=end;it.increment(error)){
-            std::error_code entryError;
-            if(bms::toLower(it->path().extension().wstring())!=L".txt"||!it->is_regular_file(entryError))continue;
-            if(bms::toLower(it->path().stem().wstring()).starts_with(L"readme")){
-                result.file=it->path();
-                break;
-            }
-            if(result.file.empty()||it->path()<result.file)result.file=it->path();
-        }
-        return result;
+        auto file=soluthm::findSongDocument(directory);
+        return {std::move(directory),std::move(file)};
     }
 
     void updateArtwork(const bms::Chart* chart,bool settled,soluthm::skin::BeatorajaPlayState& state) {

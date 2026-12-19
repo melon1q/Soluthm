@@ -84,6 +84,7 @@ bool gForceLibraryRescan{};
 bms::ui::SongFolderNavigation gSongFolders;
 #include "RmlSongListRenderer.h"
 #include "RmlSettingsHost.h"
+#include "SongDocument.h"
 #include "TopMenuBar.h"
 #include "ProfileUpdate.h"
 #include "SettingsController.h"
@@ -288,6 +289,7 @@ constexpr UINT WM_ACCURACY_RESTART=WM_APP+47;
 constexpr UINT WM_PLAY_RETRY=WM_APP+112,WM_PLAY_FOCUS_LOST=WM_APP+113;
 constexpr UINT WM_SCREENSHOT_DONE=WM_APP+115;
 constexpr UINT WM_PRACTICE_END=WM_APP+116;
+constexpr UINT WM_TOP_MENU_COMMAND=WM_APP+130;
 // A result left with key 5 / 7 held starts the chart again: the 5 / 7 pressed on this result screen, and the
 // wait that gives the hold a meaning where leaving has no fade of its own.
 constexpr UINT_PTR ID_RESULT_LEAVE=0xB58C;
@@ -1278,6 +1280,8 @@ void openSettings();
 void syncTopMenuBar();
 void topMenuBarPointerMoved(int y);
 int topMenuBarInset();
+void runTopMenuCommand(int command);
+bool handleTopMenuMessage(const MSG& message);
 void restartSongInformationEntrance();
 RECT playBgaViewport(bool* fixedSize = nullptr);
 int bgaDarknessShown();

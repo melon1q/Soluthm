@@ -78,6 +78,7 @@ int runPlayerLoop() {
                     gLastSelectActivity = SelectFrameClock::Clock::now();
                 }
             }
+            if (handleTopMenuMessage(message)) continue;
             if (handleSettingsShortcut(message)) continue;
             if (handleScreenshotShortcut(message)) continue;
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }

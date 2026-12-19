@@ -106,6 +106,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetBkMode(dc, TRANSPARENT);
         return reinterpret_cast<LRESULT>(GetStockObject(NULL_BRUSH));
     }
+    case WM_TOP_MENU_COMMAND:
+        runTopMenuCommand(static_cast<int>(wParam));
+        return 0;
     case WM_APPLY_SETTINGS: {
         const auto results = settingsController().drain();
         for (const auto& [id, value] : settingsController().snapshot()) { (void)value; refreshSettingControls(id); }
