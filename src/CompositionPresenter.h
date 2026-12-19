@@ -74,6 +74,10 @@ class CompositionPresenter {
     bool modernDrawing_{};
     bool spriteBatching_{};
     bool blackBackdrop_{};
+    bool directBackbuffer_{}; // requested; used only where the drawing target can be retargeted
+    bool lastFrameDirect_{};  // the newest frame is in the swap chain only, not in frame_
+    Ptr<ID2D1Bitmap1> backBufferTarget_; // set when this swap chain takes direct frames
+    uint64_t directFrames_{};
     HWND outputWindow_{};
     using FrameOverlay = void (*)(ID2D1RenderTarget*,int,int);
     FrameOverlay frameOverlay_{}, frameForeground_{},frameIntro_{},outputPlayOverlay_{};
@@ -271,6 +275,18 @@ public:
         reset(); directComposition_ = enabled;
     }
     bool usesDirectComposition() const { return composition_ != nullptr; }
+    // Opt-in (A/B): gameplay frames of the hybrid renderer are drawn straight into the back buffer instead of
+    // into frame_ and then copied. Only the sprite-batching path (a Beatoraja play skin) is retargeted; the
+    // built-in gear, LR2 skins and CPU frames keep the copy. Off by default: frame_ was introduced so that
+    // drawing never waits for a back buffer the compositor still holds, and that has not been measured here.
+    void setDirectBackbuffer(bool enabled) {
+        if (directBackbuffer_ == enabled) return;
+        reset(); directBackbuffer_ = enabled;
+    }
+    bool directBackbuffer() const { return directBackbuffer_; }
+    // Whether the frame being built skips frame_.
+    bool drawsDirect() const { return backBufferTarget_ && hybridFrame_ && !frameScale_; }
+    uint64_t directFrames() const { return directFrames_; }
     const latency::Controller& lowLatency() const { return lowLatency_; }
     latency::Controller& lowLatency() { return lowLatency_; }
     void reset() {
@@ -299,6 +315,7 @@ public:
         if (target_) { target_->SetRoot(nullptr); composition_->Commit(); }
         if (presentationReady_) { CloseHandle(presentationReady_); presentationReady_ = nullptr; }
         rectangles_.clear(); sprites_.clear(); frame_.Reset();
+        backBufferTarget_.Reset(); lastFrameDirect_ = false;
         presentationDeferred_ = false; pendingFrame_ = false; copiedForPresent_ = false;
         overlay_.Reset(); deck_.Reset(); deckWidth_ = deckHeight_ = 0;
         for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); timing.pending = false; }
@@ -330,7 +347,10 @@ public:
             DXGI_SWAP_CHAIN_DESC1 desc{};
             desc.Width = width; desc.Height = height; desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
             desc.SampleDesc.Count = 1; desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-            desc.BufferCount = 2; desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+            // Direct frames are drawn into the buffer while the previous one may still be on screen.
+            // A third buffer keeps them apart; the frame latency still limits what is queued.
+            const bool direct = directBackbuffer_ && spriteBatching_ && !modernDrawing_ && !overlayOnly_;
+            desc.BufferCount = direct ? 3 : 2; desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
             desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
             desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
             if (directComposition_) {
@@ -374,6 +394,13 @@ public:
                         drawingContext->SetDpi(96, 96);
                         drawingContext->SetTarget(drawingBitmap.Get());
                         drawingTarget_ = drawingContext;
+                        // Buffer 0 of a flip-model D3D11 swap chain is always the current back buffer.
+                        // If this fails, frames keep going through frame_.
+                        Ptr<IDXGISurface> back;
+                        if (direct && SUCCEEDED(swap_->GetBuffer(0, IID_PPV_ARGS(&back))))
+                            drawingContext->CreateBitmapFromDxgiSurface(back.Get(),
+                                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                    D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &backBufferTarget_);
                     }
                 }
                 if (!drawingTarget_&&!overlayOnly_&&!modernDrawing_&&
@@ -532,7 +559,11 @@ public:
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
         Ptr<ID3D11Texture2D> staging;
         if (FAILED(device_->CreateTexture2D(&desc, nullptr, &staging))) return false;
-        context_->CopyResource(staging.Get(), frame_.Get());
+        // Direct frames never reach frame_. Buffer 0 then holds the newest frame not yet presented, or else one
+        // a few presents old (flip-sequential keeps the contents).
+        Ptr<ID3D11Texture2D> newest = frame_;
+        if (lastFrameDirect_ && FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(newest.ReleaseAndGetAddressOf())))) return false;
+        context_->CopyResource(staging.Get(), newest.Get());
         // Allocate before Map so an allocation failure cannot leave a mapped resource.
         pixels.resize(static_cast<size_t>(width) * height);
         D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -666,9 +697,13 @@ public:
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         BMS_PERF_SCOPE(gpuQueueMs);
-        Ptr<ID3D11Texture2D> buffer;
-        {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { finishGpuTiming(timing); fail("getbuffer", got); reset(); return false; }}
-        {HUD_SCOPE(Copy);context_->CopyResource(buffer.Get(), frame_.Get());}
+        lastFrameDirect_ = drawsDirect();
+        if (lastFrameDirect_) ++directFrames_; // already in the back buffer
+        else {
+            Ptr<ID3D11Texture2D> buffer;
+            {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { finishGpuTiming(timing); fail("getbuffer", got); reset(); return false; }}
+            {HUD_SCOPE(Copy);context_->CopyResource(buffer.Get(), frame_.Get());}
+        }
         finishGpuTiming(timing);
         copiedForPresent_ = true;
         lowLatency_.renderEnd();
@@ -937,6 +972,12 @@ private:
             modern->GetTarget(&output);
             modern->SetTarget(nativeFrame_.Get());
         }
+        auto* direct=drawsDirect()?static_cast<ID2D1DeviceContext*>(drawingTarget_.Get()):nullptr;
+        Ptr<ID2D1Image> frameTarget;
+        if (direct) {
+            direct->GetTarget(&frameTarget);
+            direct->SetTarget(backBufferTarget_.Get());
+        }
         {HUD_SCOPE(D2DBegin);drawingTarget_->BeginDraw();}
         if (modern) {
             modern->Clear(D2D1::ColorF(D2D1::ColorF::Black));
@@ -1090,6 +1131,7 @@ private:
         }
         if(frameIntro_)frameIntro_(drawingTarget_.Get(),width_,height_); // Above the full-frame CPU foreground too.
         HRESULT drawn;{HUD_SCOPE(D2DEnd);drawn = drawingTarget_->EndDraw();}
+        if (direct) direct->SetTarget(frameTarget.Get()); // drops the context's hold on the back buffer
         return SUCCEEDED(nativeDraw) && SUCCEEDED(uploaded) && SUCCEEDED(drawn);
     }
 };

@@ -66,6 +66,8 @@ struct GpuTestAccess {
         require(renderer.drawFrame(base.data(), size, overlay.data(), size, size, 0), "GPU drawing failed");
         Microsoft::WRL::ComPtr<ID3D11Texture2D> buffer, staging;
         buffer = renderer.frame_;
+        if (renderer.drawsDirect()) require(SUCCEEDED(renderer.swap_->GetBuffer(0,
+            IID_PPV_ARGS(buffer.ReleaseAndGetAddressOf()))), "back buffer missing");
         require(buffer != nullptr, "GPU buffer missing");
         D3D11_TEXTURE2D_DESC desc{}; buffer->GetDesc(&desc);
         desc.Usage = D3D11_USAGE_STAGING; desc.BindFlags = 0; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ; desc.MiscFlags = 0;
@@ -445,6 +447,58 @@ int main(int argc,char** argv) {
                     (frame[2 * output + 6] & 0xffffff) == (below ? 0x0000ffu : 0x00ff00u), "note layer order under the overlay");
                 renderer.setFrameOverlay(nullptr);
             }
+            // Direct back buffer: the pixels of the copied frame, without frame_, on both swap chain kinds.
+            for (const bool composition : {true, false}) {
+                const auto sameColor = [](const std::vector<uint32_t>& a, const std::vector<uint32_t>& b) {
+                    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                        [](uint32_t x, uint32_t y) { return (x & 0xffffff) == (y & 0xffffff); });
+                };
+                std::vector<uint32_t> copied;
+                for (const bool direct : {false, true}) {
+                    renderer.setDirectComposition(composition);
+                    renderer.setModernDrawing(false, true);
+                    renderer.setDirectBackbuffer(direct);
+                    require(renderer.prepare(window, output, output), "direct output setup failed");
+                    renderer.setBgaViewport({8, 12, 40, 44});
+                    renderer.hybridBackground(white.data(), 6, 40, {40, 48, 56, 56}, 50, {{48, 48, 56, 56}});
+                    // What a Beatoraja blend layer does: copy what is drawn so far out of the current target.
+                    renderer.setFrameOverlay([](ID2D1RenderTarget* target, int, int) {
+                        auto* context = static_cast<ID2D1DeviceContext*>(target);
+                        Microsoft::WRL::ComPtr<ID2D1Image> current;
+                        Microsoft::WRL::ComPtr<ID2D1Bitmap1> rendered, copy;
+                        context->GetTarget(&current);
+                        if (!current || FAILED(current.As(&rendered))) return;
+                        const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, rendered->GetPixelFormat(), 96, 96);
+                        const auto region = D2D1::RectU(48, 48, 56, 56);
+                        const auto zero = D2D1::Point2U();
+                        if (FAILED(context->CreateBitmap(D2D1::SizeU(8, 8), nullptr, 0, &properties, &copy)) ||
+                            FAILED(context->Flush()) || FAILED(copy->CopyFromBitmap(&zero, rendered.Get(), &region))) return;
+                        context->DrawBitmap(copy.Get(), D2D1::RectF(0, 0, 8, 8));
+                    });
+                    renderer.rectangle(0, 56, 16, 64, RGB(255, 0, 0), 0.5f);
+                    require(renderer.drawsDirect() == direct, "direct path selection");
+                    const auto frame = GpuTestAccess::renderAndRead(renderer, cpu, overlay, output);
+                    require((frame[4 * output + 4] & 0xffffff) == 0x224466, "a blend layer could not read the target");
+                    if (!direct) { copied = frame; continue; }
+                    require(sameColor(frame, copied), "direct frame differs from the copied frame");
+                    const auto before = renderer.directFrames();
+                    for (int i = 0; i < 200 && renderer.directFrames() < before + 5; ++i) {
+                        require(renderer.present(window, cpu.data(), output, output, overlay.data(), output, output),
+                            "direct present failed");
+                        Sleep(5);
+                    }
+                    std::vector<uint32_t> last;
+                    require(renderer.directFrames() >= before + 5 && renderer.captureLastFrame(last, output, output) &&
+                        sameColor(last, copied), "the captured direct frame differs");
+                }
+                // The built-in gear's render target cannot be retargeted: it keeps the copy.
+                renderer.setModernDrawing(false, false);
+                require(renderer.prepare(window, output, output), "copied output setup failed");
+                renderer.hybridBackground(white.data(), 7, 0, {}, 0, {{48, 48, 56, 56}});
+                require(!renderer.drawsDirect(), "the legacy target was drawn directly");
+                renderer.setDirectBackbuffer(false);
+            }
+            std::cout << "Direct back buffer: same pixels as the copy path with DirectComposition and HWND output\n";
         } else if(argc==2&&std::string_view(argv[1])=="--lr2-upscale") {
             GpuTestAccess::verifyLr2Upscale(window);
             GpuTestAccess::verifyLr2OutputNotes(window);

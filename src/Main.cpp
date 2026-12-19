@@ -4045,6 +4045,7 @@ presentdiag::Config currentPresentConfig() {
             (gCompositionPresenter.frameLatency() != 1 ? "+latency" + std::to_string(gCompositionPresenter.frameLatency()) : "") +
             (BgaRaster::gpuSourceEnabled ? "+bga-gpu-scale" : "") + (VideoBga::nv12Output ? "+video-nv12" : "") +
             (gGpuNotes ? "+gpu-notes" : "") +
+            (gCompositionPresenter.directBackbuffer() ? "+direct-bb" : "") +
             (gNoInputBenchmark ? "+noinput" : "");
     }
     MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
@@ -4087,6 +4088,7 @@ void applyPresentTuning() {
     gNoInputBenchmark = environmentInteger(L"SOLUTHM_NO_INPUT_BENCHMARK", 0) == 1;
     gProfileRendering = environmentInteger(L"SOLUTHM_PROFILE_RENDERING", 0) == 1;
     gGpuNotes = environmentInteger(L"SOLUTHM_GPU_NOTES", 0) == 1;
+    gCompositionPresenter.setDirectBackbuffer(environmentInteger(L"SOLUTHM_DIRECT_BACKBUFFER", 0) == 1);
     BgaRaster::gpuSourceEnabled = environmentInteger(L"SOLUTHM_BGA_GPU_SCALE", 0) == 1;
     VideoBga::nv12Output = environmentInteger(L"SOLUTHM_VIDEO_NV12", 1) == 1; // default on (measured: fewer hitches, 3.1 MB vs 8.3 MB per 1080p frame)
     gBenchmarkRepeat = static_cast<int>(std::clamp<long long>(environmentInteger(L"SOLUTHM_BENCH_REPEAT", 2), 0, 100));
@@ -4107,9 +4109,10 @@ void updateVblankAlignment() {
     const auto vblank = steadyNow - toNs(static_cast<long long>(now.QuadPart) - static_cast<long long>(info.qpcVBlank));
     gFramePacer.alignToVblank(vblank, toNs(static_cast<long long>(info.qpcRefreshPeriod)), gVblankLead);
 }
-uint64_t gDiagVideoOfferedBase = 0, gDiagVideoUploadsBase = 0;
+uint64_t gDiagVideoOfferedBase = 0, gDiagVideoUploadsBase = 0, gDiagDirectBase = 0;
 void beginPresentDiagnostics() {
     gDiagVideoOfferedBase = gCompositionPresenter.videoOffered(); gDiagVideoUploadsBase = gCompositionPresenter.videoUploads();
+    gDiagDirectBase = gCompositionPresenter.directFrames();
     gBenchmarkSoundIndex = 0; // play start: no keysound has been triggered yet
     if (gActiveChartIndex >= 0 && gActiveChartIndex < int(gCharts.size())) {
         const auto& notes = gCharts[gActiveChartIndex].notes; // skip notes before the start (practice)
@@ -4132,6 +4135,9 @@ void finishPresentDiagnostics() {
     summary.videoNv12Offered = gCompositionPresenter.videoOffered() - gDiagVideoOfferedBase;
     summary.videoNv12Uploads = gCompositionPresenter.videoUploads() - gDiagVideoUploadsBase;
     summary.videoNv12Fail = gCompositionPresenter.videoFailStage();
+    // The label says what was asked for; mark a play in which the switch never applied.
+    if (gCompositionPresenter.directBackbuffer() && gCompositionPresenter.directFrames() == gDiagDirectBase)
+        summary.config.variant += "-unused";
     if (gProfileRendering) {
         summary.gpuSamples = gCompositionPresenter.gpuSamples() - gRenderingSamples.gpuSamplesBase;
         if (summary.gpuSamples)

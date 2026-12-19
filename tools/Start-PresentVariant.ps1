@@ -19,6 +19,8 @@
   Notes
     -GpuNotes           built-in gear: draw notes on the GPU and upload the gear column in bands, each
                         only when it changes (default off; not measured yet)
+    -DirectBackbuffer   Beatoraja play skin: draw into the back buffer, without the full-screen copy
+                        (default off; not measured yet)
   BGA
     -BgaGpuScale        upload plain full-screen BGA stills at source resolution and scale
                         them on the GPU (default off)
@@ -51,6 +53,7 @@ param(
     [switch]$ProfileRendering,
     [switch]$BgaGpuScale,
     [switch]$GpuNotes,
+    [switch]$DirectBackbuffer,
     [switch]$VideoNv12,
     [switch]$NoVideoNv12,
     [switch]$NoInputBenchmark,
@@ -77,6 +80,7 @@ $env:SOLUTHM_VBLANK_LEAD_US = "$VblankLeadUs"
 $env:SOLUTHM_FRAME_LATENCY = "$FrameLatency"
 $env:SOLUTHM_BGA_GPU_SCALE = & $on $BgaGpuScale
 $env:SOLUTHM_GPU_NOTES = & $on $GpuNotes
+$env:SOLUTHM_DIRECT_BACKBUFFER = & $on $DirectBackbuffer
 $env:SOLUTHM_VIDEO_NV12 = & $on (-not $NoVideoNv12)
 $env:SOLUTHM_NO_INPUT_BENCHMARK = & $on $NoInputBenchmark
 $env:SOLUTHM_BENCH_REPEAT = "$BenchRepeat"
@@ -84,4 +88,4 @@ $env:SOLUTHM_BENCH_EXIT = & $on (-not $NoBenchExit)
 Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe)
 Write-Host ("Started $Exe`n  variant=$Variant  cap-vblank=$($env:SOLUTHM_CAP_VBLANK_PACING)  vsync-vblank=$($env:SOLUTHM_VSYNC_VBLANK_PACING)" +
     "  ready-wake=$($env:SOLUTHM_VSYNC_READY_WAKE)  lead=${VblankLeadUs}us  latency=$FrameLatency" +
-    "`n  skip-unchanged=$($env:SOLUTHM_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SOLUTHM_ALIGNED_STALL_CLASSIFIER)  bga-gpu-scale=$($env:SOLUTHM_BGA_GPU_SCALE)  gpu-notes=$($env:SOLUTHM_GPU_NOTES)  video-nv12=$($env:SOLUTHM_VIDEO_NV12)  noinput=$($env:SOLUTHM_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SOLUTHM_BENCH_EXIT)")
+    "`n  skip-unchanged=$($env:SOLUTHM_SKIP_UNCHANGED_UPLOADS)  aligned-stall-classifier=$($env:SOLUTHM_ALIGNED_STALL_CLASSIFIER)  bga-gpu-scale=$($env:SOLUTHM_BGA_GPU_SCALE)  gpu-notes=$($env:SOLUTHM_GPU_NOTES)  direct-backbuffer=$($env:SOLUTHM_DIRECT_BACKBUFFER)  video-nv12=$($env:SOLUTHM_VIDEO_NV12)  noinput=$($env:SOLUTHM_NO_INPUT_BENCHMARK) repeat=$BenchRepeat exit=$($env:SOLUTHM_BENCH_EXIT)")

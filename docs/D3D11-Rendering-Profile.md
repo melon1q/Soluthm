@@ -16,6 +16,8 @@ Direct2D 경로에서 물리 D3D11 Draw·바인딩 호출과 버퍼 소유권은
 
 일반 플레이에서 확인할 다음 후보는 출력 표면 복사와 반복되는 CPU HUD 업로드다. 백버퍼 직접 출력은 화면 유지와 스크린샷뿐 아니라 스왑체인 대기 동작을 포함한 A/B 비교가 필요하다. BGA zero-copy 디코드는 디코더 서피스 인덱스·수명, seek/loop, 색공간, CPU/GDI 폴백을 함께 검증해야 한다. 기존 NV12와 BGRA 포맷은 이 경로의 변환 및 알파 방식을 보존한다.
 
+백버퍼 직접 출력은 일부만 선택 기능으로 넣었다(`SOLUTHM_DIRECT_BACKBUFFER=1`, `tools/Start-PresentVariant.ps1 -DirectBackbuffer`, 기본 끔). 대상은 beatoraja 플레이 스킨(스프라이트 배치 경로)의 하이브리드 프레임이며, 프레임 텍스처와 전체 화면 `CopyResource`를 건너뛰고 스왑체인 버퍼를 3장 쓴다. 내장 기어, LR2 스킨, CPU 프레임은 기존 복사 경로다. 진단 CSV의 variant에 `+direct-bb`가 붙고, 곡 중 한 번도 적용되지 않았으면 `+direct-bb-unused`가 된다. 절감량과 표시 대기(놓친 간격·P99) 영향은 아직 측정하지 않았다.
+
 ## 측정 절차
 
 1. 동일한 PC, GPU, 해상도·주사율, 스킨, 차트, 창 모드 및 리플레이 구간을 사용한다. baseline과 candidate에서 VSync를 끄고 60/120/240 FPS와 BGA 켬/끔의 여섯 조합을 각각 실행한다. BGA 끔 조건은 게임의 BGA 밝기 0으로 설정하고, BGA 켬 조건은 실제 영상이 재생되는 동일 차트와 같은 밝기를 사용한다. 각 측정의 `target_fps`, `bga_brightness`, 해상도 및 실제 제출률을 확인한다.
