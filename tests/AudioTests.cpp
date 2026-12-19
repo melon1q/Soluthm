@@ -263,6 +263,7 @@ int main(int argc, char** argv) {
                     throw std::runtime_error("shared queue target ignored the requested buffer");
                 for (int voice = 0; voice < 256; ++voice) audio.trigger(L"01");
                 const double before = audio.positionSeconds();
+                Sleep(40); // the fill before the stream starts takes the whole buffer
                 for (int poll = 0; poll < 12; ++poll) {
                     Sleep(10);
                     if (AudioEngineTestAccess::queuedFrames(audio) > target)

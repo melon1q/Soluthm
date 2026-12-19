@@ -837,8 +837,11 @@ bool AudioEngine::renderAvailable() {
     if (!exclusiveModeActive_.load(std::memory_order_relaxed) && padding == 0 && running_.load() && !paused_.load())
         ++emptyPaddingEvents_;
 #endif
+    // The fill before Start() takes the whole buffer: the render thread is not up yet to follow it.
+    const uint32_t target = playbackEpoch_ == std::chrono::steady_clock::time_point{}
+        ? deviceBufferFrames_ : queueTargetFrames_;
     const UINT32 available = exclusiveModeActive_.load(std::memory_order_relaxed)
-        ? deviceBufferFrames_ : padding < queueTargetFrames_ ? queueTargetFrames_ - padding : 0;
+        ? deviceBufferFrames_ : padding < target ? target - padding : 0;
     if (!available) return true;
     if (playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count() * sampleRate_);
