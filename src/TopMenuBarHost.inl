@@ -3,6 +3,7 @@
 // Pinned overlays the top of the screen; no renderer reserves room for it.
 HWND gTopMenuBarWindow{};
 int gTopMenuBarHover = -1;
+constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while an auto-hidden bar is up
 
 struct TopMenuBarItem { const wchar_t* label; UINT message; WPARAM command; };
 constexpr std::array<TopMenuBarItem, 2> topMenuBarItems{{
@@ -52,12 +53,20 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
         }
         return 0;
     }
-    case WM_MOUSELEAVE:
+    case WM_MOUSELEAVE: // only the highlight: the watch timer decides when an auto-hidden bar goes
         gTopMenuBarHover = -1;
-        gTopMenuBarRevealed = false;
         InvalidateRect(window, nullptr, FALSE);
-        syncTopMenuBar();
         return 0;
+    case WM_TIMER: {
+        POINT cursor{};
+        RECT bounds{};
+        if (wParam == ID_TOP_MENU_BAR_WATCH && GetCursorPos(&cursor) && GetWindowRect(window, &bounds) &&
+                !PtInRect(&bounds, cursor)) {
+            gTopMenuBarRevealed = false;
+            syncTopMenuBar();
+        }
+        return 0;
+    }
     case WM_LBUTTONUP:
         if (const int item = itemAt(); item >= 0) {
             gTopMenuBarRevealed = false;
@@ -71,14 +80,14 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
         const HDC dc = BeginPaint(window, &paint);
         RECT client{};
         GetClientRect(window, &client);
-        fillRect(dc, client, RGB(20, 24, 33));
-        fillRect(dc, {0, client.bottom - 1, client.right, client.bottom}, RGB(58, 68, 88));
+        fillRect(dc, client, RGB(0x22, 0x22, 0x22));
+        fillRect(dc, {0, client.bottom - 1, client.right, client.bottom}, RGB(0x3a, 0x3a, 0x3a));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(218, 228, 240));
         const HGDIOBJ previous = SelectObject(dc, gSmallFont);
         for (int i = 0; i < static_cast<int>(topMenuBarItems.size()); ++i) {
             RECT rect = topMenuBarItemRect(i);
-            if (i == gTopMenuBarHover) fillRect(dc, rect, RGB(48, 60, 84));
+            if (i == gTopMenuBarHover) fillRect(dc, rect, RGB(0x38, 0x38, 0x38));
             DrawTextW(dc, topMenuBarItems[static_cast<std::size_t>(i)].label, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(dc, previous);
@@ -96,6 +105,7 @@ void syncTopMenuBar() {
     if (!soluthm::topMenuBarVisible(gTopMenuBarMode, available, gTopMenuBarRevealed)) {
         if (gTopMenuBarWindow && IsWindowVisible(gTopMenuBarWindow)) {
             gTopMenuBarHover = -1;
+            KillTimer(gTopMenuBarWindow, ID_TOP_MENU_BAR_WATCH);
             ShowWindow(gTopMenuBarWindow, SW_HIDE);
         }
         return;
@@ -130,16 +140,11 @@ void syncTopMenuBar() {
     }
 }
 
-// Pointer position over the game window. An auto-hidden bar comes up at the very top edge.
+// Pointer position over the game window. An auto-hidden bar comes up at the very top edge and is then
+// watched by its timer: TrackMouseEvent on a bar just shown reports a leave before the pointer is on it.
 void topMenuBarPointerMoved(int y) {
-    if (gTopMenuBarMode != soluthm::TopMenuBarMode::AutoHide) return;
-    const bool reveal = gTopMenuBarRevealed ? y < topMenuBarHeight() : y >= 0 && y < ui(6);
-    if (reveal == gTopMenuBarRevealed) return;
-    gTopMenuBarRevealed = reveal;
+    if (gTopMenuBarMode != soluthm::TopMenuBarMode::AutoHide || gTopMenuBarRevealed || y < 0 || y >= ui(6)) return;
+    gTopMenuBarRevealed = true;
     syncTopMenuBar();
-    if (gTopMenuBarRevealed && gTopMenuBarWindow) {
-        // The pointer may leave without ever moving over the bar.
-        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, gTopMenuBarWindow, 0};
-        TrackMouseEvent(&track);
-    }
+    if (gTopMenuBarRevealed && gTopMenuBarWindow) SetTimer(gTopMenuBarWindow, ID_TOP_MENU_BAR_WATCH, 100, nullptr);
 }
