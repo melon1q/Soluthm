@@ -39,6 +39,11 @@ int main() {
         require(!controller.set(1297,-1).applied&&!controller.set(1297,11).applied,"invalid 2P lane option accepted");
         require(controller.set(1296,0).applied&&controller.snapshot().at(1296)==0&&controller.set(1296,1).applied&&controller.snapshot().at(1296)==1,"start wait toggle failed");
         require(!controller.set(1296,-1).applied&&!controller.set(1296,2).applied,"invalid start wait accepted");
+        for (int id : {1316, 1317}) {
+            require(controller.set(id, 1).applied && controller.snapshot().at(id) == 1, "gameplay toggle did not enable");
+            require(controller.set(id, 0).applied && controller.snapshot().at(id) == 0, "gameplay toggle did not disable");
+            require(!controller.set(id, 2).applied, "invalid gameplay toggle accepted");
+        }
         for(int option=0;option<=4;++option)require(controller.set(1305,option).applied&&controller.snapshot().at(1305)==option,"DP option failed");
         require(!controller.set(1305,-1).applied&&!controller.set(1305,5).applied,"invalid DP option accepted");
         for(int mode=0;mode<=4;++mode)require(controller.set(1306,mode).applied&&controller.snapshot().at(1306)==mode,"gauge auto shift failed");
