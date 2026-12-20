@@ -560,7 +560,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         double headY=noteY(distance);
         RECT tapBounds=noteBounds;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(lr2Lanes&&!note.longNote()&&note.lane>=0&&note.lane<8) {
+        if(lr2Lanes&&!note.longNote()&&note.lane>=0&&note.lane<16) {
             const auto& lane=(*lr2Lanes)[note.lane];
             baseNoteHeight=lane.noteHeight;
             headY+=lane.noteBottom-normalJudgeY-lane.noteHeight;
@@ -694,7 +694,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         }
         RECT clip=noteBounds;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(lr2Lanes&&mine.lane>=0&&mine.lane<8) {
+        if(lr2Lanes&&mine.lane>=0&&mine.lane<16) {
             const auto& geometry=(*lr2Lanes)[mine.lane];
             height=geometry.noteHeight;
             y+=geometry.noteBottom-normalJudgeY-height;
