@@ -118,7 +118,10 @@ void AudioEngine::holdAfterDeviceLoss() noexcept {
     pausedPositionSeconds_ = positionSeconds();
     pausedAt_ = std::chrono::steady_clock::now();
     paused_ = true;
-    if (asio_) asio_->setPaused(true); // a driver asking for a reset may still be calling
+    if (asio_) {
+        asioError_ = asio_->failureText();
+        asio_->setPaused(true); // a driver asking for a reset may still be calling
+    }
 }
 
 void AudioEngine::renderAsio(void* context, float* mix, uint32_t frames) {
@@ -675,7 +678,6 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     }
     effectsOnly_ = effectsOnly;
     playbackRate_ = playbackRate;
-    triggeredSlices_.clear();
     if (!asioDriver_.empty() && !effectsOnly && !replayClock_) {
         asioError_.clear();
         if (startAsio(startSeconds)) return true;
@@ -804,6 +806,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
 void AudioEngine::prepareTransport(uint32_t mixFrames, double startSeconds) {
     mixBuffer_.resize(static_cast<size_t>(mixFrames) * channels_);
     voices_.reserve(512);
+    triggeredSlices_.clear();
     equalizer_.reset();
     keyBus_.resize(mixBuffer_.size());
     bgmBus_.resize(mixBuffer_.size());

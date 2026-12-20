@@ -184,6 +184,9 @@ struct AudioEngineTestAccess {
                     audio.stop();
                     break;
                 }
+                const double first = audio.positionSeconds();
+                std::cout << "  position right after start " << first << " s\n";
+                if (first > 0.05) throw std::runtime_error("ASIO start consumed the song before playing it");
                 std::wcout << L"ASIO " << name << L": buffer " << audio.deviceBufferFrames() << L", latency "
                     << audio.asioLatencyFrames() << L" frames at " << audio.sampleRate() << L" Hz\n";
                 const auto advances = [&] {
@@ -193,6 +196,7 @@ struct AudioEngineTestAccess {
                     audio.positionSeconds();
                     const double moved = audio.lastRawPositionSeconds() - from;
                     std::wcout << L"  raw clock moved " << moved << L" s in 0.3 s\n";
+                    if (audio.deviceLost()) std::wcout << L"  lost: " << audio.asio_->failureText() << L"\n";
                     return !audio.deviceLost() && moved > 0.2 && moved < 0.4;
                 };
                 Sleep(200);
@@ -205,6 +209,13 @@ struct AudioEngineTestAccess {
                         throw std::runtime_error("ASIO pause moved the song");
                     if (!advances()) throw std::runtime_error("ASIO clock stalled after resume");
                 }
+                // A reset request: the play holds where it was and reopens the driver from there.
+                audio.asio_->simulateReset();
+                if (!audio.deviceLost()) throw std::runtime_error("an ASIO reset request was ignored");
+                audio.holdAfterDeviceLoss();
+                const bool restarted = audio.startAt(0, error); // this song has no length to seek in
+                if (!restarted || !audio.usingAsio() || audio.deviceLost() || !advances())
+                    throw std::runtime_error("ASIO did not recover from a reset request");
                 audio.stop();
                 audio.setAsioDriver({});
                 // The select screen's sounds take the device back through WASAPI between plays.

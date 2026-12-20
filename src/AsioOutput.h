@@ -141,22 +141,26 @@ public:
     Output& operator=(const Output&) = delete;
 
     // Returns once the driver has asked for its first buffer and has had a moment to ask for a reset.
+    // It plays silence until then, so the song does not run on while the start is still being judged.
     bool start(std::wstring& error) {
         ASIOError result = ASE_NotPresent;
         lastCallbackTick_ = GetTickCount64();
+        paused_ = true;
         HostThread::instance().run([&] { result = driver_->start(); });
         if (result == ASE_OK) {
             started_ = true;
             for (int wait = 0; wait < 200; ++wait) {
                 if (callbacks_.load()) {
-                    Sleep(100);
-                    if (!failed_.load()) return true;
-                    break;
+                    Sleep(200);
+                    if (failure_.load() != Failure::None) break;
+                    paused_ = false;
+                    return true;
                 }
                 Sleep(5);
             }
         }
-        error = L"ASIO 드라이버가 재생을 시작하지 않았습니다.";
+        error = failure_.load() == Failure::None ? std::wstring(L"ASIO 드라이버가 재생을 시작하지 않았습니다.") :
+            std::wstring(L"ASIO 드라이버가 시작을 거부했습니다: ") + failureText();
         return false;
     }
     void setPaused(bool paused) noexcept { paused_ = paused; }
@@ -165,8 +169,20 @@ public:
     ASIOSampleType sampleType() const noexcept { return types_[0]; }
     // A reset request, a changed rate, or callbacks that stopped coming.
     bool failed() const noexcept {
-        return failed_.load() || (started_.load() && GetTickCount64() - lastCallbackTick_.load() > 1000);
+        if (started_.load() && GetTickCount64() - lastCallbackTick_.load() > 1000) fail(Failure::Stalled);
+        return failure_.load() != Failure::None;
     }
+    const wchar_t* failureText() const noexcept {
+        switch (failure_.load()) {
+        case Failure::Reset: return L"드라이버의 재설정 요청";
+        case Failure::BufferSize: return L"버퍼 크기 변경";
+        case Failure::Rate: return L"샘플 레이트 변경";
+        case Failure::Stalled: return L"버퍼 요청 중단";
+        default: return L"";
+        }
+    }
+    // What a driver's own control panel does when a setting changes; for tests.
+    void simulateReset() noexcept { asioMessage(kAsioResetRequest, 0, nullptr, nullptr); }
     // Seconds of the mix that have reached the output, and how old that figure is.
     bool position(double& seconds, double& age) const noexcept {
         uint64_t frames{};
@@ -189,6 +205,11 @@ public:
     }
 
 private:
+    enum class Failure { None, Reset, BufferSize, Rate, Stalled };
+    void fail(Failure reason) const noexcept { // the first cause is the one kept
+        Failure none = Failure::None;
+        failure_.compare_exchange_strong(none, reason);
+    }
     Output(uint32_t sampleRate, Render render, void* context) : sampleRate_(sampleRate), render_(render), context_(context) {}
 
     bool openOnHost(const std::wstring& name, uint32_t requestedFrames, std::wstring& error) {
@@ -298,7 +319,7 @@ private:
     static ASIOTime* bufferSwitchTimeInfo(ASIOTime* time, ASIOInt32 index, ASIOBool now) { bufferSwitch(index, now); return time; }
     static void sampleRateDidChange(ASIOSampleRate rate) {
         Output* output = current_.load();
-        if (output && rate > 0 && std::abs(rate - output->sampleRate_) > 0.5) output->failed_ = true;
+        if (output && rate > 0 && std::abs(rate - output->sampleRate_) > 0.5) output->fail(Failure::Rate);
     }
     static ASIOInt32 asioMessage(ASIOInt32 selector, ASIOInt32 value, void*, double*) {
         switch (selector) {
@@ -308,7 +329,8 @@ private:
         case kAsioEngineVersion: return 2;
         case kAsioResetRequest: case kAsioBufferSizeChange:
             // The driver must be opened again; the game does that as it does for a lost device.
-            if (Output* output = current_.load(); output && output->started_.load()) output->failed_ = true;
+            if (Output* output = current_.load())
+                output->fail(selector == kAsioResetRequest ? Failure::Reset : Failure::BufferSize);
             return 1;
         case kAsioResyncRequest: case kAsioLatenciesChanged: return 1;
         default: return 0;
@@ -327,7 +349,8 @@ private:
     long channels_{};
     uint32_t frames_{}, latency_{};
     bool outputReady_{}, created_{};
-    std::atomic_bool ready_{}, started_{}, paused_{}, failed_{};
+    std::atomic_bool ready_{}, started_{}, paused_{};
+    mutable std::atomic<Failure> failure_{Failure::None};
     std::vector<float> mix_;
     uint64_t submitted_{};
     std::atomic<uint32_t> sequence_{}, callbacks_{};
