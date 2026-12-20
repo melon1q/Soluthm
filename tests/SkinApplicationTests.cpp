@@ -425,7 +425,7 @@ void verifyDeferredBgaVideo(const std::filesystem::path& fixtures,const std::fil
     gBgaAutoOnly=false;gPractice.enabled=false;
     const auto load=[&](const std::filesystem::path& file,int level){
         gVideoBga.reset();gBgaVideos.reset();gLoadCancelled=false;gBgaBrightness=level;
-        beginPlaybackLoadWorker(file,32,32);
+        beginPlaybackLoadWorker(file,32,32,std::nullopt);
         gLoadWorker.join();
         const auto chart=gPlaybackJob.snapshot();
         require(gPlaybackJob.complete()&&gPlaybackJob.error.empty()&&chart&&gPlaybackJob.preparedAudio,
