@@ -1,6 +1,7 @@
 <!--
 릴리스 노트 초안 틀.
 1. 이 파일을 같은 폴더에 ReleaseNotes-v<버전>.md 로 복사해서 작성한다.
+   아래에 한국어 틀과 영어 틀이 있으니 쓰지 않는 쪽은 지운다. 둘 다 올릴 때는 한 파일에 이어서 둔다.
 2. <버전>, <이전버전>, <...> 자리를 채우고, 해당 없는 구역은 지운다.
 3. 완성한 내용을 GitHub 릴리스 본문에 붙여 넣는다. 주석은 GitHub 화면에 보이지 않는다.
 
@@ -42,3 +43,38 @@ SHA-256:
 ```
 
 **Full Changelog**: https://github.com/melon1q/Soluthm/compare/v<이전버전>...v<버전>
+
+<!-- ===== English template ===== -->
+
+# Soluthm v<version>
+
+<One or two sentences summarizing the changes> since v<previous>.
+
+## New features
+
+- **<Feature name>**: <where to find it and how to use it>
+
+## Improvements
+
+- <Change the player will notice>
+
+## Fixes
+
+- <What went wrong, when, and what happens now>
+
+## Good to know
+
+- <Behavior that changes after updating, features not yet verified on real hardware, known issues>
+
+## Install and update
+
+- Installer: `SoluthmSetup-<version>.exe`. Portable package: `Soluthm-<version>.zip`.
+
+SHA-256:
+
+```
+<hash>  SoluthmSetup-<version>.exe
+<hash>  Soluthm-<version>.zip
+```
+
+**Full Changelog**: https://github.com/melon1q/Soluthm/compare/v<previous>...v<version>
