@@ -8,6 +8,7 @@
 #include "SkinRenderTestSupport.h"
 #include "CompositionPresenter.h"
 #include "ScrollTimeline.h"
+#include "BattleTally.h"
 #include <d2d1_1.h>
 #include <array>
 #include <numeric>
@@ -602,7 +603,8 @@ int wmain(int argc,wchar_t** argv) try {
         bool otherScreen=false;
         for(const auto screen:{ScreenType::Play7Key,ScreenType::Play5Key,ScreenType::Play14Key,ScreenType::Play10Key,ScreenType::Play9Key,
                                 ScreenType::Select,ScreenType::Decide,ScreenType::Result,
-                                ScreenType::CourseResult,ScreenType::SkinSelect,ScreenType::KeyConfig}) {
+                                ScreenType::CourseResult,ScreenType::SkinSelect,ScreenType::KeyConfig,
+                                ScreenType::Play7Battle,ScreenType::Play5Battle}) {
             Options options;
             options.screen=type=screen;
             // One representative game state per screen: a selected song, a stage image, a cleared result.
@@ -625,6 +627,7 @@ int wmain(int argc,wchar_t** argv) try {
             if(playLaneCount(static_cast<int>(screen)))options.condition=[screen](int id)->std::optional<bool> {
                 PlayFrame state;
                 state.keys=playKeys(static_cast<int>(screen));
+                state.battle=isBattleScreen(static_cast<int>(screen));
                 if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
                 return std::nullopt;
             };
@@ -634,7 +637,7 @@ int wmain(int argc,wchar_t** argv) try {
             if(result||!otherScreen)break;
         }
         if(otherScreen) {
-            std::cout<<"unsupported screen type: only play (0-4), select (5), decide (6), result (7), skin select (9) and course result (15) skins load\n";
+            std::cout<<"unsupported screen type: only play (0-4, battle 12/13), select (5), decide (6), result (7), skin select (9) and course result (15) skins load\n";
             return 1;
         }
         std::size_t textures{},layers{};
@@ -1359,7 +1362,7 @@ int wmain(int argc,wchar_t** argv) try {
         effector.skinTab=170;effector.skinTitle=L"title";effector.skinRowNames[1]=L"LANE";effector.skinRowValues[1]=L"ON";
         require(effector.buttonState(170)==1&&effector.buttonState(175)==0&&effector.buttonState(185)==0&&
             effector.buttonState(220)==0&&SelectFrame::clickableButton(177)&&SelectFrame::clickableButton(190)&&
-            SelectFrame::clickableButton(180)&&!SelectFrame::clickableButton(182)&&SelectFrame::clickableButton(185)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
+            SelectFrame::clickableButton(180)&&SelectFrame::clickableButton(182)&&SelectFrame::clickableButton(183)&&!SelectFrame::clickableButton(184)&&SelectFrame::clickableButton(185)&&effector.text(50)==L"title"&&effector.text(101)==L"LANE"&&
             effector.text(111)==L"ON"&&effector.text(104).empty()&&effector.text(81)==L"4 SLOTS","skin selector");
     }
     {
@@ -1655,6 +1658,79 @@ int wmain(int argc,wchar_t** argv) try {
     const auto nineLanes=nineScene.playLanes(640,480);
     require(nineLanes&&(*nineLanes)[0].left==30&&(*nineLanes)[8].left==270&&(*nineLanes)[9].left==290&&(*nineLanes)[9].right==290,
         "9KEY buttons use LR2 lanes 1-9");
+
+    // A 7KEY BATTLE skin (type 12) places the 14KEY lanes; without the 2P lanes it does not load.
+    const auto battlePath=path.parent_path()/"battle.lr2skin";
+    const auto writeBattle=[&](std::initializer_list<int> laneNumbers) {
+        std::ofstream battle(battlePath);
+        battle<<"#INFORMATION,12,Battle test,Soluthm\n#IMAGE,../Shared/sheet.png\n";
+        for(int lane:laneNumbers)
+            battle<<"#SRC_NOTE,"<<lane<<",0,2,0,1,1\n#DST_NOTE,"<<lane<<",0,"<<(lane<10?20+lane*20:360+(lane-10)*20)<<",400,20,5\n";
+    };
+    Options battleOptions;battleOptions.screen=ScreenType::Play7Battle;
+    writeBattle({0,1,2,3,4,5,6,7,10,11,12,13,14,15,16,17});
+    auto battleDocument=parse(battlePath,battleOptions);
+    PreviewScene battleScene;
+    require(battleDocument&&battleScene.load(*battleDocument.document,battleDocument.diagnostics,true),"7KEY BATTLE play scene loads");
+    const auto battleLanes=battleScene.playLanes(640,480);
+    require(battleLanes&&(*battleLanes)[0].left==20&&(*battleLanes)[8].left==360&&(*battleLanes)[15].left==500,
+        "battle lanes use LR2 lanes 0-7 and 10-17");
+    writeBattle({0,1,2,3,4,5,6,7});
+    auto onePlayerDocument=parse(battlePath,battleOptions);
+    PreviewScene onePlayerScene;
+    require(onePlayerDocument&&!onePlayerScene.load(*onePlayerDocument.document,onePlayerDocument.diagnostics,true),
+        "a battle skin without 2P lanes is rejected");
+    writeBattle({0,1,2,3,4,5,6,7,10,11,12,13,14,15,16,17});
+    {
+        // The 2P side's numbers, timers and rank must survive loading, not be dropped as unsupported.
+        std::ofstream battle(battlePath,std::ios::app);
+        for(int number:{11,120,122,127,128,129,134})
+            battle<<"#SRC_NUMBER,0,0,2,0,1,1,1,1,0,0,"<<number<<",0,3\n#DST_NUMBER,0,0,500,100,10,10,0,255,255,255,255,0,0,0,0,0,0,210\n";
+        for(int timer:{43,45,49,144})
+            battle<<"#SRC_IMAGE,0,0,2,0,1,1\n#DST_IMAGE,0,0,300,0,10,10,0,255,255,255,255,0,0,0,0,0,"<<timer<<",217\n";
+    }
+    auto sidesDocument=parse(battlePath,battleOptions);
+    PreviewScene sidesScene;
+    require(sidesDocument&&sidesScene.load(*sidesDocument.document,sidesDocument.diagnostics,true),"BATTLE side values load");
+    for(const auto& diagnostic:sidesDocument.diagnostics)
+        require(!diagnostic.message.starts_with("Unsupported")&&!diagnostic.message.starts_with("DST_IMAGE condition"),
+            diagnostic.message.c_str());
+    require(lr2Lane(12,8)==10&&lr2Side(12,8)==1&&lr2Lane(13,6)==-1&&lr2Lane(13,13)==15&&lr2Side(13,13)==1&&
+        playKeys(12)==7&&playKeys(13)==5&&playKeys(11)==0,"battle lane mapping");
+
+    // Each side of a BATTLE play is tallied on its own, and only a battle skin reads the two tallies.
+    BattleTally tally;
+    tally.reset(4);
+    tally.judge(0,TimingJudgement::PGreat,2);tally.addCombo(0,1);
+    tally.judge(0,TimingJudgement::Great,2);tally.addCombo(0,1);
+    tally.addCombo(1,1);tally.breakCombo(1);tally.judge(1,TimingJudgement::Poor,2);tally.emptyPoor(1,true);
+    require(tally.side(0).score.exScore()==3&&tally.side(0).combo==2&&tally.side(0).maxCombo==2&&tally.side(0).fullCombo()&&
+        tally.side(1).combo==0&&tally.side(1).maxCombo==1&&tally.side(1).judgedNotes()==1&&!tally.side(1).fullCombo()&&
+        tally.side(1).score.emptyPoorCount()==1,"battle tally per side");
+    PlayFrame battleFrame;
+    battleFrame.exScore=3;battleFrame.targetExScore=42;battleFrame.noteCount=4;battleFrame.gauge=50;
+    battleFrame.sides[0].exScore=3;battleFrame.sides[0].noteCount=2;battleFrame.sides[0].judgedNotes=2;
+    battleFrame.sides[0].points=1000;battleFrame.sides[0].combo=2;
+    battleFrame.sides[1].noteCount=2;battleFrame.sides[1].judgedNotes=1;battleFrame.sides[1].points=200;
+    battleFrame.sides[1].judgementCounts={0,0,0,0,1};battleFrame.sides[1].emptyPoors=1;
+    require(battleFrame.number(121)==42,"a 7KEY skin keeps the target score at 121");
+    battleFrame.battle=true;
+    require(battleFrame.number(100)==1000&&battleFrame.number(101)==3&&battleFrame.number(104)==2&&battleFrame.number(120)==200&&
+        battleFrame.number(121)==0&&battleFrame.number(134)==2&&battleFrame.number(108)==3&&battleFrame.number(128)==-3&&
+        battleFrame.number(107)==50&&battleFrame.number(127)==50,"battle numbers answer for each side");
+    require(*battleFrame.option(202)&&*battleFrame.option(217)&&!*battleFrame.option(211)&&*battleFrame.graph(10)==.75f&&
+        *battleFrame.graph(14)==0.f&&battleFrame.comboOf(0)==2&&battleFrame.comboOf(1)==0,"battle ranks, score bars and combos");
+    // A ghost battle turns option 623 on and gives the 2P side the gauge of the ghost.
+    require(!*battleFrame.option(623)&&battleFrame.gaugeOf(1)==50,"BATTLE has one gauge");
+    battleFrame.ghost=true;
+    battleFrame.sides[1].gauge=80;battleFrame.sides[1].hardGauge=true;battleFrame.sides[1].gaugeIncreaseAge=7;
+    require(*battleFrame.option(623)&&battleFrame.number(107)==50&&battleFrame.number(127)==80&&*battleFrame.option(45)&&
+        !*battleFrame.option(44)&&*battleFrame.option(258)&&battleFrame.timer(43,100)==7&&
+        battleFrame.gaugeOf(0)==50&&battleFrame.gaugeOf(1)==80&&!battleFrame.hardGaugeOf(0)&&battleFrame.hardGaugeOf(1),
+        "ghost battle keeps a gauge per side");
+    battleFrame.ghost=false;
+    battleFrame.result=true;
+    require(!battleFrame.versus()&&battleFrame.comboOf(1)==battleFrame.combo,"the result screen has no sides");
 
     // The result screen's gauge chart and the previous best combo.
     const auto chartPath=path.parent_path()/"chart.lr2skin";

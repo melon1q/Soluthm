@@ -13,10 +13,10 @@
 </div>
 <div class="group">
 <div class="screen" id="screen-2">7KEY</div>
-<div class="screen unsupported">7KEY BATTLE</div>
+<div class="screen" id="screen-12">7KEY BATTLE</div>
 <div class="screen" id="screen-4">14KEY</div>
 <div class="screen" id="screen-3">5KEY</div>
-<div class="screen unsupported">5KEY BATTLE</div>
+<div class="screen" id="screen-13">5KEY BATTLE</div>
 <div class="screen" id="screen-5">10KEY</div>
 <div class="screen" id="screen-6">9KEY</div>
 <div class="screen unsupported">9KEY BATTLE</div>

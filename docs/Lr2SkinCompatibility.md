@@ -610,9 +610,26 @@ ID와 동작은 beatoraja(`exch-bms2/beatoraja`)의 `SkinProperty.java`, `MusicR
 - 타이머 50~69(폭발), 70~89(홀드), 100~119/120~139(키 누름/뗌)는 LR2 레인 번호를 그대로 더한 값이다(1P 0~9, 2P 10~19).
 - 명령줄 `--lr2-play-skin`(7KEY), `--lr2-play5-skin`, `--lr2-play14-skin`, `--lr2-play10-skin`, `--lr2-play9-skin`은
   해당 슬롯을 그 실행에만 덮어쓴다. 주지 않은 슬롯은 비어 Soluthm 스킨을 쓴다.
-- 배틀(같은 채보를 1P·2P가 함께 치는 모드)은 Soluthm에 그 플레이 모드가 없어 지원하지 않는다. 한 사람이 양쪽을 치는
-  DP 옵션 BATTLE·L-ASSIST는 14KEY·10KEY 슬롯의 스킨으로 플레이한다([키 모드 지원](KeyModeSupport-2026-11-09.md)).
-  9KEY 레인 1~9 대응은 기본 테마 `play_9.lr2skin`의 `DST_NOTE` 1~9 배치로 확인했다. `play_7_battle`·`play_5_battle`은 `--report`가 "unsupported screen type"으로 거부한다.
+- 9KEY 레인 1~9 대응은 기본 테마 `play_9.lr2skin`의 `DST_NOTE` 1~9 배치로 확인했다.
+
+### BATTLE 화면 (타입 12 = 7KEY BATTLE, 13 = 5KEY BATTLE)
+
+한 사람이 양쪽을 치는 DP 옵션 BATTLE·L-ASSIST([키 모드 지원](KeyModeSupport-2026-11-09.md))에서, `7KEY BATTLE`·`5KEY BATTLE`
+슬롯에 스킨을 지정하면 그 스킨으로 플레이한다. 지정하지 않으면 14KEY·10KEY 슬롯의 스킨을 쓴다. 배틀 슬롯은 시작 설정, 테마 적용,
+설치기가 자동으로 채우지 않는다. 2인 대전(같은 채보를 1P·2P가 따로 치는 모드)은 지원하지 않는다. DP 옵션 G-BATTLE(저장된 리플레이와의
+대전, [키 모드 지원](KeyModeSupport-2026-11-09.md))도 이 배틀 스킨을 쓴다.
+
+- 레인·2P 판정 글자·콤보·판정선은 14KEY·10KEY와 같다. 2P 레인(10~17)을 배치하지 않는 스킨(G-BATTLE 전용 등)은
+  `Missing or out-of-bounds DST_NOTE lane 10`으로 실패하고, 14KEY 슬롯으로 되돌아가지 않고 Soluthm 화면을 쓴다. 2P 레인이 없는
+  G-BATTLE 전용 스킨은 G-BATTLE에서도 마찬가지다.
+- 플레이 중 숫자 100~114는 1P 레인, 120~134는 2P 레인의 값이다(108·128은 상대와의 EX 차). 콤보, 타이머 446·447과
+  48·49(풀콤보), 랭크 옵션 200~207(1P)·210~217(2P), 막대 그래프 10(1P)·14(2P)의 EX 비율도 쪽별이다.
+- 게이지는 하나라 2P 쪽(숫자 127, 타이머 43·45·144, 옵션 44·45·250~260, 버튼 41)은 1P 값을 그대로 보여 준다.
+- 옵션 275·277(DP/배틀)은 참이고, 623(G-BATTLE)은 G-BATTLE 플레이에서만 참이다. `#FLIPSIDE`(기본 `play_7_battle`의 옵션 921)는
+  지원하지 않는다.
+- G-BATTLE에서는 1P 쪽이 플레이어, 2P 쪽이 고스트다. 2P의 게이지(숫자 127, 타이머 43·45, 옵션 44·45·250~260, `SRC_GROOVEGAUGE`의
+  2P 줄)는 고스트의 것이고, 타깃 점수(숫자 121, 그래프 14·15)는 고스트의 EX다. 버튼 41(2P 게이지 종류)은 1P와 같다.
+- 결과 화면의 120~134는 BATTLE에서도 평소 의미(기록·타깃) 그대로다. beatoraja의 배틀 스킨은 지원하지 않는다.
 
 ## 기본 테마 기준 누락 (경고 집계)
 

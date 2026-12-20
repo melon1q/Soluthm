@@ -295,6 +295,8 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"14KEY 플레이", "14KEY Play", "14KEYプレイ"},
     {"10KEY 플레이", "10KEY Play", "10KEYプレイ"},
     {"9KEY 플레이", "9KEY Play", "9KEYプレイ"},
+    {"7KEY BATTLE 플레이", "7KEY BATTLE Play", "7KEY BATTLEプレイ"},
+    {"5KEY BATTLE 플레이", "5KEY BATTLE Play", "5KEY BATTLEプレイ"},
     {"결과", "Results", "リザルト"},
     {"코스 결과", "Course Results", "コースリザルト"},
     {"사운드셋", "Sound Set", "サウンドセット"},

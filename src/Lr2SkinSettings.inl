@@ -8,7 +8,7 @@ struct Lr2ScreenSlot {
     soluthm::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
-constexpr std::size_t lr2ScreenSlotCount=12;
+constexpr std::size_t lr2ScreenSlotCount=14;
 std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
     using soluthm::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
@@ -22,7 +22,9 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
              {"lr2-soundset",L"SoundSet",L"사운드셋",ScreenType::SoundSet,&gLr2SoundSetFile},
              {"lr2-courseresult",L"CourseResult",L"코스 결과",ScreenType::CourseResult,&gLr2CourseResultFile},
              {"lr2-skinselect",L"SkinSelect",L"스킨 선택",ScreenType::SkinSelect,&gLr2SkinSelectFile},
-             {"lr2-keyconfig",L"KeyConfig",L"키 설정",ScreenType::KeyConfig,&gLr2KeyConfigFile}}};
+             {"lr2-keyconfig",L"KeyConfig",L"키 설정",ScreenType::KeyConfig,&gLr2KeyConfigFile},
+             {"lr2-play7battle",L"Play7Battle",L"7KEY BATTLE 플레이",ScreenType::Play7Battle,&gLr2Play7BattleFile},
+             {"lr2-play5battle",L"Play5Battle",L"5KEY BATTLE 플레이",ScreenType::Play5Battle,&gLr2Play5BattleFile}}};
 }
 std::filesystem::path gLr2SkinRoot;
 std::filesystem::path gLr2LegacySkinRoot;
@@ -119,9 +121,10 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
             if(slot.type==ScreenType::CourseResult)cleared.courseStages={3};
             options.initialOptions=resultOptions(cleared);
         }
-        else options.condition=[keys=playKeys(static_cast<int>(slot.type))](int id)->std::optional<bool> {
+        else options.condition=[type=static_cast<int>(slot.type)](int id)->std::optional<bool> {
             PlayFrame state;
-            state.keys=keys;
+            state.keys=playKeys(type);
+            state.battle=isBattleScreen(type);
             if(const auto enabled=state.option(std::abs(id)))return *enabled==(id>0);
             return std::nullopt;
         };
@@ -353,8 +356,8 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
             gLr2SlotError[index]=lr2SkinLoadError(slot);
         }
     }
-    // List assigned screens in page order (5/7/9/10/14 keys ascending); option values stay slot indices.
-    constexpr std::array<int,lr2ScreenSlotCount> slotDisplayRank{0,1,3,2,6,5,4,7,10,8,11,12};
+    // List assigned screens in page order (5/7/9/10/14 keys ascending, then BATTLE); option values stay slot indices.
+    constexpr std::array<int,lr2ScreenSlotCount> slotDisplayRank{0,1,3,2,6,5,4,9,12,10,13,14,8,7};
     std::stable_sort(assigned.begin(),assigned.end(),[&](const auto& a,const auto& b){
         const auto rank=[&](const std::string& value){return slotDisplayRank[static_cast<std::size_t>(std::stoi(value))];};
         return rank(a.first)<rank(b.first);

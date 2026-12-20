@@ -36,7 +36,7 @@ public:
         if(id==1097)return value==0||value==1;
         if(id==1296||id==1298||id==1300||id==1301)return value==0||value==1;          // 3 second wait before the song.
         if(id>=1302&&id<=1304)return value==0||value==1;                              // BPM guide, hidden / processed notes.
-        if(id==1305)return value>=0&&value<=3;          // DP option: off, FLIP, BATTLE, L-ASSIST.
+        if(id==1305)return value>=0&&value<=4;          // DP option: off, FLIP, BATTLE, L-ASSIST, G-BATTLE.
         if(id==1306)return value>=0&&value<=4;          // Gauge auto shift: off, continue, survival to groove, best clear, select to under.
         if(id==1308)return normalizeBgaVideoScalePercent(value)==value;
         if(id==1309)return value>=0&&value<=bgaSharpeningMax;

@@ -17,7 +17,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         if (!gPlaying||gAccuracyRestartPending) return changed;
         if (gPressed[lane] && (!lr2 || !gHolds[lane].isLn())) {
             const unsigned combo=gHolds[lane].takeComboTicks(judgeT);
-            if(combo)changed=true;
+            if(combo){changed=true;lr2JudgeLane(lane);}
             showHoldCombo(combo);
         }
     }
@@ -30,7 +30,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
         // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
         if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !autoPlayedLane(n.lane)) {
-            gGrooveGauge.damage(n.damage);gAudio.trigger(L"00");setJudgement(L"MINE",RGB(255,64,64));
+            gGrooveGauge.damage(n.damage);playKeySound(L"00");setJudgement(L"MINE",RGB(255,64,64));
             if(gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return true;}
         }
     }
@@ -39,7 +39,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         for (; gBenchmarkSoundIndex < notes.size() && notes[gBenchmarkSoundIndex].timeSeconds <= gPlayhead; ++gBenchmarkSoundIndex) {
             const auto& note = notes[gBenchmarkSoundIndex];
             if (gPractice.enabled && note.timeSeconds < gPractice.startSeconds) continue;
-            if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
+            if (!note.sampleId.empty()) playKeySound(note.sampleId);
         }
     }
     // A scratch may have a longer legacy deadline than a following key note.
@@ -63,9 +63,10 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
 
 // Runs the recorded steps the song has reached, in order, with the times they were recorded at. Nothing
 // else is judged while a replay is watched.
-void runReplayUntil(const bms::Chart& chart, double playhead, bool seeking = false) {
+void runReplayUntil(const bms::Chart& chart, double playhead, bool seeking = false,
+    const std::function<void(const bms::ReplayEvent&)>& observe = {}) {
     const double livePlayhead = gPlayhead;
-    gReplayCursor.due(playhead, [&chart, seeking](const bms::ReplayEvent& event) {
+    gReplayCursor.due(playhead, [&chart, seeking, &observe](const bms::ReplayEvent& event) {
         // A failure ends the play in the middle of a frame; nothing after it was judged.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if (lr2PlayEnding()) return false;
@@ -89,6 +90,7 @@ void runReplayUntil(const bms::Chart& chart, double playhead, bool seeking = fal
         case bms::ReplayAction::Quit: gPlayAbandoned = true; finishPlayback(); break;
         }
         gReplayClock.reset();
+        if (observe) observe(event);
         return gPlaying;
     });
     gReplayClock.reset();

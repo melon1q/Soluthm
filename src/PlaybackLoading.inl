@@ -60,10 +60,11 @@ bool prepareSelectedChartData(bool deferred=false) {
     }
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
     // Practice has its own lane options and never changes the saved ones.
-    gPlayLaneOption = gReplay ? bms::laneOptionFromInt(gReplay->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) :
+    const auto recorded = gReplay ? gReplay : gGhost; // the arrangement of a replay, also when it is a ghost
+    gPlayLaneOption = recorded ? bms::laneOptionFromInt(recorded->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) :
         gPractice.enabled ? PracticeMode::laneChoice(gPractice.option1P) : gLaneOption;
-    gPlayLaneSeed = gReplay ? gReplay->laneSeed : gRetry ? gRetry->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
-    gPlayLaneOption2P = gReplay ? bms::laneOptionFromInt(gReplay->laneOption2P) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption2P) :
+    gPlayLaneSeed = recorded ? recorded->laneSeed : gRetry ? gRetry->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
+    gPlayLaneOption2P = recorded ? bms::laneOptionFromInt(recorded->laneOption2P) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption2P) :
         gPractice.enabled ? PracticeMode::laneChoice(gPractice.option2P) : gLaneOption2P;
     if (gCourse.running()) { // a class course limits what the lane options may do
         gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
@@ -71,18 +72,27 @@ bool prepareSelectedChartData(bool deferred=false) {
     }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     loadLr2PlaySkin(playingChart); // after the lane options are decided: the skin's buttons show them
+    // Only the battle screen shows a ghost: without it the play would go unrecorded for nothing.
+    if (gGhost && !gLr2PlayScene) {
+        const auto screen = lr2PlayScreen(playingChart.mode, true);
+        if (screen && soluthm::skin::lr2::isBattleScreen(static_cast<int>(*screen))) { // one is assigned, and failed
+            gReplayNotice = L"G-BATTLE: 배틀 스킨을 불러오지 못했습니다. 스킨을 바꾸거나 DP 옵션을 끄고 플레이하세요.";
+            setStatus(gReplayNotice);
+            return false;
+        }
+    }
 #endif
     if (gPractice.enabled) {
         // The chart stays whole until a run starts: the section, FLIP and lane options are applied then.
         gPracticeOriginalChart.reset();
         showPracticeChart(index);
     } else {
-        gArrangement=gReplay?(gReplay->trainer?std::to_wstring(gReplay->trainer):L""):
+        gArrangement=recorded?(recorded->trainer?std::to_wstring(recorded->trainer):L""):
             gCourse.running()?L"":bms::trainerMap(gTrainer,gPlayLaneSeed);
         if(!gArrangement.empty()){
             if(!bms::validTrainer(gArrangement))return false;
             gPlayLaneOption=bms::LaneOption::Random;
-            WritePrivateProfileStringW(L"PlayTools",L"Last",gArrangement.c_str(),gSettingsFile.c_str());
+            if(!gGhost)WritePrivateProfileStringW(L"PlayTools",L"Last",gArrangement.c_str(),gSettingsFile.c_str());
         }
         const auto actual=bms::applyLaneOption(playingChart,gPlayLaneOption,gPlayLaneSeed,0,gArrangement);
         if(gReplay&&playingChart.mode==bms::ChartMode::SevenKey&&actual.size()==7){
@@ -93,15 +103,23 @@ bool prepareSelectedChartData(bool deferred=false) {
         bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
     }
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
-    if (gReplay && (gReplay->layout != gPlayLayout || gReplay->chartKey != chartRecordId(playingChart).key)) {
-        gReplayNotice = L"리플레이를 저장할 때와 채보 배치가 달라 재생할 수 없습니다.";
+    if (recorded && (recorded->layout != gPlayLayout || recorded->chartKey != chartRecordId(playingChart).key)) {
+        gReplayNotice = gGhost ? L"고스트를 저장할 때와 채보 배치가 달라 G-BATTLE을 할 수 없습니다. DP 옵션을 끄고 플레이하세요."
+            : L"리플레이를 저장할 때와 채보 배치가 달라 재생할 수 없습니다.";
         setStatus(gReplayNotice);
         return false;
     }
     rebuildPartialLoadSummary();
+    // Before the resets below, which then clear what working out the ghost's play left behind.
+    if (gGhost && !buildGhostTimeline(playingChart)) {
+        gReplayNotice = L"고스트의 저장된 결과를 재현하지 못해 G-BATTLE을 할 수 없습니다. DP 옵션을 끄고 플레이하세요.";
+        setStatus(gReplayNotice);
+        return false;
+    }
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
+    gBattleTally.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();

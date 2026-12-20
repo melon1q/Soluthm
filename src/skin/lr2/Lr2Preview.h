@@ -13,7 +13,26 @@ struct ID2D1Bitmap;
 namespace soluthm::skin::lr2 {
 struct PlayLane { int left{}, right{}, noteBottom{}, noteHeight{}; };
 struct NoteSprite { ID2D1Bitmap* bitmap{}; float x{}, y{}, width{}, height{}; };
+// One side of a BATTLE screen: what the 1P or the 2P copy of the chart scored so far.
+struct BattleSide {
+    std::array<int,5> judgementCounts{};
+    int emptyPoors{},combo{},maxCombo{},points{},exScore{},noteCount{},judgedNotes{};
+    double fullComboAge=-1; // timers 48 / 49
+    // The gauge of the side, used for 2P in a ghost battle.
+    double gauge{},gaugeIncreaseAge=-1,gaugeMaxAge=-1;
+    bool hardGauge{};
+};
 struct PlayFrame {
+    // A battle play screen (types 12, 13): numbers 100-114 and 120-134, the combos, ranks and score bars answer
+    // for each side; the gauge is one, so the 2P side repeats it, except in a ghost battle (option 623), where
+    // the 2P side is the ghost's own play. A result screen keeps its usual values.
+    bool battle{},ghost{};
+    std::array<BattleSide,2> sides{};
+    bool versus() const noexcept {return battle&&!result;}
+    int comboOf(int side) const noexcept {return versus()?sides[side?1:0].combo:combo;}
+    bool ghostSide(int side) const noexcept {return versus()&&ghost&&side==1;}
+    double gaugeOf(int side) const noexcept {return ghostSide(side)?sides[1].gauge:gauge;}
+    bool hardGaugeOf(int side) const noexcept {return ghostSide(side)?sides[1].hardGauge:hardGauge;}
     // Indexed by LR2 lane (0-9 1P, 10-19 2P), matching timers 50-69, 70-89, 100-119 and 120-139.
     std::array<double,maxPlayLanes> keyOn{}, keyOff{}, hold{}, bomb{};
     std::array<int,5> judgementCounts{};
@@ -233,7 +252,7 @@ struct SelectFrame {
     // 8 CROSS, 9 RANDOM-EX, 10 S-RANDOM-EX): 1P is button 42 / string 63,
     // 2P is button 43 / string 64. bestLaneOption is the best clear's 1P option.
     int laneOption{},laneOption2P{},bestLaneOption{};
-    int dpOption{}; // bms::DpOption: OFF, FLIP, BATTLE, L-ASSIST (buttons 54 / 56, strings 70 / 69)
+    int dpOption{}; // bms::DpOption: OFF, FLIP, BATTLE, L-ASSIST, G-BATTLE (buttons 54 / 56, strings 70 / 69)
     bool autoScratch{},autoScratch2P{}; // buttons 44 / 45 and options 54-57
     float listPosition{};
     bool canScroll{};

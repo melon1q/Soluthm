@@ -444,6 +444,15 @@ int PreviewScene::fadeoutMilliseconds() const noexcept {return impl_->fadeoutMil
 
 double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
     if(id<=0)return sceneMilliseconds;
+    // The 2P gauge (the ghost's own in a ghost battle) and last note follow the chart; each side has its own
+    // full combo.
+    if(versus())switch(id) {
+        case 43: return ghost?sides[1].gaugeIncreaseAge:gaugeIncreaseAge;
+        case 45: return ghost?sides[1].gaugeMaxAge:gaugeMaxAge;
+        case 48: return sides[0].fullComboAge;
+        case 49: return sides[1].fullComboAge;
+        case 144: return finishAge;
+    }
     switch(id) {
         case 1: return sceneMilliseconds;
         case 2: return fadeoutAge;
@@ -456,8 +465,8 @@ double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
         case 44: return gaugeMaxAge;
         case 46: return judgementAge;
         case 47: return judgementAge2P;
-        case 446: return combo>0?judgementAge:-1;
-        case 447: return combo>0?judgementAge2P:-1;
+        case 446: return comboOf(0)>0?judgementAge:-1;
+        case 447: return comboOf(1)>0?judgementAge2P:-1;
         case 140: return rhythmAge;
         case 150: case 151: case 152: return result?sceneMilliseconds:-1;
     }
@@ -470,6 +479,11 @@ double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
 
 std::optional<float> PlayFrame::graph(int type) const noexcept {
     const auto share=[](double part,double whole){return whole>0?float(std::clamp(part/whole,0.,1.)):0.f;};
+    // Battle skins draw the score and target bars as the 1P and 2P scores side by side.
+    if(versus()&&(type==10||type==14)) {
+        const auto& side=sides[type==14?1:0];
+        return share(side.exScore,2.*side.noteCount);
+    }
     switch(type) {
         case 1: return share(elapsed,elapsed+remaining); // Position in the song.
         case 2: return loadProgress; // Loading before the song; 1 once it is over.
@@ -488,6 +502,21 @@ std::optional<float> PlayFrame::graph(int type) const noexcept {
 
 std::optional<bool> PlayFrame::option(int id) const noexcept {
     if(id>=150&&id<=155)return difficulty==id-150;
+    if(versus()) {
+        // 200-207 the 1P rank so far, 210-217 the 2P rank; 44/45 and 250-260 are the 2P gauge.
+        if((id>=200&&id<=207)||(id>=210&&id<=217)) {
+            constexpr int bounds[]{0,6,9,12,15,18,21,24,28};
+            const auto& side=sides[id>=210?1:0];
+            const int rank=7-id%10;
+            const long long earned=27LL*side.exScore,possible=2LL*side.judgedNotes;
+            if(possible<=0)return rank==0;
+            return earned>=bounds[rank]*possible&&earned<bounds[rank+1]*possible;
+        }
+        if(id==44)return !hardGaugeOf(1);
+        if(id==45)return hardGaugeOf(1);
+        if(id>=250&&id<=260)return static_cast<int>(std::clamp(gaugeOf(1),0.,100.)/10)==id-250;
+    }
+    if(id==623)return ghost;
     // Rank bands are ninths of the maximum, counted in 27ths: F below 6, then E, D, C, B, A, AA, AAA.
     if((id>=200&&id<=207)||(id>=340&&id<=347)) {
         // Rank of the score so far, measured against the notes already judged.
@@ -523,8 +552,8 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
     // Stage count and stage charts are not wired to the skin.
     if((id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
     switch(id) {
-        // No battle or ghost battle, and no extra mode.
-        case 11: case 13: case 623: case 53: return false;
+        // No 2P battle, and no extra mode.
+        case 11: case 13: case 53: return false;
         case 52: return true;
         case 190: return !stageFile;
         case 191: return stageFile;
@@ -569,14 +598,15 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
         case 272: return liftActive;
         case 273: return hiddenCover;
         case 274: return laneCover>0;
-        case 275: return keys>=10 && laneCover>0;
+        case 275: return (keys>=10||battle) && laneCover>0;
         case 276: return liftActive || hiddenCover;
-        case 277: return keys>=10 && (liftActive || hiddenCover);
+        case 277: return (keys>=10||battle) && (liftActive || hiddenCover);
     }
     return std::nullopt;
 }
 
 std::optional<int> PlayFrame::buttonState(int id) const noexcept {
+    if(id==41&&versus())return gaugeCell; // the 2P gauge kind
     switch(id) {
         case 40: return gaugeCell;
         case 42: return lr2LaneCell(laneOption);
@@ -766,7 +796,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 45: return autoScratch2P?1:0; // 2P assist
         case 54: return dpOption==1?1:0;   // FLIP off / on
         // LR2 order: OFF, BATTLE, D-BATTLE, SP TO DP, G-BATTLE. Soluthm's BATTLE (and L-ASSIST) is the double one.
-        case 56: return dpOption>=2?2:0;
+        case 56: return dpOption==4?4:dpOption>=2?2:0;
         // The picture's cells: none, FAVORITE (yellow star), IGNORE (red star).
         case 90: return ignored?2:favorite?1:0;
         case 11: return keyMode;
@@ -793,7 +823,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 55: return hiSpeedFix;          // Off, start, max, main, min BPM, then Soluthm's constant.
         case 13: case 14: case 15: case 16: case 57: case 74: return 0;
     }
-    // Skin selector tabs, lit for the chosen screen. Soluthm has no battle (182-184) choice and no course
+    // Skin selector tabs, lit for the chosen screen. Soluthm has no 9KEY battle (184) choice and no course
     // result skin (185): those stay unlit. 220-229 are the option rows' click areas.
     if(id>=170&&id<=185)return id==skinTab?1:0;
     if(id>=220&&id<220+skinRowSlots)return 0;
@@ -809,7 +839,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
 }
 
 bool SelectFrame::clickableButton(int id) noexcept {
-    return selectPanelButton(id)||isKeyConfigButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||id==54||id==56||
+    return selectPanelButton(id)||isKeyConfigButton(id)||(id>=200&&id<=206)||(id>=20&&id<=29)||id==32||id==33||(id>=170&&id<=177)||id==180||id==182||id==183||id==185||id==190||(id>=220&&id<220+skinRowSlots)||id==10||id==11||id==12||id==13||id==14||id==15||id==16||id==19||id==40||id==44||id==45||id==46||id==50||id==54||id==56||
         id==55||id==57||id==70||id==72||id==73||id==74||id==75||id==76||id==77||id==42||id==43||id==80||id==90||
         id==210; // internet ranking: opens the ranking window
 }
@@ -850,7 +880,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 81: return L"4 SLOTS"; // Replay saving is fixed: best score, latest, fewest misses and longest combo.
         case 84: return pick(laneOptionState(),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD",L"LIFT",L"SUD+LIFT"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
-        case 69: return dpOption==2?L"BATTLE":dpOption==3?L"L-ASSIST":L"OFF";
+        case 69: return dpOption==2?L"BATTLE":dpOption==3?L"L-ASSIST":dpOption==4?L"G-BATTLE":L"OFF";
         case 70: return dpOption==1?L"FLIP":L"OFF";
     }
     // Ghost and the rest: Soluthm has none of them.
@@ -915,6 +945,33 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
     if(id>=250&&id<=259) {
         const int level=courseLevels[static_cast<std::size_t>(id-250)];
         return result&&level>=0?std::optional(level):std::nullopt;
+    }
+    if(id==11&&versus())return number(10); // the 2P hi-speed: one speed serves both sides
+    // A battle screen's two panels: 100-114 are the 1P side's numbers and 120-134 the 2P side's.
+    if(versus()&&((id>=100&&id<=114)||(id>=120&&id<=134))) {
+        const int index=id>=120?1:0;
+        const auto& side=sides[index];
+        const auto& other=sides[1-index];
+        const int rate=side.noteCount?static_cast<int>(10000LL*side.exScore/(2LL*side.noteCount)):0;
+        switch(id-(index?120:100)) {
+            case 0: return side.points;
+            case 1: return side.exScore;
+            case 2: return rate/100;
+            case 3: return rate%100;
+            case 4: return side.combo;
+            case 5: return side.maxCombo;
+            case 6: return side.noteCount;
+            case 7: return static_cast<int>(gaugeOf(index)/2)*2;
+            case 8: return side.exScore-other.exScore;
+            case 9: {
+                if(side.noteCount<=0)return std::nullopt;
+                const long long maximum=2LL*side.noteCount;
+                const long long next=std::clamp(9LL*side.exScore/maximum+1,2LL,9LL);
+                return static_cast<int>(side.exScore-(next*maximum+8)/9);
+            }
+            case 10: case 11: case 12: case 13: return side.judgementCounts[static_cast<std::size_t>(id-(index?130:110))];
+            case 14: return side.judgementCounts[4]+side.emptyPoors;
+        }
     }
     if(!result) {
         // MY BEST and the target are final scores; the differences compare with where each stands at this
@@ -1273,6 +1330,14 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         }
         return next->fonts[slot]?index:-1;
     };
+    // What a play screen can show is asked of a frame of its own kind: a battle screen has 2P values and
+    // timers that the other screens lack.
+    PlayFrame probe;
+    probe.battle=isBattleScreen(document.header.type);
+    for(auto& side:probe.sides)side.noteCount=1;
+    const auto playClock=[&](int timer) {
+        return usesPlayClock(timer)||(probe.battle&&(timer==43||timer==45||timer==49||timer==144));
+    };
     for(std::size_t order=0;order<model->sources.size();++order) {
         auto& source=model->sources[order];
         if(model->noteOrder==order)next->noteOrder=next->layers.size();
@@ -1293,7 +1358,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             (source.values[4]==1&&source.values[6]>1)||(source.values[5]==1&&source.values[7]>1));
         if(source.destinations.empty()&&!body) {warn(location,"SRC_IMAGE has no valid DST_IMAGE"); continue;}
         if(source.kind==LayerKind::BarGraph&&!(select&&SelectFrame{}.graph(source.parameters[0]))&&
-           !(play&&PlayFrame{}.graph(source.parameters[0]))) {
+           !(play&&probe.graph(source.parameters[0]))) {
             warn(location,"Unsupported bar graph: "+std::to_string(source.parameters[0]));continue;
         }
         // Play number 65 is the effector, which Soluthm lacks: it stays blank.
@@ -1310,12 +1375,12 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
            !(resultScreen&&(resultExComparison(source.parameters[0])||resultTargetNumber(source.parameters[0])||
                             resultOnlyNumber(source.parameters[0])||playCountNumber(source.parameters[0])||
                             IrRankingView::isLr2ResultNumber(source.parameters[0])))&&
-           !(!playOnlyNumber(source.parameters[0])&&PlayFrame{}.number(source.parameters[0]))) {
+           !(!playOnlyNumber(source.parameters[0])&&probe.number(source.parameters[0]))) {
             warn(location,"Unsupported number reference: "+std::to_string(source.parameters[0]));continue;
         }
         if(source.kind==LayerKind::Button) {
             const int id=source.parameters[0];
-            if(select?!(selectButton(id)&&(keyConfig||!SelectFrame::isKeyConfigButton(id))):!((play||resultScreen)&&PlayFrame{}.buttonState(id))) {
+            if(select?!(selectButton(id)&&(keyConfig||!SelectFrame::isKeyConfigButton(id))):!((play||resultScreen)&&probe.buttonState(id))) {
                 warn(location,std::string(select?"Unsupported select button: ":"Unsupported play button: ")+std::to_string(id));continue;
             }
         }
@@ -1334,7 +1399,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                 warn(location,"Unsupported DST_IMAGE blend drawn as alpha: "+std::to_string(source.blend));
             source.blend=drawnBlend(source.blend);
         }
-        if(!(play?usesPlayClock(source.timer):usesPreviewClock(source.timer))&&
+        if(!(play?playClock(source.timer):usesPreviewClock(source.timer))&&
            !(select&&selectTimer(source.timer))&&!(resultScreen&&resultTimer(source.timer))&&!(decide&&decideTimer(source.timer))) {
             warn(location,"Unsupported destination timer: "+std::to_string(source.timer)); continue;
         }
@@ -1344,7 +1409,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
             if(condition==std::numeric_limits<int>::min()) {visible=false; break;}
             if(resultScreen&&IrRankingView::isOption(std::abs(condition)))continue; // decided as the screen draws
             if(select&&SelectFrame{}.option(std::abs(condition)).has_value())continue;
-            if(play&&PlayFrame{}.option(std::abs(condition)).has_value())continue;
+            if(play&&probe.option(std::abs(condition)).has_value())continue;
             const auto found=document.optionValues.find(std::abs(condition));
             if(found==document.optionValues.end()) {
                 warn(location,"DST_IMAGE condition unavailable in preview: "+std::to_string(condition));
@@ -1420,7 +1485,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const auto grid=solid||transparent?std::optional(ImageGrid{0,0,1,1,1,1}):
             imageGrid(source,static_cast<int>(pixels.width),static_cast<int>(pixels.height));
         if(!grid) {warn(location,"SRC_IMAGE rectangle or sprite grid exceeds image bounds"); continue;}
-        if(!(play?usesPlayClock(source.values[9]):usesPreviewClock(source.values[9]))&&
+        if(!(play?playClock(source.values[9]):usesPreviewClock(source.values[9]))&&
            !(select&&selectTimer(source.values[9]))&&!(resultScreen&&resultTimer(source.values[9]))&&
            !(decide&&decideTimer(source.values[9]))) {
             warn(location,"SRC_IMAGE gameplay timer is inactive; showing its first sprite frame");
@@ -1957,12 +2022,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     for(int side=0;side<2;++side) {
         const auto* judge=judges[static_cast<std::size_t>(side)]=judgeLayer(LayerKind::Judge,side);
         const auto& anchor=anchors[static_cast<std::size_t>(side)]=judge?sample(*judge):std::nullopt;
-        if(!drawable(anchor)||judge->source.parameters[0]==1||play->combo<=0)continue;
+        if(!drawable(anchor)||judge->source.parameters[0]==1||play->comboOf(side)<=0)continue;
         if(const auto* combo=judgeLayer(LayerKind::Combo,side)) {
             const auto frame=sample(*combo);
             const int cells=combo->grid.columns*combo->grid.rows;
             if(drawable(frame)&&(cells%10==0||cells%11==0)) {
-                const int digits=digitCount(play->combo,std::clamp(combo->source.parameters[2],1,15));
+                const int digits=digitCount(play->comboOf(side),std::clamp(combo->source.parameters[2],1,15));
                 judgeShifts[static_cast<std::size_t>(side)]=std::max(0.f,(frame->width+combo->source.parameters[4]*scale)*digits)*.5f;
             }
         }
@@ -2527,16 +2592,17 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(!play)continue;
             const int count=layer.grid.columns*layer.grid.rows;
             if(count<4)continue;
-            const int lit=static_cast<int>(std::clamp(play->gauge,0.,100.)/2);
+            const int lit=static_cast<int>(std::clamp(play->gaugeOf(source.side),0.,100.)/2);
+            const bool hard=play->hardGaugeOf(source.side);
             for(int segment=0;segment<50;++segment) {
-                const int color=play->hardGauge||segment>=40?0:1;
+                const int color=hard||segment>=40?0:1;
                 cell(left+segment*source.parameters[0]*scale,top,color+(segment<lit?0:2));
             }
         } else if(source.kind==LayerKind::Number||source.kind==LayerKind::Combo) {
             const bool combo=source.kind==LayerKind::Combo;
             const auto* numbers=play?play:select?&select->song.numbers:impl_->screen?&impl_->screen->numbers:nullptr;
             if(!numbers)continue;
-            auto value=combo?std::optional(numbers->combo):numbers->number(source.parameters[0]);
+            auto value=combo?std::optional(numbers->comboOf(source.side)):numbers->number(source.parameters[0]);
             if(select&&IrRankingView::isLr2SelectNumber(source.parameters[0])) {
                 // These IDs are FAST/SLOW counts elsewhere, so a blank ranking must not fall back to them.
                 if(!select->songSelected)continue;

@@ -242,7 +242,7 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
 //  - L-ASSIST is BATTLE with the scratch notes played as BGM, so neither side has a scratch to turn
 //    (beatoraja's "BATTLE AS").
 // BATTLE and L-ASSIST are assists: such a play is not a record. The lane options come after, on the arranged chart.
-enum class DpOption : int { Off, Flip, Battle, LAssist, Count };
+enum class DpOption : int { Off, Flip, Battle, LAssist, Ghost, Count };
 inline constexpr int dpOptionCount = static_cast<int>(DpOption::Count);
 
 inline DpOption dpOptionFromInt(int value) noexcept {
@@ -253,6 +253,7 @@ inline const wchar_t* dpOptionName(DpOption option) noexcept {
     case DpOption::Flip: return L"FLIP";
     case DpOption::Battle: return L"BATTLE";
     case DpOption::LAssist: return L"L-ASSIST";
+    case DpOption::Ghost: return L"G-BATTLE"; // leaves the chart alone; the host faces a saved replay
     default: return L"OFF";
     }
 }

@@ -233,6 +233,24 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             frame.bomb[skin]=age(state.bomb[lane]);
             frame.hold[skin]=gHolds[lane].active()?std::max(0.,(judgePlayhead()-gHolds[lane].startSeconds())*1000):-1;
         }
+        // A ghost battle: the 2P lanes, judge letters and gauge play back what the ghost did.
+        const bool ghost=gGhost&&!gGhostTimeline.empty()&&soluthm::skin::lr2::isBattleScreen(state.type);
+        if(ghost) {
+            gGhostTimeline.seek(gPlayhead);
+            for(std::size_t lane=0;lane<bms::ghostLaneCount;++lane) {
+                const int mapped=soluthm::skin::lr2::lr2Lane(state.type,static_cast<int>(lane+8));
+                if(mapped<0)continue;
+                const auto skin=static_cast<std::size_t>(mapped);
+                const auto& played=gGhostTimeline.lane(lane);
+                frame.keyOn[skin]=played.pressed?age(played.keyOn):-1;
+                frame.keyOff[skin]=played.pressed?-1:age(played.keyOff);
+                frame.bomb[skin]=age(played.bomb);
+                frame.hold[skin]=played.hold.active()?std::max(0.,(judgePlayhead()-played.hold.startSeconds())*1000):-1;
+            }
+            const auto& now=gGhostTimeline.state();
+            frame.judge2P=hideJudge?-1:now.judge;
+            frame.judgementAge2P=frame.judge2P<0?-1:age(now.judgeAt);
+        }
         frame.combo=static_cast<int>(gFeedback.combo());
         frame.maxCombo=static_cast<int>(gFeedback.maxCombo());
         for(std::size_t grade=0;grade<frame.judgementCounts.size();++grade)
@@ -299,6 +317,32 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
         frame.keys=soluthm::skin::lr2::playKeys(state.type);
+        frame.battle=soluthm::skin::lr2::isBattleScreen(state.type);
+        frame.ghost=ghost;
+        // The two panels: the copies of a BATTLE chart, or in a ghost battle the player and the ghost.
+        const BattleTally::Side mine{gResultScore,static_cast<int>(gFeedback.combo()),static_cast<int>(gFeedback.maxCombo())};
+        if(frame.battle)
+            for(int index=0;index<2;++index) {
+                const auto& tally=!ghost?gBattleTally.side(index):index==0?mine:gGhostTimeline.state().side;
+                auto& side=frame.sides[static_cast<std::size_t>(index)];
+                auto& fullComboAt=state.sideFullComboAt[static_cast<std::size_t>(index)];
+                if(fullComboAt<0&&tally.fullCombo())fullComboAt=gPlayhead;
+                side.judgementCounts=tally.score.judgementCounts();
+                side.emptyPoors=tally.score.emptyPoorCount();
+                side.combo=tally.combo;side.maxCombo=tally.maxCombo;
+                side.points=tally.score.value()/5;
+                side.exScore=tally.score.exScore();
+                side.noteCount=tally.score.noteCount();
+                side.judgedNotes=tally.judgedNotes();
+                side.fullComboAge=age(fullComboAt);
+            }
+        if(ghost) {
+            const auto& now=gGhostTimeline.state();
+            auto& side=frame.sides[1];
+            side.gauge=now.gauge;side.hardGauge=now.hardGauge;
+            side.gaugeIncreaseAge=age(now.gaugeUpAt);side.gaugeMaxAge=age(now.gaugeFullAt);
+            frame.fastSlow[1]=now.fastSlow;
+        }
         frame.hasBga=gPractice.enabled||!chart.bga.empty()||!chart.fallbackVideo.empty(); // the practice setup uses the box
         frame.bgaEnabled=(gPractice.enabled||bgaShownBrightness()>0)&&!gLr2PlayScene->disablesBga();
         frame.bgaButton=gBgaBrightness<=0?0:gBgaAutoOnly?2:1;
@@ -544,7 +588,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         double headY=noteY(distance);
         RECT tapBounds=noteBounds;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(lr2Lanes&&!note.longNote()&&note.lane>=0&&note.lane<8) {
+        if(lr2Lanes&&!note.longNote()&&note.lane>=0&&note.lane<16) {
             const auto& lane=(*lr2Lanes)[note.lane];
             baseNoteHeight=lane.noteHeight;
             headY+=lane.noteBottom-normalJudgeY-lane.noteHeight;
@@ -653,6 +697,30 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         if(*it>=chart.notes.size() || !drawNote(chart.notes[*it]))it=gLingeringLongNotes.erase(it);
         else {++visibleNotes;++it;}
     }
+    // A ghost battle draws the chart again on the 2P lanes, as far as the ghost has not played it.
+    bool ghostNotes=false;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    ghostNotes=lr2Lanes&&gGhost&&!gGhostTimeline.empty();
+#endif
+    if(ghostNotes) {
+        gGhostTimeline.seek(gPlayhead);
+        const auto drawGhost=[&](std::size_t i) {
+            if(chart.notes[i].lane>=8||!gGhostTimeline.noteShown(i))return;
+            auto copy=chart.notes[i];copy.lane+=8;
+            drawNote(copy);
+        };
+        for (auto it = firstNote; it != chart.notes.end(); ++it) {
+            if (!fullScan && playScrollPosition(chart, it->timeSeconds) > lastVisiblePosition) break;
+            drawGhost(static_cast<size_t>(it - chart.notes.begin()));
+        }
+        if (!fullScan) // long notes whose head has passed, as above
+            for (auto entry = std::lower_bound(gLongNoteIndex.entries.begin(), gLongNoteIndex.entries.end(), firstVisiblePosition,
+                     [&](const auto& item, double position) { return playScrollPosition(chart, item.latestTail) < position; });
+                 entry != gLongNoteIndex.entries.end() && entry->index < static_cast<size_t>(firstNote - chart.notes.begin()); ++entry) {
+                const auto& note = chart.notes[entry->index];
+                if (playScrollPosition(chart, note.timeSeconds + note.lengthSeconds) >= firstVisiblePosition) drawGhost(entry->index);
+            }
+    }
     auto firstMine = chart.mines.begin(), lastMine = chart.mines.end();
     if (!fullScan && firstMine != lastMine) {
         double margin = tallestNote;
@@ -666,10 +734,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         lastMine = std::upper_bound(firstMine, lastMine, scrollPosition + reach,
             [&](double position, const auto& mine) { return position < playScrollPosition(chart, mine.timeSeconds); });
     }
-    for (auto it = firstMine; it != lastMine; ++it) {
-        const size_t i = static_cast<size_t>(it - chart.mines.begin());
-        const auto& mine = *it;
-        if (i < gMineHit.size() && gMineHit[i]) continue;
+    const auto drawMine=[&](const bms::MineNote& mine) {
         double y=noteY((playScrollPosition(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
         int height=defaultNoteHeight;
         if(beatorajaPlay&&mine.lane>=0&&mine.lane<16){
@@ -678,29 +743,32 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         }
         RECT clip=noteBounds;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(lr2Lanes&&mine.lane>=0&&mine.lane<8) {
+        if(lr2Lanes&&mine.lane>=0&&mine.lane<16) {
             const auto& geometry=(*lr2Lanes)[mine.lane];
             height=geometry.noteHeight;
             y+=geometry.noteBottom-normalJudgeY-height;
             if(!reverse)clip.bottom=std::min(clip.bottom,static_cast<LONG>(judgeY+geometry.noteBottom-normalJudgeY));
         }
 #endif
-        if(y+height<top || y>fieldBottom)continue;
+        if(y+height<top || y>fieldBottom)return;
         const int left=layout.left(mine.lane),right=layout.right(mine.lane);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(lr2Note(mine.lane,PlayNotePart::Mine,left,y,right,y+height,clip,1))continue;
+        if(lr2Note(mine.lane,PlayNotePart::Mine,left,y,right,y+height,clip,1))return;
 #endif
         if (!useNoteImages || !drawNoteImage(dc, gNoteImages.find(NotePart::Mine, false, -1, 0, beatorajaPlay?mine.lane:-1),
             left,y,right,y+height,clip)) {
             fillGameRectSubpixel(dc,left,y,right,y+height,RGB(255,48,96),clip);
         }
+    };
+    for (auto it = firstMine; it != lastMine; ++it) {
+        const size_t i = static_cast<size_t>(it - chart.mines.begin());
+        if (i >= gMineHit.size() || !gMineHit[i]) drawMine(*it);
+        // The ghost's copy goes once the song has passed it.
+        if (ghostNotes && it->lane < 8 && it->timeSeconds > judgePlayhead()) { auto copy=*it; copy.lane+=8; drawMine(copy); }
     }
     // Held notes must be drawn independently of the start-time visibility range:
     // their head can be many seconds in the past while the tail is still above us.
-    for (size_t lane = 0; lane < gHolds.size(); ++lane) {
-        const auto& hold = gHolds[lane];
-        if (!hold.active()) continue;
-        const auto& note = chart.notes[hold.noteIndex()];
+    const auto drawHeld=[&](const bms::Note& note,const LongNoteHold& hold) {
         const int x = layout.left(note.lane);
         const int right = layout.right(note.lane);
         const double tailY=noteY((playScrollPosition(chart,note.timeSeconds+note.lengthSeconds)-scrollPosition)*pixelsPerSecond);
@@ -712,7 +780,16 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         drawLongNote(note.lane,x, right, judgeY, imageTail, height, std::min(clippedTail, double(judgeY)),
             std::max(clippedTail,double(judgeY)),color,useNoteImages,useNoteImages&&bms::isScratchLane(chart,note.lane),
             colorIndex,1.0f,&hold,note.mode==bms::LongNoteMode::HCN);
-    }
+    };
+    for (const auto& hold : gHolds)
+        if (hold.active()) drawHeld(chart.notes[hold.noteIndex()],hold);
+    if (ghostNotes)
+        for (size_t lane = 0; lane < bms::ghostLaneCount; ++lane) {
+            const auto& hold = gGhostTimeline.lane(lane).hold;
+            if (!hold.active()) continue;
+            auto copy=chart.notes[hold.noteIndex()];copy.lane+=8;
+            drawHeld(copy,hold);
+        }
     // A cleanly released long note keeps its remaining body, inactive, until the tail reaches the line.
     for(auto it=gReleasedLongNotes.begin();it!=gReleasedLongNotes.end();) {
         if(*it>=chart.notes.size()){it=gReleasedLongNotes.erase(it);continue;}

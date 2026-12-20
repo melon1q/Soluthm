@@ -9,12 +9,14 @@
 #include <vector>
 
 namespace soluthm::skin::lr2 {
-enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7, KeyConfig=8, SkinSelect=9, SoundSet=10, CourseResult=15 };
+enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7, KeyConfig=8, SkinSelect=9, SoundSet=10, Play7Battle=12, Play5Battle=13, CourseResult=15 };
 // A song's result and a whole course's result read the same commands and answer the same values.
 constexpr bool isResultScreen(int type) noexcept {return type==7||type==15;}
 // The skin select screen is a select screen without song bars: the same buttons, texts, sliders and cursor.
 constexpr bool isSelectScreen(int type) noexcept {return type==5||type==8||type==9;}
-constexpr bool isPlayScreen(int type) noexcept {return type>=0&&type<=4;}
+// The 7KEY and 5KEY BATTLE play screens: the 14KEY / 10KEY lanes with a 1P and a 2P panel.
+constexpr bool isBattleScreen(int type) noexcept {return type==12||type==13;}
+constexpr bool isPlayScreen(int type) noexcept {return (type>=0&&type<=4)||isBattleScreen(type);}
 // LR2 note lanes: 0 is the 1P scratch, 1-7 its keys, 10 the 2P scratch and 11-17 its keys.
 // 9KEY uses 1-9 for its nine buttons.
 inline constexpr int maxPlayLanes=20;
@@ -28,8 +30,8 @@ constexpr bool playLaneUsed(int type,int lane) noexcept {
     switch(type) {
         case 0: return lane>=0&&lane<=7;
         case 1: return lane>=0&&lane<=5;
-        case 2: return (lane>=0&&lane<=7)||(lane>=10&&lane<=17);
-        case 3: return (lane>=0&&lane<=5)||(lane>=10&&lane<=15);
+        case 2: case 12: return (lane>=0&&lane<=7)||(lane>=10&&lane<=17);
+        case 3: case 13: return (lane>=0&&lane<=5)||(lane>=10&&lane<=15);
         case 4: return lane>=1&&lane<=9;
     }
     return false;
@@ -46,12 +48,13 @@ constexpr int lr2Lane(int type,int lane) noexcept {
     const int mapped=type==4?lane+1:lane/8*10+lane%8;
     return playLaneUsed(type,mapped)?mapped:-1;
 }
-// The side (0 = 1P, 1 = 2P) whose judgement a Soluthm lane shows; only double play has a 2P side.
-constexpr int lr2Side(int type,int lane) noexcept {return (type==2||type==3)&&lane>=8?1:0;}
-// Keys of the play type: 7, 5, 14, 10 or 9, or 0.
+// The side (0 = 1P, 1 = 2P) whose judgement a Soluthm lane shows; only double play and battle have a 2P side.
+constexpr int lr2Side(int type,int lane) noexcept {return (type==2||type==3||isBattleScreen(type))&&lane>=8?1:0;}
+// Keys of the play type: 7, 5, 14, 10 or 9, or 0. A battle screen plays a 7KEY or 5KEY chart.
 constexpr int playKeys(int type) noexcept {
     constexpr int keys[]{7,5,14,10,9};
-    return isPlayScreen(type)?keys[type]:0;
+    if(isBattleScreen(type))return type==12?7:5;
+    return type>=0&&type<=4?keys[type]:0;
 }
 // Strings are UTF-8 after strict Windows-31J decoding; fields include the #word.
 struct Command {

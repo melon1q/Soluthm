@@ -801,7 +801,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
         std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
         std::pair{42,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{43,bms::beatorajaLaneOptionCell(gLaneOption2P)},
         std::pair{344,bms::beatorajaLaneOptionCell(gLaneOption)},std::pair{345,bms::beatorajaLaneOptionCell(gLaneOption2P)},
-        std::pair{54,static_cast<int>(gDpOption)},std::pair{78,gGaugeAutoShift},std::pair{341,gGaugeShiftBottom},
+        std::pair{54,gDpOption==bms::DpOption::Ghost?0:static_cast<int>(gDpOption)},std::pair{78,gGaugeAutoShift},std::pair{341,gGaugeShiftBottom},
         // beatoraja's BGA cells are ON, AUTO, OFF (Config.BGA_ON 0, BGA_AUTO 1, BGA_OFF 2), not LR2's OFF, ON, AUTOPLAY.
         std::pair{55,static_cast<int>(gHiSpeedFix)},std::pair{72,gBgaBrightness<=0?2:gBgaAutoOnly?1:0},
         // beatoraja's 75 is an OFF / ON switch; SUGGEST and REALTIME both show as ON.
@@ -1342,12 +1342,13 @@ void pressLr2OptionButton(int id,bool increment) {
             postSetting(ID_LANE_OPTION_2P,(static_cast<int>(gLaneOption2P)+(increment?1:bms::laneOptionCount-1))%bms::laneOptionCount);
             break;
         case 44: postSetting(ID_AUTO_SCRATCH,gAutoScratch?0:1);break;
-        // LR2 has two buttons for the DP option: FLIP (54) on / off, and BATTLE (56) off, BATTLE, L-ASSIST.
+        // LR2 has two buttons for the DP option: FLIP (54) on / off, and BATTLE (56) off, BATTLE, L-ASSIST, G-BATTLE.
         case 54: postSetting(ID_DP_OPTION,static_cast<int>(gDpOption==bms::DpOption::Flip?bms::DpOption::Off:bms::DpOption::Flip));break;
         case 56: {
             const auto next=gDpOption==bms::DpOption::Battle?(increment?bms::DpOption::LAssist:bms::DpOption::Off):
-                gDpOption==bms::DpOption::LAssist?(increment?bms::DpOption::Off:bms::DpOption::Battle):
-                increment?bms::DpOption::Battle:bms::DpOption::LAssist;
+                gDpOption==bms::DpOption::LAssist?(increment?bms::DpOption::Ghost:bms::DpOption::Battle):
+                gDpOption==bms::DpOption::Ghost?(increment?bms::DpOption::Off:bms::DpOption::LAssist):
+                increment?bms::DpOption::Battle:bms::DpOption::Ghost;
             postSetting(ID_DP_OPTION,static_cast<int>(next));
             break;
         }
@@ -1594,9 +1595,12 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     case 341:
         postSetting(ID_GAUGE_SHIFT_BOTTOM,(gGaugeShiftBottom+(forward?1:gaugeShiftBottomCount-1))%gaugeShiftBottomCount);
         break;
-    case 54: // beatoraja: one button over all four
-        postSetting(ID_DP_OPTION,(static_cast<int>(gDpOption)+(forward?1:bms::dpOptionCount-1))%bms::dpOptionCount);
+    case 54: { // beatoraja: one button over its four (it has no G-BATTLE)
+        constexpr int choices=static_cast<int>(bms::DpOption::Ghost);
+        const int current=gDpOption==bms::DpOption::Ghost?0:static_cast<int>(gDpOption);
+        postSetting(ID_DP_OPTION,(current+(forward?1:choices-1))%choices);
         break;
+    }
     case 301:if(saveBeatorajaExtraTool(L"ExpandJudge",!gExpandJudge)){gExpandJudge=!gExpandJudge;setStatus(gExpandJudge?L"EXPAND JUDGE ON (기록되지 않음)":L"EXPAND JUDGE OFF");}break;
     case 303:if(saveBeatorajaExtraTool(L"JudgeArea",!gJudgeArea)){gJudgeArea=!gJudgeArea;setStatus(gJudgeArea?L"JUDGE AREA ON":L"JUDGE AREA OFF");}break;
     case 350:{

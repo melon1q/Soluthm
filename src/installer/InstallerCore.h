@@ -261,13 +261,14 @@ inline bool removeUserData(const fs::path& settings, std::wstring& error) {
 // ---- one-time settings ---------------------------------------------------------------------------
 struct Lr2Slot { const wchar_t* key; soluthm::skin::lr2::ScreenType type; };
 // The [LR2Skin] keys of Lr2SkinSettings.inl.
-inline constexpr std::array<Lr2Slot, 12> lr2Slots{{
+inline constexpr std::array<Lr2Slot, 14> lr2Slots{{
     {L"Select", soluthm::skin::lr2::ScreenType::Select}, {L"Decide", soluthm::skin::lr2::ScreenType::Decide},
     {L"Play7", soluthm::skin::lr2::ScreenType::Play7Key}, {L"Play5", soluthm::skin::lr2::ScreenType::Play5Key},
     {L"Play14", soluthm::skin::lr2::ScreenType::Play14Key}, {L"Play10", soluthm::skin::lr2::ScreenType::Play10Key},
     {L"Play9", soluthm::skin::lr2::ScreenType::Play9Key}, {L"Result", soluthm::skin::lr2::ScreenType::Result},
     {L"SoundSet", soluthm::skin::lr2::ScreenType::SoundSet}, {L"CourseResult", soluthm::skin::lr2::ScreenType::CourseResult},
-    {L"SkinSelect", soluthm::skin::lr2::ScreenType::SkinSelect}, {L"KeyConfig", soluthm::skin::lr2::ScreenType::KeyConfig}}};
+    {L"SkinSelect", soluthm::skin::lr2::ScreenType::SkinSelect}, {L"KeyConfig", soluthm::skin::lr2::ScreenType::KeyConfig},
+    {L"Play7Battle", soluthm::skin::lr2::ScreenType::Play7Battle}, {L"Play5Battle", soluthm::skin::lr2::ScreenType::Play5Battle}}};
 
 enum class SkinChoice { Keep, BundledLr2, Soluthm, Theme };
 
@@ -374,17 +375,17 @@ inline std::wstring encodeSkinPath(const fs::path& path) {
 }
 
 // The skin file for each slot. A theme covers the screens it has; the game's own screens it lacks
-// come from the bundled skin.
-inline std::array<fs::path, 12> resolveSkins(const fs::path& installFolder, SkinChoice choice, const std::wstring& theme) {
+// come from the bundled skin. Battle screens are only ever chosen by the player, as in the game.
+inline std::array<fs::path, lr2Slots.size()> resolveSkins(const fs::path& installFolder, SkinChoice choice, const std::wstring& theme) {
     namespace lr2 = soluthm::skin::lr2;
-    std::array<fs::path, 12> files;
+    std::array<fs::path, lr2Slots.size()> files;
     if (choice != SkinChoice::BundledLr2 && choice != SkinChoice::Theme) return files;
     const auto skinRoot = installFolder / L"Assets" / L"Skins", themeRoot = installFolder / L"Theme";
     const auto bundled = lr2::findSkins(skinRoot);
     const auto themes = choice == SkinChoice::Theme ? lr2::findSkins(themeRoot) : std::vector<lr2::SkinEntry>{};
     for (std::size_t i = 0; i < lr2Slots.size(); ++i) {
         const int type = static_cast<int>(lr2Slots[i].type);
-        if (choice == SkinChoice::Theme) files[i] = lr2::themeSkin(themes, {themeRoot}, theme, type, {});
+        if (choice == SkinChoice::Theme && !lr2::isBattleScreen(type)) files[i] = lr2::themeSkin(themes, {themeRoot}, theme, type, {});
         if (files[i].empty() && type <= static_cast<int>(lr2::ScreenType::Result))
             files[i] = lr2::themeSkin(bundled, {skinRoot}, L"Lr2Default", type, {});
     }
@@ -394,7 +395,7 @@ inline std::array<fs::path, 12> resolveSkins(const fs::path& installFolder, Skin
 // Writes the chosen settings in one replacement of the file. False when the game is running or the
 // file cannot be written; nothing is changed then.
 inline bool applySettings(const fs::path& settings, const fs::path& installFolder, const Setup& setup, std::wstring& error) {
-    std::array<fs::path, 12> skins;
+    std::array<fs::path, lr2Slots.size()> skins;
     try {
         skins = resolveSkins(installFolder, setup.skin, setup.theme);
     } catch (const std::exception&) { error = L"스킨 폴더를 읽지 못했습니다."; return false; }
