@@ -62,6 +62,7 @@ bool skinGearForMode(int gearMode);
 #include "ScrollTimeline.h"
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
+#include "CustomRandom.h"
 #include "SongLibrary.h"
 #include "SharedStartupSettings.h"
 #include "UpdateLaunch.h"
@@ -497,7 +498,8 @@ HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
 bool gReflexRequested = false;
 bool gLatencyInputPump = false;
-std::array<HWND, 8> gCategoryButtons{}; // the 8th, Player, exists only in the new settings screen
+constexpr int customRandomSettingsCategory = 8;
+std::array<HWND, customRandomSettingsCategory + 1> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;
 std::unordered_map<HWND, RECT> gSettingsControlRects;
@@ -845,6 +847,9 @@ std::unordered_map<size_t, Lr2ChartSummary> gLr2ChartSummaries;
 int gLnChoice{}, gLampFilter = -1;
 std::filesystem::path gOriginalRecords;
 std::filesystem::path gSettingsFile;
+bms::ui::CustomRandomFilters gCustomRandom;
+constexpr wchar_t customRandomName[] = L"Custom Random";
+std::wstring gCustomRandomTitle = customRandomName;
 int gGreenTarget{};
 double gEffectiveSpeed=1;
 bool gNoMine{},gLegacy{},gNormalizePlay{},gNormalizePreview{};
@@ -1518,8 +1523,32 @@ void resetLaneKeys(int mode) {
     else { gKeyProfiles.keys[mode] = defaults.keys[mode]; gKeyProfiles.save(gSettingsFile, mode); }
 }
 
+void loadCustomRandomSettings() {
+    constexpr auto section = L"CustomRandom";
+    const auto read = [&](const wchar_t* key, int defaultValue) {
+        return static_cast<int>(GetPrivateProfileIntW(section, key, defaultValue, gSettingsFile.c_str()));
+    };
+    gCustomRandom = {};
+    auto& filters = gCustomRandom;
+    filters.level = {read(L"LevelEnabled", 0) != 0, std::clamp(read(L"LevelMin", 0), 0, filters.maxLevel),
+        std::clamp(read(L"LevelMax", 12), 0, filters.maxLevel)};
+    filters.duration = {read(L"DurationEnabled", 0) != 0, std::clamp(read(L"DurationMin", 0), 0, filters.maxSeconds),
+        std::clamp(read(L"DurationMax", 180), 0, filters.maxSeconds)};
+    if (filters.level.minimum > filters.level.maximum) std::swap(filters.level.minimum, filters.level.maximum);
+    if (filters.duration.minimum > filters.duration.maximum) std::swap(filters.duration.minimum, filters.duration.maximum);
+    wchar_t artist[filters.maxArtistLength + 2]{};
+    GetPrivateProfileStringW(section, L"Artist", L"", artist, static_cast<DWORD>(std::size(artist)), gSettingsFile.c_str());
+    if (artist[0] == L':') filters.artist = artist + 1;
+    filters.artistEnabled = read(L"ArtistEnabled", 0) != 0 && !filters.artist.empty();
+    filters.favoriteEnabled = read(L"FavoriteEnabled", 0) != 0;
+    filters.favorite = read(L"Favorite", 1) != 0;
+    gCustomRandomTitle = filters.title();
+    if (gCustomRandomTitle.empty()) gCustomRandomTitle = customRandomName;
+}
+
 void loadDisplaySettings() {
     if (gSettingsFile.empty()) return;
+    loadCustomRandomSettings();
     const auto startup=soluthm::readStartupSettings(gSettingsFile);
     gBrowseBackgroundMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Background", 2, gSettingsFile.c_str())), 0, 3);
     gKeyModeFilter = bms::keyModeFilterFromInt(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"KeyMode", 0, gSettingsFile.c_str())));
@@ -2404,6 +2433,18 @@ int selectedIndex() {
     return gSongSelection.selectedChartIndex();
 }
 
+bool isCustomRandomListRow(int row) {
+    LVITEMW item{};
+    item.mask = LVIF_PARAM;
+    item.iItem = row;
+    return row >= 0 && ListView_GetItem(gList, &item) && item.lParam == bms::ui::customRandomSelectRowId;
+}
+
+std::wstring customRandomListLabel() {
+    return gCustomRandomTitle == customRandomName ? gCustomRandomTitle :
+        std::wstring(customRandomName) + L" · " + gCustomRandomTitle;
+}
+
 void saveLibraryNavigation(){const int i=selectedIndex();gSongFolders.save(i>=0&&i<int(gCharts.size())?gCharts[size_t(i)].path:std::filesystem::path{});}
 int restoreLibraryChart(const std::filesystem::path& selected){
     const auto& groups=gSongSelection.groups();for(size_t i=0;i<groups.size();++i)for(size_t v=0;v<groups[i].chartIndices.size();++v)if(gCharts[groups[i].chartIndices[v]].path==selected){gSongSelection.selectGroup(int(i));gSongSelection.cycleSelectedVariant(int(v)-int(groups[i].selectedVariant));return int(i);}return -1;
@@ -2873,8 +2914,10 @@ void rebuildSongRows(int preferred = -1) {
     // Every song folder (not the ROOT list, a table, the same-folder view or the hidden files) offers a
     // RANDOM row ahead of its songs; it picks one of the songs listed below and plays it.
     if (!shown.empty() && !sameFolder && !inTable && !inCourses && !inVirtualFolder && gSettingsFolder < 0 && !gShowHiddenCharts &&
-        !gSongFolders.isRoot() && (gLibrarySources.configured() ? !gLibrarySources.roots.empty() : !gCurrentFolder.empty()))
+        !gSongFolders.isRoot() && (gLibrarySources.configured() ? !gLibrarySources.roots.empty() : !gCurrentFolder.empty())) {
         folderRow(bms::ui::randomSelectRowId, L"RANDOM");
+        folderRow(bms::ui::customRandomSelectRowId, customRandomListLabel());
+    }
     for (const size_t i : shown) {
         if (static_cast<int>(i) == preferred) selectedRow = ListView_GetItemCount(gList);
         insertSongRow(i);
@@ -2910,15 +2953,29 @@ void rebuildSongRows(int preferred = -1) {
 }
 
 // Pick a row from the current list. The RANDOM row also starts it through the normal playback path.
-bool startRandomSelectedSong(bool playImmediately = true) {
+bool startRandomSelectedSong(bool playImmediately = true, bool custom = false) {
     std::vector<int> songRows;
     const int count=ListView_GetItemCount(gList);
     const auto& groups=gSongSelection.groups();
+    const auto artistQuery = custom && gCustomRandom.artistEnabled ? bms::toLower(gCustomRandom.artist) : std::wstring{};
     for(int row=0;row<count;++row){
         LVITEMW item{};item.mask=LVIF_PARAM;item.iItem=row;
-        if(ListView_GetItem(gList,&item)&&item.lParam>=0&&size_t(item.lParam)<groups.size()&&!groups[size_t(item.lParam)].chartIndices.empty())songRows.push_back(row);
+        if(!ListView_GetItem(gList,&item)||item.lParam<0||size_t(item.lParam)>=groups.size())continue;
+        const auto& group = groups[size_t(item.lParam)];
+        if (group.chartIndices.empty()) continue;
+        if (custom) {
+            const auto& chart = gCharts[group.chartIndices[group.selectedVariant]];
+            if (!chart.playable || !bms::gameplayModeAllowed(chart) ||
+                !gCustomRandom.matches(chart, gCustomRandom.favoriteEnabled && isFavoriteChart(chart), artistQuery)) continue;
+        }
+        songRows.push_back(row);
     }
-    if(songRows.empty()){setStatus(L"이 폴더에는 무작위로 고를 수 있는 곡이 없습니다.");return true;}
+    if(songRows.empty()){
+        const auto message = custom ? L"커스텀 랜덤 조건에 맞는 채보가 없습니다." : L"이 폴더에는 무작위로 고를 수 있는 곡이 없습니다.";
+        if (custom && selectSkinOnScreen()) MessageBoxW(gWindow, message, customRandomName, MB_OK | MB_ICONINFORMATION);
+        else setStatus(message);
+        return true;
+    }
     static std::mt19937 generator{std::random_device{}()};
     const int pick=songRows[std::uniform_int_distribution<size_t>(0,songRows.size()-1)(generator)];
     gSongFolders.remember(pick);
@@ -2948,7 +3005,8 @@ bool navigateSongFolder(bool back=false) {
         return true;
     }
     if(!back&&(row<0||!ListView_GetItem(gList,&item)||item.lParam>=0))return false;
-    if(!back&&item.lParam==bms::ui::randomSelectRowId)return startRandomSelectedSong();
+    if(!back&&bms::ui::isRandomSelectRow(static_cast<int>(item.lParam)))
+        return startRandomSelectedSong(true, item.lParam == bms::ui::customRandomSelectRowId);
     gSongFolders.remember(std::max(0,row));
     const int id=back?-1:int(item.lParam);
     // Course rows and folders first: their IDs are below the level and table rows' too.
@@ -5987,13 +6045,13 @@ LRESULT handleCustomDraw(LPARAM lParam) {
                 fillRect(dc,bounds,selected?RGB(82,121,149):RGB(69,103,128));
                 SetTextColor(dc,RGB(242,246,250));
             }
-            if(groupIndex==bms::ui::randomSelectRowId&&!gLoading) // same violet as .random-select
+            if(bms::ui::isRandomSelectRow(groupIndex)&&!gLoading) // same violet as .random-select
                 fillRect(dc,bounds,selected?RGB(156,134,200):RGB(127,106,168));
             if(groupIndex==bms::ui::settingsRowId&&!gLoading) // same amber as .settings-entry
                 fillRect(dc,bounds,selected?RGB(244,205,120):RGB(214,169,85));
             wchar_t text[1024]{};ListView_GetItemText(gList,row,1,text,1024);
             std::wstring label=text[0]?text:L"Loading...";
-            if(!gLoading&&groupIndex==bms::ui::randomSelectRowId)label=L"[RND] "+label;
+            if(!gLoading&&bms::ui::isRandomSelectRow(groupIndex))label=L"[RND] "+label;
             else if(!gLoading&&groupIndex<=-3&&groupIndex>bms::ui::settingsItemRowBase)label=L"[DIR] "+label;
             else if(!gLoading&&groupIndex==-1)label=L"[..] "+label;
             DrawTextW(dc,label.c_str(),-1,&loading,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
@@ -6748,6 +6806,11 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 }
             }
         }
+    }
+    if (screen == ScreenKind::Select && index < 0 && !gLoading && !gStartupSplash &&
+        isCustomRandomListRow(ListView_GetNextItem(gList, -1, LVNI_SELECTED))) {
+        provider.setWide(BindingId::SongTitle, gCustomRandomTitle);
+        provider.setWide(BindingId::SongFullTitle, gCustomRandomTitle);
     }
     provider.endFrame();
     return true;

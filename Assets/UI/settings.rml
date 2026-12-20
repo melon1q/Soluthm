@@ -7,6 +7,7 @@
 <button id="nav-sound">소리</button>
 <button id="nav-keys">키 · 입력</button>
 <button id="nav-skin">스킨</button>
+<button id="nav-random">랜덤</button>
 <button id="nav-other">시스템</button>
 </div><div class="content" id="settings-content">
 
@@ -20,6 +21,22 @@
 <div class="row"><label for="summary-brightness">BGA 밝기</label><div class="ctl"><select id="summary-brightness"></select></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-summary-accuracy">낮은 판정 시 재시작 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="summary-accuracy"></select></div></div>
 <div class="description" id="help-text-summary-accuracy">선택한 판정보다 낮으면 곡을 다시 시작합니다.</div>
+</div>
+
+<div id="page-random" style="display:none">
+<h3>커스텀 랜덤</h3>
+<div class="row"><label for="random-level-enabled">레벨 범위</label><div class="ctl"><input id="random-level-enabled" type="checkbox" /></div></div>
+<div class="row"><label for="random-level-min">최소 레벨</label><div class="ctl"><input id="random-level-min" type="text" maxlength="4" /></div></div>
+<div class="row"><label for="random-level-max">최대 레벨</label><div class="ctl"><input id="random-level-max" type="text" maxlength="4" /></div></div>
+<div class="row"><label for="random-duration-enabled">곡 길이 (초)</label><div class="ctl"><input id="random-duration-enabled" type="checkbox" /></div></div>
+<div class="row"><label for="random-duration-min">최소 길이</label><div class="ctl"><input id="random-duration-min" type="text" maxlength="5" /></div></div>
+<div class="row"><label for="random-duration-max">최대 길이</label><div class="ctl"><input id="random-duration-max" type="text" maxlength="5" /></div></div>
+<div class="row"><label for="random-artist-enabled">작곡가</label><div class="ctl"><input id="random-artist-enabled" type="checkbox" /></div></div>
+<div class="row"><label for="random-artist">작곡가 (부분 일치)</label><div class="ctl"><input id="random-artist" type="text" maxlength="128" /></div></div>
+<div class="row"><label for="random-favorite-enabled">즐겨찾기 여부</label><div class="ctl"><input id="random-favorite-enabled" type="checkbox" /></div></div>
+<div class="row"><label for="random-favorite">즐겨찾기 조건</label><div class="ctl"><select id="random-favorite"></select></div></div>
+<div class="actions"><button id="random-apply">조건 적용</button></div>
+<div id="random-status" class="hint"></div>
 </div>
 
 <div id="page-player" style="display:none">

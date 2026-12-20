@@ -216,7 +216,7 @@ soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart) {
 // skins such as WMIX: difficulty tables, their levels, ALL SONGS and FAVORITE are custom folders, the
 // course folders are course folders, and SETTINGS takes the rival folder's colour so it stands apart.
 int lr2FolderBarBody(int id) {
-    if(id==bms::ui::randomSelectRowId)return 5;            // RANDOM of a song folder
+    if(bms::ui::isRandomSelectRow(id))return 5;            // random selection commands
     if(id<=bms::ui::settingsItemRowBase)return 0;           // a setting: the song bar, with its value as the level
     if(id==bms::ui::settingsRowId)return 4;
     if(id<bms::ui::settingsRowId)return 1;                 // the SETTINGS categories
@@ -297,7 +297,7 @@ std::shared_ptr<const soluthm::skin::lr2::SelectRows> captureLr2SelectRows(
         }else{
             wchar_t label[1024]{};
             ListView_GetItemText(gList,row,1,label,1024);
-            visual.title=label;
+            visual.title=item.lParam==bms::ui::customRandomSelectRowId?gCustomRandomTitle:label;
             const bool setting=item.lParam<=bms::ui::settingsItemRowBase;
             visual.body=lr2FolderBarBody(static_cast<int>(item.lParam));
             if(setting){
@@ -421,8 +421,8 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
     if (!frame.songSelected) {
         wchar_t label[1024]{};
         ListView_GetItemText(gList, selected, 1, label, 1024);
-        frame.song.songText[0] = label;
-        frame.song.songText[2] = label;
+        frame.song.songText[0] = isCustomRandomListRow(selected) ? gCustomRandomTitle : label;
+        frame.song.songText[2] = frame.song.songText[0];
         fillLr2CourseRow(frame, selected);
     }
     int barCenterRow = selected;
@@ -655,7 +655,7 @@ soluthm::skin::BeatorajaSelectBar buildBeatorajaSelectBar(int row,int& id) {
     }
     wchar_t label[1024]{};
     ListView_GetItemText(gList,row,1,label,1024);
-    std::wstring title=label;
+    std::wstring title=item.lParam==bms::ui::customRandomSelectRowId?gCustomRandomTitle:label;
     const bool setting=item.lParam<=bms::ui::settingsItemRowBase;
     if(setting){auto parts=bms::ui::splitSettingRow(title);title=parts.value.empty()?parts.title:parts.title+L" : "+parts.value;}
     bar.title=bms::table::utf8(title);

@@ -4,6 +4,7 @@ std::string settingsUtf8(const std::wstring& text) {
     std::string out(length, '\0'); WideCharToMultiByte(CP_UTF8, 0, text.data(), int(text.size()), out.data(), length, nullptr, nullptr);
     return out;
 }
+#include "CustomRandomSettings.inl"
 void syncLibrarySettings() {
     if(!gRmlSettingsPage.window())return;
     std::vector<std::pair<std::string,std::string>> options;
@@ -25,7 +26,8 @@ void syncLibrarySettings() {
     gRmlSettingsPage.setText("library-status",settingsStatusText(settingsUtf8(gLibraryIndexStatus)));
 }
 #include "SettingsRmlBindings.inl"
-constexpr std::array<const char*,8> rmlPageNames{"gameplay","graphics","sound","other","summary","skin","keys","player"};
+constexpr std::array<const char*,customRandomSettingsCategory + 1> rmlPageNames{
+    "gameplay","graphics","sound","other","summary","skin","keys","player","random"};
 constexpr std::string_view rmlHelpTogglePrefix = "help-toggle-";
 std::string rmlOpenHelp;
 
@@ -188,6 +190,13 @@ bool showRmlSettingsPage() {
                     setRmlSettingsHelp(rawId.substr(rmlHelpTogglePrefix.size()));
                     return;
                 }
+                if (rawId == "random-apply") {
+                    const auto message = applyCustomRandomSettings([](int field) {
+                        return playerWide(gRmlSettingsPage.value(customRandomFields[field]));
+                    });
+                    gRmlSettingsPage.setText("random-status", settingsText(message));
+                    return;
+                }
                 std::string id=rawId, value=rawValue;
                 // Segment buttons are named "<select-id>:<value>" and drive the hidden select's binding.
                 if(const auto colon=id.find(':');colon!=std::string::npos){value=id.substr(colon+1);id.resize(colon);}
@@ -232,7 +241,7 @@ bool showRmlSettingsPage() {
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)
                     if(id==std::string("native-")+rmlPageNames[i]) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_NAVIGATE,i,1); return; }
-                for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}, {"nav-skin",5}, {"nav-keys",6}, {"nav-player",7}})
+                for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}, {"nav-skin",5}, {"nav-keys",6}, {"nav-player",7}, {"nav-random",customRandomSettingsCategory}})
                     if (id == name) { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_NAVIGATE, category, 0); return; }
             };
             const auto failed = [] { if (gSettingsWindow) PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 0, 0); };
@@ -253,6 +262,7 @@ bool showRmlSettingsPage() {
                 if(!gRmlSettingsPage.setValue(binding.element,"0")) throw std::runtime_error("Missing settings control");
             }
             fillPlayerSettings();
+            fillCustomRandomRmlSettings();
             fillLauncherParitySettings();
         }
         setRmlSettingsHelp({});

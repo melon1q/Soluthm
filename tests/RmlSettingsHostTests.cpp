@@ -116,6 +116,25 @@ int wmain(int argc, wchar_t** argv) {
         MSG message{}; while (PeekMessageW(&message, closed, WM_CLOSE, WM_CLOSE, PM_REMOVE)) DispatchMessageW(&message);
         require(!host.window(), "Escape did not close the input host"); host.close();
         {
+            const auto document = std::filesystem::path(argv[1]).parent_path() / L"settings.rml";
+            require(host.open(nullptr, document, {}, false), "settings document did not load");
+            require(host.setVisible("page-random", true) && host.setClass("nav-random", "active", true),
+                "Custom Random category is missing");
+            for (const auto* id : {"random-level-enabled", "random-duration-enabled", "random-artist-enabled", "random-favorite-enabled"}) {
+                require(host.setChecked(id, true) && host.value(id) == "1", "Custom Random toggle is missing");
+            }
+            for (const auto* id : {"random-level-min", "random-level-max", "random-duration-min", "random-duration-max"}) {
+                require(host.setValue(id, "120") && host.value(id) == "120", "Custom Random range input is missing");
+            }
+            require(host.setValue("random-artist", "xi") && host.value("random-artist") == "xi",
+                "Custom Random artist input is missing");
+            require(host.setOptions("random-favorite", {{"1", "Favorites Only"}, {"0", "Exclude Favorites"}}) &&
+                host.setValue("random-favorite", "0") && host.value("random-favorite") == "0",
+                "Custom Random favorite filter is missing");
+            require(host.setEnabled("random-apply", true), "Custom Random apply button is missing");
+            host.close();
+        }
+        {
             // Skin select screen: the document loads without RML/RCSS errors, shows a large preview picture,
             // and screen rows and arrows report their ids; unsupported screens have no id to click.
             const auto document = std::filesystem::path(argv[1]).parent_path() / L"skinselect.rml";

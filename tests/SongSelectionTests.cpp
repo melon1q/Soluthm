@@ -1,4 +1,6 @@
 #include "SongSelection.h"
+#include "CustomRandom.h"
+#include "SongEntryPresentation.h"
 #include <set>
 
 #include <iostream>
@@ -27,10 +29,42 @@ bms::Chart chart(const wchar_t* title, const wchar_t* directory, const wchar_t* 
     return result;
 }
 
+void testCustomRandomFilters() {
+    bms::ui::CustomRandomFilters filters;
+    auto entry = chart(L"Test", L"Test", L"test.bms", true, L"12", L"");
+    entry.artist = L"XI feat. Test";
+    entry.durationSeconds = 120;
+    require(filters.matches(entry, false, L"") && filters.title().empty(), "disabled filters should accept any song");
+    require(bms::ui::navigationEntryKind(bms::ui::customRandomSelectRowId) == bms::ui::SongEntryKind::RandomSelect,
+        "custom random should use the random bar");
+    filters.level = {true, 10, 12};
+    filters.artistEnabled = true;
+    filters.artist = L"xi";
+    require(filters.title() == L"10~12 Lv, xi", "active filters should form the skin title");
+    filters.duration = {true, 90, 120};
+    filters.favoriteEnabled = true;
+    require(filters.matches(entry, true, L"xi"), "inclusive upper bounds and partial artist match should pass");
+    require(!filters.matches(entry, true, L"other"), "an artist mismatch should reject the chart");
+    require(!filters.matches(entry, false, L"xi"), "favorites-only should reject other charts");
+    filters.favorite = false;
+    require(filters.matches(entry, false, L"xi") && !filters.matches(entry, true, L"xi"),
+        "exclude favorites should reverse the favorite filter");
+    entry.durationSeconds = 120.01;
+    require(!filters.matches(entry, false, L"xi"), "a duration above the maximum should fail");
+    entry.durationSeconds = 0;
+    require(!filters.matches(entry, false, L"xi"), "an unknown duration should fail an active duration filter");
+    entry.durationSeconds = 90;
+    entry.playLevel = L"10";
+    require(filters.matches(entry, false, L"xi"), "inclusive lower bounds should pass");
+    entry.playLevel.clear();
+    require(!filters.matches(entry, false, L"xi"), "an unknown level should fail an active level filter");
+}
+
 } // namespace
 
 int main() {
     try {
+        testCustomRandomFilters();
         bms::ui::SongSelectionModel empty;
         require(empty.groups().empty(), "new model should have no groups");
         require(empty.selectedGroupIndex() == -1 && empty.selectedChartIndex() == -1,

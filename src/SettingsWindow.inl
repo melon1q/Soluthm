@@ -71,7 +71,7 @@ void hideRmlSettingsPage();
 void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
     if (gCapturingBindings) cancelKeyBindingCapture();
-    gSettingsCategory = std::clamp(category, 0, 7); // 7: Player, a page only the new settings screen has
+    gSettingsCategory = std::clamp(category, 0, customRandomSettingsCategory);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gSettingsCategory==5)gLr2SkinsScanned=false;
 #endif
@@ -262,16 +262,19 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSettingsControlCategory.clear();
         gSettingsControlRects.clear();
         gSettingsBody = CreateWindowExW(WS_EX_CONTROLPARENT, L"BmsPlayerSettingsBody", L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, 0, 96, 740, 600, window, nullptr, GetModuleHandleW(nullptr), nullptr);
-        constexpr std::array<const wchar_t*, 7> categoryNames{L"게임플레이", L"그래픽", L"사운드", L"기타", L"요약", L"스킨", L"키 설정"};
-        constexpr std::array<int, 6> categoryOrder{4, 0, 1, 2, 3, 6};
+        constexpr std::array<const wchar_t*, customRandomSettingsCategory + 1> categoryNames{
+            L"게임플레이", L"그래픽", L"사운드", L"기타", L"요약", L"스킨", L"키 설정", L"", L"랜덤"};
+        constexpr std::array categoryOrder{4, 0, 1, 2, 3, 6, customRandomSettingsCategory};
         for (size_t i = 0; i < categoryOrder.size(); ++i) {
             gCreatingSettingsCategory = -1;
             const int category = categoryOrder[i];
-            const int x = 24 + static_cast<int>(i) * 118;
+            const int x = 24 + static_cast<int>(i) * 104;
             gCategoryButtons[static_cast<size_t>(category)] = settingsControl(window, L"BUTTON", categoryNames[static_cast<size_t>(category)],
                 WS_TABSTOP | (i == 0 ? WS_GROUP : 0) | BS_OWNERDRAW,
-                ID_CATEGORY_BASE + category, x, 52, 110, 34);
+                category == customRandomSettingsCategory ? customRandomTabId : ID_CATEGORY_BASE + category, x, 52, 98, 34);
         }
+        gCreatingSettingsCategory = customRandomSettingsCategory;
+        createCustomRandomNativeSettings(window);
         gCreatingSettingsCategory = 1;
         auto heading = [&](const wchar_t* text, int x, int y, int width) {
             HWND label = settingsControl(window, L"STATIC", text, 0, 0, x, y, width, 30);
@@ -566,8 +569,9 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_DRAWITEM: {
         auto* item = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-        if (item->CtlID >= ID_CATEGORY_BASE && item->CtlID < ID_CATEGORY_BASE + 7) {
-            const int category = static_cast<int>(item->CtlID - ID_CATEGORY_BASE);
+        if ((item->CtlID >= ID_CATEGORY_BASE && item->CtlID < ID_CATEGORY_BASE + 7) || item->CtlID == customRandomTabId) {
+            const int category = item->CtlID == customRandomTabId ? customRandomSettingsCategory :
+                static_cast<int>(item->CtlID - ID_CATEGORY_BASE);
             const bool selected = category == gSettingsCategory;
             fillRect(item->hDC, item->rcItem, selected ? RGB(34, 57, 79) : RGB(25, 32, 43));
             HBRUSH border = CreateSolidBrush(selected ? RGB(56, 189, 248) : RGB(68, 78, 92));
@@ -622,6 +626,14 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         int id = LOWORD(wParam);
         if (lParam && (HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE))
             gAudio.triggerEffect(L"click");
+        if (id == customRandomTabId) {
+            selectSettingsCategory(customRandomSettingsCategory);
+            return 0;
+        }
+        if (id == customRandomApplyId && HIWORD(wParam) == BN_CLICKED) {
+            applyCustomRandomNativeSettings();
+            return 0;
+        }
         if (id >= ID_CATEGORY_BASE && id < ID_CATEGORY_BASE + 7) {
             gNativeSettingsFallback = false;
             selectSettingsCategory(id - ID_CATEGORY_BASE);
