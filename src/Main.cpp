@@ -1846,16 +1846,18 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
 }
 
 // An empty POOR shows POOR but keeps the combo, as LR2 and beatoraja's 7-key rule do.
-void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false);
-// Exclusive output was asked for and the device refused: say so instead of playing shared in silence.
-void reportAudioFallback() {
-    if (!gAudio.fellBackFromWasapiExclusive()) return;
-    gAudioModeNotice = L"WASAPI 독점 모드를 열지 못해 공유 모드로 재생했습니다.";
-    soluthm::crash::log(gAudioModeNotice);
-    setStatus(gAudioModeNotice);
-    setJudgement(L"SHARED AUDIO", RGB(255,190,64));
+// Every start of the song's output goes through here: the menu sounds switch exclusive mode off, and a
+// refused exclusive open is reported instead of playing shared in silence.
+bool startPlayAudio(double seconds, std::wstring& error) {
+    gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
+    if (!gAudio.startAt(seconds, error, playbackTimingScale())) return false;
+    if (gAudio.fellBackFromWasapiExclusive()) {
+        gAudioModeNotice = L"WASAPI 독점 모드를 열지 못해 공유 모드로 재생했습니다.";
+        soluthm::crash::log(gAudioModeNotice);
+    } else if (gAudio.usingWasapiExclusive()) gAudioModeNotice.clear();
+    return true;
 }
-void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor) {
+void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false) {
     gTimingHint=0;
     gBeatorajaEmptyPoor=false;
     gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
@@ -3541,6 +3543,7 @@ void showBrowseView() {
     gReplayClock.reset();
     setStatus(gReplayNotice.empty() ? std::wstring(L"재생을 중단했습니다. 곡을 골라 다시 시작할 수 있습니다.") : gReplayNotice);
     if (!gCourseStatus.empty()) { setStatus(gCourseStatus); gCourseStatus.clear(); }
+    if (!gAudioModeNotice.empty()) setStatus(gAudioModeNotice);
     // Between stages nothing refreshes the song list: the stages are library indices (checked again as the next one starts).
     if (courseNext) { PostMessageW(gWindow, WM_COURSE_NEXT, 0, 0); return; }
     if (leavingResult && gGoalFolder >= 0) rebuildSongRows(selectedGroupIndex());

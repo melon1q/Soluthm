@@ -198,7 +198,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         gAudio.setWasapiExclusiveEnabled(value == 1);
         gAudioModeNotice.clear();
         if (value == 1 && !AudioEngine::exclusiveFormatAvailable())
-            gAudioModeNotice = L"이 출력 장치는 WASAPI 독점 모드를 지원하지 않아 공유 모드로 재생합니다.";
+            gAudioModeNotice = L"이 출력 장치는 WASAPI 독점 모드를 열 수 없어 공유 모드로 재생합니다. Windows 소리 설정의 '앱이 이 장치를 단독으로 제어' 허용 여부를 확인하세요.";
         if (!gPlaying && !gLoading && !gShowingResult) {
             gSongPreview.reset();
             gBrowseAudioKey.clear();

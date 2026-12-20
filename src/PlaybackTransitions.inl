@@ -280,7 +280,7 @@ void resumePlayback() {
         // The device the song was paused on is gone (or would not restart): open the current default
         // device at the paused position. If that fails too, stay held; Esc still stops the play.
         std::wstring error;
-        if (!gAudio.startAt(gAudio.positionSeconds(), error, playbackTimingScale())) {
+        if (!startPlayAudio(gAudio.positionSeconds(), error)) {
             setStatus(L"오디오 장치를 열지 못했습니다. 장치를 연결한 뒤 다시 계속하세요. " + error);
             return;
         }
@@ -418,12 +418,11 @@ void restartPlayback() {
 #endif
     resetPlayState(gCharts[static_cast<size_t>(gActiveChartIndex)]);
     std::wstring error;
-    if (!gAudio.startAt(gPractice.enabled ? gPractice.playFromSeconds() : 0, error, playbackTimingScale())) {
+    if (!startPlayAudio(gPractice.enabled ? gPractice.playFromSeconds() : 0, error)) {
         showBrowseView();
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;
     }
-    reportAudioFallback();
     gPrewarmTextPending = true; // first gameplay frame; never between pause and audio restart
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);

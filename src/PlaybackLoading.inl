@@ -175,14 +175,13 @@ bool startPreparedChart(bool notifyFailure=true) {
         return true;
     }
     gAudio.enableReplayClock(bool(gReplay));
-    if (!gAudio.startAt(0, error, playbackTimingScale())) {
+    if (!startPlayAudio(0, error)) {
         setStatus(error);
         if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         gPlaybackLoad.fail();gLoading=false;showBrowseView();
         return false;
     }
     gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();
-    reportAudioFallback();
     gTimingStats.reset();
     announceOnlineTarget();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
