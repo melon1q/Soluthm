@@ -1057,9 +1057,10 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
     }
     const auto config=build(header);
     auto runtime=std::make_shared<Vm>(limits,read,resolve);
-    // BMZ's extensions are supported on play (7/5/14/10/9 keys, battle, 24 keys), music select and result
-    // screens; other skins (decide, course result, ...) would take BMZ paths whose data Soluthm lacks.
-    if(const int type=static_cast<int>(header[L"type"].num());!((type>=0&&type<=5)||type==7||(type>=12&&type<=18)))
+    // BMZ's extensions are offered on every screen Soluthm takes a beatoraja skin for: play (types 0-4, battle
+    // and 24 keys), select, decide, result, key config, skin select and course result. Sound set (10) and
+    // theme (11) skins have no screen here.
+    if(const int type=static_cast<int>(header[L"type"].num());!((type>=0&&type<=9)||(type>=12&&type<=18)))
         runtime->hideBmz();
     auto root=runtime->load(&config);
     root.object.merge(header.object);
