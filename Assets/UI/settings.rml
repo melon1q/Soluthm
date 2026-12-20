@@ -107,6 +107,10 @@
 <div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">끔</button><button id="intro-enabled:1">켬</button></div></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-start-wait">시작 전 3초 대기 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="start-wait" style="display:none"></select><div class="seg"><button id="start-wait:0">끔</button><button id="start-wait:1">켬</button></div></div></div>
 <div class="description" id="help-text-start-wait">끄면 로딩과 곡 진입 연출이 끝나는 대로 시작합니다. 끈 상태에서는 시작 전에 배속·레인 커버를 맞출 시간이 없을 수 있습니다. LR2 플레이 스킨은 스킨에 정해진 시작 시간을 따릅니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-ready-bpm-beep">준비 단계 BPM 비프음 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="ready-bpm-beep" style="display:none"></select><div class="seg"><button id="ready-bpm-beep:0">끔</button><button id="ready-bpm-beep:1">켬</button></div></div></div>
+<div class="description" id="help-text-ready-bpm-beep">플레이를 시작하기 전 대기 시간 동안 채보의 시작 BPM을 비프음으로 들려줍니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-record-screenshot">기록 갱신 시 스크린샷 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="record-screenshot" style="display:none"></select><div class="seg"><button id="record-screenshot:0">끔</button><button id="record-screenshot:1">켬</button></div></div></div>
+<div class="description" id="help-text-record-screenshot">로컬 최고 EX 점수나 클리어 램프를 갱신하면 결과 화면을 screenshot 폴더에 PNG로 저장합니다.</div>
 <div class="actions"><button id="game-preview">플레이 화면 미리보기 켜기</button></div>
 </div>
 

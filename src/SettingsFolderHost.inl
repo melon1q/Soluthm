@@ -36,6 +36,8 @@ const std::vector<SettingRow>& settingRows() {
         {0,L"BGA Brightness",K::Range,ID_BGA_DARKNESS,0,100,10,L"%"},
         {0,L"Song Intro",K::Select,ID_INTRO_ENABLE},
         {0,L"3 Second Start Wait",K::Select,ID_START_WAIT},
+        {0,L"Ready BPM Beeps",K::Select,ID_READY_BPM_BEEP},
+        {0,L"Record Screenshot",K::Select,ID_RECORD_SCREENSHOT},
         {0,L"Play Screen Preview...",K::Open},
         {1,L"Screen Mode",K::Select,ID_SCREEN_MODE},
         {1,L"Resolution",K::Select,ID_RESOLUTION},

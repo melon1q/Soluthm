@@ -34,12 +34,14 @@ struct PlaybackLoadJob {
     int bgaVideoScalePercent = 100;
     int bgaSharpening{};
     int bgaVideoFps{};
+    double nextReadyBeepMs{};
     bool active{},applied{},consumed{},gpuReady{},painted{},reported{},serial{},videoDeferred{};
     void begin(const std::filesystem::path& file){
         // Previous worker must already be joined before reuse.
         std::lock_guard lock(mutex);chart.reset();preparedAudio.reset();done=false;++generation;if(!generation)++generation;
         path=file;error.clear();partial.clear();parseMs=audioMs=rateMs=videoMs=imageMs=gpuMs=0;
         preparing=ready=playing=imageStarted=lastFrame={};selected=Clock::now();frameCount=frameTotal=0;peakWorkingSet=peakPrivate=pcmBytes=0;
+        nextReadyBeepMs = 0;
         active=true;applied=consumed=gpuReady=painted=reported=videoDeferred=false;previewDirty=true;lastSceneRender={};renders=0;renderMaxMs=0;assetWidth=assetHeight=0;sceneSignature={};
         serial=GetEnvironmentVariableW(L"SOLUTHM_LOAD_SERIAL",nullptr,0)!=0;
     }

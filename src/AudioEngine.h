@@ -51,6 +51,7 @@ public:
     void unloadEffect(const std::wstring& effectId) { if (!running_ && !worker_.joinable()) effects_.erase(effectId); }
     bool hasEffect(const std::wstring& effectId) const { return effects_.count(effectId) != 0; }
     void loadDiagnosticBeep();
+    void loadReadyBpmBeep();
     bool start(std::wstring& error);
     bool startAt(double seconds, std::wstring& error, double playbackRate = 1.0);
     // rate: how fast the song runs. transpose: how far its pitch moves (1 keeps it).

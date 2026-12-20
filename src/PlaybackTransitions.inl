@@ -174,12 +174,19 @@ void finishPlayback() {
             previous->cleared ? static_cast<int>(RecordClearLamp::Normal) + 1 : static_cast<int>(RecordClearLamp::Failed) + 1;
         beatRecord = !previous || !previous->bestExScore || gIrResult->ex > *previous->bestExScore || gIrResult->lamp > previousLamp;
     }
+    bool captureRecord = false;
     if (playSavesRecord() && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
         const auto& playedChart = gCharts[static_cast<size_t>(gActiveChartIndex)];
         std::optional<PlayRecord> before;
         if (const auto* record = playRecordForChart(static_cast<size_t>(gActiveChartIndex))) before = *record;
-        savePlayRecord(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared,
-            gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1",gCharts[gActiveChartIndex].rank);
+        const auto* local = gPlayRecordStore.findPlayed(chartRecordId(playedChart).key);
+        const bool improved = gRecordScreenshot && !playAbandoned && gResultScore.noteCount() > 0 &&
+            (!local || (local->bestExScore && gResultScore.exScore() > *local->bestExScore) ||
+             (!local->bestExScore && gResultScore.value() > local->bestAccuracyScore) ||
+             static_cast<int>(currentClearInfo(gResultGaugeCleared).lamp) > recordLampValue(*local));
+        const bool saved = savePlayRecord(playedChart, gResultGaugeCleared,
+            gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1", playedChart.rank);
+        captureRecord = saved && improved;
         const auto replay = saveReplayOfPlay(playedChart, gResultGaugeCleared);
         historyRecordPlay(playedChart, before, gResultGaugeCleared, playAbandoned, replay);
     } else if (!gAutoplay && !replaying()) {
@@ -223,6 +230,12 @@ void finishPlayback() {
     }
     SetFocus(gWindow);
     InvalidateRect(gWindow, nullptr, TRUE);
+    KillTimer(gWindow, ID_RECORD_SCREENSHOT_TIMER);
+    if (captureRecord) {
+        gRecordScreenshotGeneration = gPlaybackGeneration;
+        // Let the result fade and the compositor finish displaying the result.
+        SetTimer(gWindow, ID_RECORD_SCREENSHOT_TIMER, 550, nullptr);
+    }
     // START / SELECT through a stopped or failed play's ending: straight into another try.
     if (const int retry = takeRetryRequest(failureEnding && endingShown)) PostMessageW(gWindow, WM_PLAY_RETRY, retry == 2, 0);
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty() && !gPractice.enabled) {

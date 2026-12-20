@@ -143,6 +143,7 @@ int runPlayer(HINSTANCE instance, int show) {
 #ifdef BMS_FRAME_DIAGNOSTICS
     gAudio.loadDiagnosticBeep();
 #endif
+    gAudio.loadReadyBpmBeep();
     INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES };
     InitCommonControlsEx(&controls);
     WNDCLASSEXW cls{ sizeof(cls) };

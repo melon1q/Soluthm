@@ -17,6 +17,8 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"judge-timing-offset",ID_JUDGE_TIMING_OFFSET,RmlSettingBinding::Range},
         {"auto-judge-mode",ID_AUTO_JUDGE_MODE,RmlSettingBinding::Select},
         {"intro-enabled",ID_INTRO_ENABLE,RmlSettingBinding::Select},
+        {"ready-bpm-beep",ID_READY_BPM_BEEP,RmlSettingBinding::Select},
+        {"record-screenshot",ID_RECORD_SCREENSHOT,RmlSettingBinding::Select},
         {"start-wait",ID_START_WAIT,RmlSettingBinding::Select},
         {"auto-scratch",ID_AUTO_SCRATCH,RmlSettingBinding::Select},
         {"auto-scratch-2p",ID_AUTO_SCRATCH_2P,RmlSettingBinding::Select},
