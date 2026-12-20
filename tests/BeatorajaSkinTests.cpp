@@ -949,6 +949,12 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
             check(bool(beatoraja::convert(root / L"skinselect.json", {}, ScreenKind::Select).loaded), "skin select skin loads");
             check(!beatoraja::convert(root / L"skinselect.json", {}, ScreenKind::Result).loaded, "skin select is not a result skin");
             check(beatorajaSelectTextSlot(50) >= 0 && beatorajaSelectTextSlot(115) >= 0 && beatorajaRateSlot(7, true) >= 0, "skin select refs");
+            // A key config skin may draw nothing: the key list is drawn over it. A select skin may not.
+            for (const char* type : {"8", "5"}) {
+                write(root / L"empty.json", std::string("{\"type\": ") + type + ", \"w\": 1280, \"h\": 720, \"destination\": []}");
+                check(bool(beatoraja::convert(root / L"empty.json", {}, ScreenKind::Select).loaded) == (type[0] == '8'),
+                    "only an empty key config skin loads");
+            }
         }
         // Custom settings: options, file choices and offsets round-trip through <skin>.options.json.
         {

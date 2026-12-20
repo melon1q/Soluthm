@@ -3,7 +3,8 @@
 // keyboard key or a controller button: the lane is mapped to it and saved at once. Opened by the LR2 select
 // skin's KEY CONFIG button (13). Keyboard keys are per mode (KeyProfiles); controller buttons are one set
 // shared by every mode (controller::Config), so a button changed here shows in the other modes too.
-// With a key config skin (screen type 8) that screen is drawn instead; see the end of this file.
+// With a key config skin (screen type 8) that skin is shown instead (an LR2 skin draws its own inputs, a
+// beatoraja skin gets this list drawn over it); see the end of this file.
 // Included by SettingsWindow.inl after SkinSelectScreen.inl.
 
 constexpr int keyConfigRowSlots = 20; // slot rows in keyconfig.rml
@@ -122,7 +123,7 @@ void keyConfigListen(int row) {
     gKeyConfigAwaitRelease = false;
     gKeyConfigBaseline = gController.poll(false, [](const bms::controller::State&) {}, true);
     gKeyConfigStatus.clear();
-    SetFocus(gKeyConfigWindow);
+    if (gKeyConfigWindow) SetFocus(gKeyConfigWindow);
     syncKeyConfig();
 }
 void keyConfigStopListening(const std::wstring& status) {
@@ -260,9 +261,11 @@ void keyConfigChanged(const std::string& id, const std::string&) {
     }
 }
 
+constexpr std::array<int, 5> keyConfigModeOrder{1, 4, 0, 3, 2}; // the order the modes are listed in
+
 // Keys the page forwards (not listening): ↑↓ move, Enter maps, PageUp/PageDown change the mode.
 void keyConfigNavigate(WPARAM key) {
-    constexpr int order[]{1, 4, 0, 3, 2}; // modes as listed on the left
+    const auto& order = keyConfigModeOrder;
     int at = 0;
     for (int i = 0; i < 5; ++i) if (order[i] == gKeyConfigMode) at = i;
     switch (key) {
@@ -372,6 +375,45 @@ struct Lr2KeyConfigSnapshot {
     bms::controller::Config controller;
 } gLr2KeyConfigSnapshot;
 
+// A beatoraja key config skin (type 8). beatoraja draws its key list itself over the skin (its default one is
+// empty), so the list is Soluthm's, on the popup's mode, row and listening state.
+soluthm::skin::SkinApplication gBeatorajaKeyConfigSkin;
+soluthm::skin::SkinDataProvider gBeatorajaKeyConfigData;
+std::filesystem::path gBeatorajaKeyConfigSource;
+std::filesystem::path gBeatorajaKeyConfigFailed; // loaded but could not be drawn: Soluthm's own screen instead
+bool gBeatorajaKeyConfigShown{};
+int gBeatorajaKeyConfigColumn = 0;       // 0 keyboard, 1 controller: the binding Delete empties
+D2D1_SIZE_F gBeatorajaKeyConfigSize{};   // of the last frame, for hit testing
+
+// Empties one binding of a row (column 0 keyboard, 1 controller). A lane always keeps a key, so only a
+// scratch's second key and the controller can be emptied.
+enum class KeyConfigUnbind { Done, KeepsKey, Nothing, SaveFailed };
+KeyConfigUnbind keyConfigUnbind(int mode, int row, int column) {
+    if (column == 0) {
+        if (keyConfigScratchSide(mode, row) < 0) return KeyConfigUnbind::KeepsKey;
+        keyConfigRowKey(mode, row) = 0;
+        gKeyProfiles.save(gSettingsFile, mode);
+        return KeyConfigUnbind::Done;
+    }
+    auto& config = gController.config;
+    int* field = keyConfigRowControllerField(config, mode, row);
+    if (!field) return KeyConfigUnbind::Nothing;
+    *field = -1;
+    if (field == &config.scratchCw) config.axis = -1;
+    return gController.save(gSettingsFile.wstring()) ? KeyConfigUnbind::Done : KeyConfigUnbind::SaveFailed;
+}
+// Restores the bindings from when the screen opened. False when they could not be saved.
+bool keyConfigRevert() {
+    gKeyProfiles.keys = gLr2KeyConfigSnapshot.keys;
+    gKeyProfiles.scratchB = gLr2KeyConfigSnapshot.scratchB;
+    std::array<UINT, 8> seven{};
+    std::copy_n(gKeyProfiles.keys[1].begin(), 8, seven.begin());
+    const bool saved = applyLaneKeys(seven);
+    for (const int mode : {0, 2, 3, 4}) gKeyProfiles.save(gSettingsFile, mode);
+    gController.config = gLr2KeyConfigSnapshot.controller;
+    return gController.save(gSettingsFile.wstring()) && saved;
+}
+
 struct Lr2KeyTarget { int mode{}, row{}; };
 int keyConfigSlotRow(int mode, int slot) {
     for (int row = 0; row < bms::KeyProfiles::counts[mode]; ++row)
@@ -431,34 +473,18 @@ void lr2KeyConfigUnbind() {
     gLr2KeyConfigNote.clear();
     const auto targets = lr2KeyTargets(gLr2KeyConfigMode, gLr2KeyConfigInput);
     if (targets.empty() || gLr2KeyConfigSlot > 1) return;
-    if (gLr2KeyConfigSlot == 0) {
-        for (const auto& target : targets) {
-            if (keyConfigScratchSide(target.mode, target.row) < 0) { gLr2KeyConfigNote = L"CAN'T BE EMPTY"; return; }
-            keyConfigRowKey(target.mode, target.row) = 0;
-            gKeyProfiles.save(gSettingsFile, target.mode);
-        }
-    } else {
-        auto& config = gController.config;
-        int* field = keyConfigRowControllerField(config, targets.front().mode, targets.front().row);
-        if (!field) return;
-        *field = -1;
-        if (field == &config.scratchCw) config.axis = -1;
-        if (!gController.save(gSettingsFile.wstring())) { gLr2KeyConfigNote = L"SAVE FAILED"; return; }
+    for (const auto& target : targets) {
+        const auto result = keyConfigUnbind(target.mode, target.row, gLr2KeyConfigSlot);
+        if (result == KeyConfigUnbind::KeepsKey) gLr2KeyConfigNote = L"CAN'T BE EMPTY";
+        else if (result == KeyConfigUnbind::SaveFailed) gLr2KeyConfigNote = L"SAVE FAILED";
+        if (result != KeyConfigUnbind::Done) return;
+        if (gLr2KeyConfigSlot == 1) break; // one controller field serves single and double play
     }
     triggerSystemSound(bms::SystemSound::OptionChange);
 }
-// Restore the bindings from when the screen opened.
 void lr2KeyConfigRevert() {
     gLr2KeyConfigNote.clear();
-    gKeyProfiles.keys = gLr2KeyConfigSnapshot.keys;
-    gKeyProfiles.scratchB = gLr2KeyConfigSnapshot.scratchB;
-    std::array<UINT, 8> seven{};
-    std::copy_n(gKeyProfiles.keys[1].begin(), 8, seven.begin());
-    bool saved = applyLaneKeys(seven);
-    for (const int mode : {0, 2, 3, 4}) gKeyProfiles.save(gSettingsFile, mode);
-    gController.config = gLr2KeyConfigSnapshot.controller;
-    saved = gController.save(gSettingsFile.wstring()) && saved;
-    if (!saved) { gLr2KeyConfigNote = L"SAVE FAILED"; return; }
+    if (!keyConfigRevert()) { gLr2KeyConfigNote = L"SAVE FAILED"; return; }
     triggerSystemSound(bms::SystemSound::OptionChange);
 }
 // F2. The controller buttons are shared by every mode, so they stay.
@@ -488,43 +514,274 @@ void dropLr2KeyConfig() {
     if (!gLr2KeyConfigOpen) return;
     gLr2KeyConfigOpen = false;
     gLr2KeyConfigScene.reset();
+    gBeatorajaKeyConfigShown = false;
+    gBeatorajaKeyConfigSkin.clear(); // loaded again on the next open, so changed skin options apply
+    gBeatorajaKeyConfigSource.clear();
+    gKeyConfigListening = -1;
     gController.reconnect(gWindow);
     SetTimer(gWindow, ID_CONTROLLER_POLL, gController.config.enabled ? 4 : 1000, nullptr);
     gControllerConfiguring = false;
     InvalidateRect(gWindow, nullptr, FALSE);
 }
-bool openLr2KeyConfig() {
-    if (gLr2KeyConfigFile.empty() || !gLr2SelectActive || gSettingsWindow) return false;
-    // beatoraja draws its key list itself over a type 8 skin; Soluthm's own key config screen stands in for it.
-    if (beatorajaSkinFile(gLr2KeyConfigFile)) return false;
-    soluthm::skin::lr2::Options options;
-    options.screen = soluthm::skin::lr2::ScreenType::KeyConfig;
-    options.initialOptions = lr2SelectLoadOptions();
-    gLr2KeyConfigScene = loadLr2Screen(gLr2KeyConfigFile, options, {});
-    if (!gLr2KeyConfigScene) return false;
+// What both skin screens do once their skin is loaded.
+void beginSkinKeyConfig() {
     releaseControls();
     gLr2KeyConfigOpen = true;
     gLr2KeyConfigShownAt = std::chrono::steady_clock::now();
     gLr2KeyConfigClosingAt = {};
-    gLr2KeyConfigMode = gBindingMode == 2 ? 9 : gBindingMode == 0 || gBindingMode == 3 ? 5 : 7;
-    gLr2KeyConfigSlot = 0;
     gLr2KeyConfigSnapshot = {gKeyProfiles.keys, gKeyProfiles.scratchB, gController.config};
     // The controller is read here; the game's own polling pauses until the screen is dropped.
     gControllerConfiguring = true;
     gController.initialize(gWindow);
     gController.reconnect(gWindow);
-    lr2KeyConfigSelect(0); // nothing chosen: a stray key binds nothing
     InvalidateRect(gWindow, nullptr, FALSE);
+}
+bool openBeatorajaKeyConfig() {
+    using soluthm::skin::ScreenKind;
+    if (sameSkinPath(gBeatorajaKeyConfigFailed, gLr2KeyConfigFile)) return false;
+    syncBeatorajaSlotSkin(gBeatorajaKeyConfigSkin, gBeatorajaKeyConfigSource, gLr2KeyConfigFile, ScreenKind::Select,
+        "key config");
+    if (!gBeatorajaKeyConfigSkin.active()) {
+        gBeatorajaKeyConfigSource.clear();
+        reportLr2Failure(soluthm::skin::lr2::ScreenType::KeyConfig, gLr2KeyConfigFile, L"불러오기 실패");
+        return false;
+    }
+    beginSkinKeyConfig();
+    gBeatorajaKeyConfigShown = true;
+    gKeyConfigMode = std::clamp(gBindingMode, 0, 4);
+    gKeyConfigRow = 0;
+    gKeyConfigListening = -1;
+    gKeyConfigConnected = false;
+    gKeyConfigStatus.clear();
+    gBeatorajaKeyConfigColumn = 0;
+    gBeatorajaKeyConfigSize = {};
+    gBeatorajaKeyConfigSkin.setBeatorajaTimer(1, false);
+    gBeatorajaKeyConfigSkin.setBeatorajaTimer(2, false);
+    gBeatorajaKeyConfigSkin.enterScreen(ScreenKind::Select);
+    return true;
+}
+bool openLr2KeyConfig() {
+    if (gLr2KeyConfigFile.empty() || !gLr2SelectActive || gSettingsWindow) return false;
+    if (beatorajaSkinFile(gLr2KeyConfigFile)) return openBeatorajaKeyConfig();
+    soluthm::skin::lr2::Options options;
+    options.screen = soluthm::skin::lr2::ScreenType::KeyConfig;
+    options.initialOptions = lr2SelectLoadOptions();
+    gLr2KeyConfigScene = loadLr2Screen(gLr2KeyConfigFile, options, {});
+    if (!gLr2KeyConfigScene) return false;
+    beginSkinKeyConfig();
+    gLr2KeyConfigMode = gBindingMode == 2 ? 9 : gBindingMode == 0 || gBindingMode == 3 ? 5 : 7;
+    gLr2KeyConfigSlot = 0;
+    lr2KeyConfigSelect(0); // nothing chosen: a stray key binds nothing
     return true;
 }
 // #FADEOUT first, when the skin has one.
 void closeLr2KeyConfig() {
     if (!gLr2KeyConfigOpen || gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) return;
-    if (gLr2KeyConfigScene->fadeoutMilliseconds() <= 0) dropLr2KeyConfig();
+    gKeyConfigListening = -1;
+    const int fadeout = gBeatorajaKeyConfigShown ?
+        gBeatorajaKeyConfigSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).fadeout :
+        gLr2KeyConfigScene->fadeoutMilliseconds();
+    if (fadeout <= 0) dropLr2KeyConfig();
     else gLr2KeyConfigClosingAt = std::chrono::steady_clock::now();
+}
+
+// The beatoraja screen's list, laid out on 1280x720 and fitted into the window. Drawing and clicks use these.
+struct KeyConfigFit { float scale, left, top; };
+KeyConfigFit keyConfigFit(D2D1_SIZE_F size) {
+    const float scale = std::max(0.01f, std::min(size.width / 1280.f, size.height / 720.f));
+    return {scale, (size.width - 1280.f * scale) / 2, (size.height - 720.f * scale) / 2};
+}
+D2D1_RECT_F keyConfigTabRect(int at) {
+    const float left = 220.f + 170.f * static_cast<float>(at);
+    return {left, 62, left + 160, 94};
+}
+D2D1_RECT_F keyConfigRowRect(int row) { // at most 20 rows (14K)
+    const float top = 130.f + 25.f * static_cast<float>(row);
+    return {220, top, 1060, top + 24};
+}
+D2D1_RECT_F keyConfigCellRect(int row, int column) {
+    const auto line = keyConfigRowRect(row);
+    const float left = column ? 850.f : 630.f;
+    return {left, line.top, left + 210, line.bottom};
+}
+bool keyConfigHits(const D2D1_RECT_F& rect, float x, float y) {
+    return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+void drawBeatorajaKeyConfig(ID2D1RenderTarget* target, D2D1_SIZE_F size) {
+    static const auto format = [] {
+        Microsoft::WRL::ComPtr<IDWriteFactory> factory;
+        Microsoft::WRL::ComPtr<IDWriteTextFormat> created;
+        if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                reinterpret_cast<IUnknown**>(factory.GetAddressOf()))) &&
+            SUCCEEDED(factory->CreateTextFormat(L"Malgun Gothic", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 16, L"ko-kr", &created))) {
+            created->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            created->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        }
+        return created;
+    }();
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+    if (!format || FAILED(target->CreateSolidColorBrush(D2D1::ColorF(0), &brush))) return;
+    D2D1_MATRIX_3X2_F old{};
+    target->GetTransform(&old);
+    const auto fit = keyConfigFit(size);
+    target->SetTransform(D2D1::Matrix3x2F::Scale(fit.scale, fit.scale) * D2D1::Matrix3x2F::Translation(fit.left, fit.top));
+    const auto fill = [&](const D2D1_RECT_F& rect, UINT32 color, float alpha = 1) {
+        brush->SetColor(D2D1::ColorF(color, alpha));
+        target->FillRectangle(rect, brush.Get());
+    };
+    const auto text = [&](const std::wstring& value, const D2D1_RECT_F& rect, UINT32 color,
+                          DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_CENTER) {
+        format->SetTextAlignment(align);
+        brush->SetColor(D2D1::ColorF(color));
+        target->DrawText(value.data(), static_cast<UINT32>(value.size()), format.Get(), rect, brush.Get(),
+            D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    };
+    fill({200, 16, 1080, 704}, 0x000000, 0.82f);
+    text(L"KEY CONFIG", {220, 24, 1060, 56}, 0xFFFFFF);
+    constexpr std::array<const wchar_t*, 5> modeNames{L"5KEY", L"7KEY", L"9KEY", L"10KEY", L"14KEY"};
+    for (int i = 0; i < 5; ++i) {
+        const int mode = keyConfigModeOrder[static_cast<std::size_t>(i)];
+        fill(keyConfigTabRect(i), mode == gKeyConfigMode ? 0x3A4A6A : 0x1C1C1C);
+        text(modeNames[static_cast<std::size_t>(mode)], keyConfigTabRect(i), mode == gKeyConfigMode ? 0xFFFFFF : 0x909090);
+    }
+    text(L"LANE", {232, 100, 620, 126}, 0x909090, DWRITE_TEXT_ALIGNMENT_LEADING);
+    text(L"KEYBOARD", {630, 100, 840, 126}, 0x909090);
+    text(L"CONTROLLER", {850, 100, 1060, 126}, 0x909090);
+    for (int row = 0; row < keyConfigRows(gKeyConfigMode); ++row) {
+        const bool listening = row == gKeyConfigListening, focused = row == gKeyConfigRow;
+        const auto line = keyConfigRowRect(row);
+        fill(line, focused ? 0x30384A : 0x141414, focused ? 1.f : 0.7f);
+        if (listening) {
+            fill(keyConfigCellRect(row, 0), 0x6A2020);
+            fill(keyConfigCellRect(row, 1), 0x6A2020);
+        } else if (focused) fill(keyConfigCellRect(row, gBeatorajaKeyConfigColumn), 0x4A5670);
+        const UINT key = keyConfigRowKey(gKeyConfigMode, row);
+        const auto pad = keyConfigControllerText(gKeyConfigMode, row);
+        text(keyConfigRowName(gKeyConfigMode, row), {232, line.top, 620, line.bottom}, 0xFFFFFF, DWRITE_TEXT_ALIGNMENT_LEADING);
+        text(listening ? L"입력 대기" : key ? keyName(key) : std::wstring(L"---"), keyConfigCellRect(row, 0), 0xFF5A5A);
+        text(listening ? L"..." : pad, keyConfigCellRect(row, 1), pad == L"---" || pad == L"-" ? 0x808080 : 0xFF5A5A);
+    }
+    std::wstring device = gKeyConfigConnected ? L"컨트롤러: 연결됨" : L"컨트롤러: 연결된 장치 없음 (키보드만 지정할 수 있습니다)";
+    if (gKeyConfigConnected && !gController.config.enabled) device += L" · 버튼을 지정하면 컨트롤러 입력이 켜집니다";
+    text(device, {220, 632, 1060, 654}, 0x909090);
+    text(gKeyConfigStatus, {220, 654, 1060, 676}, 0xFFD060);
+    text(L"클릭 후 키·버튼 · ↑↓←→ Enter · Del 비우기 · PgUp/Dn 모드 · F2 기본값 · F3 되돌리기 · F12 기본 화면 · Esc 닫기",
+        {204, 678, 1076, 700}, 0xB0B0B0);
+    target->SetTransform(old);
+}
+bool presentBeatorajaKeyConfig(int width, int height) {
+    using namespace soluthm::skin;
+    auto& skin = gBeatorajaKeyConfigSkin;
+    auto& data = gBeatorajaKeyConfigData;
+    const bool closing = gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{};
+    const auto times = skin.beatorajaSceneTimes(ScreenKind::Select);
+    if (closing && lr2SkinSelectAge(gLr2KeyConfigClosingAt) >= times.fadeout) { dropLr2KeyConfig(); return false; }
+    if (!closing) {
+        if (gSettingsWindow) gKeyConfigListening = -1; // the settings window has the input now
+        const int listening = gKeyConfigListening;
+        keyConfigPoll();
+        if (listening >= 0 && gKeyConfigListening < 0) triggerSystemSound(bms::SystemSound::OptionChange);
+    }
+    gCompositionPresenter.setModernDrawing(false, true);
+    gCompositionPresenter.setDirectComposition(true);
+    gCompositionPresenter.setVsync(gTargetFps == vsyncFps);
+    bool shown = false;
+    if (gCompositionPresenter.prepare(gWindow, width, height) && captureSoluthmSkinData(data)) {
+        auto* target = gCompositionPresenter.renderTarget();
+        data.resetBeatorajaSelectRefs();
+        skin.setBeatorajaTimer(1, lr2SkinSelectAge(gLr2KeyConfigShownAt) >= times.input);
+        skin.setBeatorajaTimer(2, closing);
+        setBeatorajaSkinPointer(skin);
+        if (target && skin.prepareGpu(target, data.snapshot())) {
+            gBeatorajaKeyConfigSize = D2D1::SizeF(float(width), float(height));
+            gCompositionPresenter.setFrameOverlay(nullptr);
+            gCompositionPresenter.setFrameForeground(nullptr);
+            gCompositionPresenter.setFrameIntro(nullptr);
+            shown = gCompositionPresenter.present(gWindow, gBackBufferPixels, width, height, nullptr, 0, 0, 0,
+                {[](void*, ID2D1RenderTarget* drawing, int w, int h) {
+                    drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
+                    gBeatorajaKeyConfigSkin.drawGpuAll(float(w), float(h));
+                    drawBeatorajaKeyConfig(drawing, D2D1::SizeF(float(w), float(h)));
+                }, nullptr, true});
+        }
+    }
+    if (shown) return true;
+    reportLr2Failure(lr2::ScreenType::KeyConfig, gLr2KeyConfigFile, L"GPU 출력 실패");
+    gBeatorajaKeyConfigFailed = gLr2KeyConfigFile;
+    dropLr2KeyConfig();
+    return false;
+}
+// A click on a mode, a row or one of its two bindings. Right click cancels the wait, else leaves.
+bool beatorajaKeyConfigMouse(HWND window, UINT message, LPARAM lParam) {
+    const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
+    const bool right = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK;
+    if (!left && !right) return true;
+    if (lr2SkinSelectAge(gLr2KeyConfigShownAt) <
+        gBeatorajaKeyConfigSkin.beatorajaSceneTimes(soluthm::skin::ScreenKind::Select).input) return true;
+    if (right) {
+        if (gKeyConfigListening >= 0) keyConfigStopListening(L"취소했습니다.");
+        else closeLr2KeyConfig();
+        InvalidateRect(gWindow, nullptr, FALSE);
+        return true;
+    }
+    POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+    if (window != gWindow) MapWindowPoints(window, gWindow, &point, 1);
+    const auto fit = keyConfigFit(gBeatorajaKeyConfigSize);
+    const float x = (float(point.x) - fit.left) / fit.scale, y = (float(point.y) - fit.top) / fit.scale;
+    for (int i = 0; i < 5; ++i)
+        if (keyConfigHits(keyConfigTabRect(i), x, y)) {
+            keyConfigSetMode(keyConfigModeOrder[static_cast<std::size_t>(i)]);
+            triggerSystemSound(bms::SystemSound::OptionChange);
+        }
+    for (int row = 0; row < keyConfigRows(gKeyConfigMode); ++row) {
+        if (!keyConfigHits(keyConfigRowRect(row), x, y)) continue;
+        const int column = keyConfigHits(keyConfigCellRect(row, 0), x, y) ? 0 :
+            keyConfigHits(keyConfigCellRect(row, 1), x, y) ? 1 : -1;
+        if (column < 0) { gKeyConfigRow = row; gKeyConfigListening = -1; }
+        else { gBeatorajaKeyConfigColumn = column; keyConfigListen(row); }
+        triggerSystemSound(bms::SystemSound::OptionChange);
+    }
+    InvalidateRect(gWindow, nullptr, FALSE);
+    return true;
+}
+// The popup's keys (↑↓, Enter, PageUp/PageDown, Esc), with ←→ to choose the binding Delete empties and the
+// LR2 screen's F2, F3 and F12.
+void beatorajaKeyConfigKeyDown(const MSG& message) {
+    if (gKeyConfigListening >= 0) {
+        if (message.wParam == VK_ESCAPE) keyConfigStopListening(L"취소했습니다.");
+        else {
+            keyConfigAssignKey(normalizedKey(message.wParam, message.lParam));
+            if (gKeyConfigListening < 0) triggerSystemSound(bms::SystemSound::OptionChange);
+        }
+        return;
+    }
+    switch (message.wParam) {
+    case VK_ESCAPE: closeLr2KeyConfig(); break;
+    case VK_F12: dropLr2KeyConfig(); openKeyConfigPopup(); break;
+    case VK_LEFT: case VK_RIGHT: gBeatorajaKeyConfigColumn = message.wParam == VK_RIGHT ? 1 : 0; break;
+    case VK_DELETE: {
+        const auto result = keyConfigUnbind(gKeyConfigMode, gKeyConfigRow, gBeatorajaKeyConfigColumn);
+        gKeyConfigStatus = result == KeyConfigUnbind::KeepsKey ? L"이 레인의 키보드 키는 비울 수 없습니다." :
+            result == KeyConfigUnbind::SaveFailed ? L"컨트롤러 설정을 저장하지 못했습니다." : L"";
+        if (result == KeyConfigUnbind::Done) triggerSystemSound(bms::SystemSound::OptionChange);
+        break;
+    }
+    case VK_F2: // the shown mode's keyboard keys; the controller buttons are shared by every mode, so they stay
+        resetLaneKeys(gKeyConfigMode);
+        gKeyConfigStatus = L"키보드 키를 기본값으로 되돌렸습니다.";
+        triggerSystemSound(bms::SystemSound::OptionChange);
+        break;
+    case VK_F3:
+        gKeyConfigStatus = keyConfigRevert() ? L"화면을 열었을 때의 설정으로 되돌렸습니다." : L"설정을 저장하지 못했습니다.";
+        triggerSystemSound(bms::SystemSound::OptionChange);
+        break;
+    default: keyConfigNavigate(message.wParam);
+    }
 }
 bool presentLr2KeyConfig(int width, int height) {
     using namespace soluthm::skin::lr2;
+    if (gBeatorajaKeyConfigShown) return presentBeatorajaKeyConfig(width, height);
     SelectFrame frame;
     if (gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) {
         frame.fadeoutAge = lr2SkinSelectAge(gLr2KeyConfigClosingAt);
@@ -544,6 +801,7 @@ bool presentLr2KeyConfig(int width, int height) {
 bool lr2KeyConfigMouse(HWND window, UINT message, WPARAM, LPARAM lParam) {
     if (message < WM_MOUSEFIRST || message > WM_MOUSELAST) return false;
     if (gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) return true;
+    if (gBeatorajaKeyConfigShown) return beatorajaKeyConfigMouse(window, message, lParam);
     const bool left = message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK;
     const bool right = message == WM_RBUTTONDOWN || message == WM_RBUTTONDBLCLK;
     if (!left && !right) return true;
@@ -586,7 +844,8 @@ bool lr2KeyConfigKey(const MSG& message) {
     if (message.message == WM_SYSKEYDOWN && message.wParam == VK_F4) return false;
     if (message.message != WM_KEYDOWN || (message.lParam & (1LL << 30)) != 0 ||
         gLr2KeyConfigClosingAt != std::chrono::steady_clock::time_point{}) return true;
-    if (message.wParam == VK_ESCAPE) closeLr2KeyConfig();
+    if (gBeatorajaKeyConfigShown) beatorajaKeyConfigKeyDown(message);
+    else if (message.wParam == VK_ESCAPE) closeLr2KeyConfig();
     else if (message.wParam == VK_F12) { dropLr2KeyConfig(); openKeyConfigPopup(); }
     else if (message.wParam == VK_DELETE) lr2KeyConfigUnbind();
     else if (message.wParam == VK_F3) lr2KeyConfigRevert();
