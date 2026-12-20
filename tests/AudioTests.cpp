@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "AsioOutput.h"
 #include "SongPreview.h"
 #include "SelectionAudio.h"
 #include "PracticePreview.h"
@@ -145,6 +146,74 @@ struct AudioEngineTestAccess {
         }
         audio.setWasapiExclusiveEnabled(false);
         audio.setBufferFrames(256);
+    }
+    // The parts that need no driver, then every driver installed on this PC.
+    static void verifyAsioOutput(AudioEngine& audio, const std::filesystem::path& effect) {
+        using asio_output::chooseBufferFrames;
+        if (chooseBufferFrames(100, 64, 2048, 512, -1) != 128 || chooseBufferFrames(100, 64, 2048, 480, 32) != 128 ||
+            chooseBufferFrames(32, 64, 2048, 480, 32) != 64 || chooseBufferFrames(100, 480, 480, 480, 0) != 480)
+            throw std::runtime_error("ASIO buffer size choice is wrong");
+        const float mix[4]{16384.0f, -16384.0f, 40000.0f, 0.0f};
+        int32_t wide[2]{};
+        float unit[2]{};
+        unsigned char packed[6]{};
+        asio_output::writeChannel(mix, 2, 0, wide, ASIOSTInt32LSB);
+        asio_output::writeChannel(mix, 2, 1, unit, ASIOSTFloat32LSB);
+        asio_output::writeChannel(mix, 2, -1, packed, ASIOSTInt24LSB);
+        if (wide[0] != 16384 * 65536 || wide[1] != 32767 * 65536 || unit[0] != -0.5f || unit[1] != 0.0f ||
+            packed[0] || packed[1] || packed[2] || packed[5] != 0x4E)
+            throw std::runtime_error("ASIO sample conversion is wrong");
+
+        std::wstring error;
+        audio.setVolumes(0, 0, 0, 0);
+        audio.setAsioDriver(L"no such driver");
+        if (!audio.start(error) || audio.usingAsio() || !audio.fellBackFromWasapiExclusive() || audio.asioError().empty())
+            throw std::runtime_error("a missing ASIO driver did not fall back to WASAPI");
+        audio.stop();
+
+        for (const auto& name : AudioEngine::asioDrivers()) {
+            for (int opening = 0; opening < 2; ++opening) {
+                audio.setAsioDriver(name);
+                AudioEngine shared; // a preview or menu stream still open on the same device
+                std::wstring sharedError;
+                if (opening == 1 && (!shared.loadEffect(L"tone", effect, sharedError) || !shared.startEffectsOnly(sharedError)))
+                    throw std::runtime_error("companion shared stream did not start");
+                if (!audio.start(error)) throw std::runtime_error("ASIO request could not start any output");
+                if (!audio.usingAsio()) {
+                    std::wcout << L"ASIO " << name << L": not opened - " << audio.asioError() << L"\n";
+                    audio.stop();
+                    break;
+                }
+                std::wcout << L"ASIO " << name << L": buffer " << audio.deviceBufferFrames() << L", latency "
+                    << audio.asioLatencyFrames() << L" frames at " << audio.sampleRate() << L" Hz\n";
+                const auto advances = [&] {
+                    audio.positionSeconds();
+                    const double from = audio.lastRawPositionSeconds();
+                    Sleep(300);
+                    audio.positionSeconds();
+                    const double moved = audio.lastRawPositionSeconds() - from;
+                    std::wcout << L"  raw clock moved " << moved << L" s in 0.3 s\n";
+                    return !audio.deviceLost() && moved > 0.2 && moved < 0.4;
+                };
+                Sleep(200);
+                if (!advances()) throw std::runtime_error("ASIO clock does not follow real time");
+                for (int cycle = 0; cycle < 3; ++cycle) {
+                    if (!audio.pause()) throw std::runtime_error("ASIO pause failed");
+                    const double paused = audio.positionSeconds();
+                    Sleep(100);
+                    if (audio.positionSeconds() != paused || !audio.resume())
+                        throw std::runtime_error("ASIO pause moved the song");
+                    if (!advances()) throw std::runtime_error("ASIO clock stalled after resume");
+                }
+                audio.stop();
+                audio.setAsioDriver({});
+                // The select screen's sounds take the device back through WASAPI between plays.
+                if (!audio.start(error)) throw std::runtime_error("WASAPI did not reopen after ASIO: " + std::to_string(opening));
+                Sleep(100);
+                audio.stop();
+            }
+        }
+        audio.setAsioDriver({});
     }
     static void verifyRetriggerCut() {
         AudioEngine mixer;
@@ -302,6 +371,7 @@ int main(int argc, char** argv) {
             AudioEngineTestAccess::verifyRetriggerCut();
             AudioEngineTestAccess::verifyOutputFormats();
             AudioEngineTestAccess::verifyExclusiveOutput(audio);
+            AudioEngineTestAccess::verifyAsioOutput(audio, wavePath);
             audio.setVolumes(0, 0, 0, 0);
             for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {
                 if (!audio.setBufferFrames(frames) || audio.bufferFrames() != frames || !audio.start(error))

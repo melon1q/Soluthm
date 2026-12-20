@@ -33,7 +33,7 @@ $buildFiles = @(
     'Assets/Licenses/FreeType-Licenses.txt', 'Assets/Licenses/FreeType.txt', 'Assets/Licenses/NVIDIA-NVAPI.txt',
     'Assets/Licenses/PL_MPEG.txt', 'Assets/Licenses/RmlUi-Containers.txt', 'Assets/Licenses/RmlUi.txt',
     'Assets/Licenses/Signalsmith-Linear.txt', 'Assets/Licenses/Signalsmith-Stretch.txt', 'Assets/Licenses/Zlib.txt',
-    'Assets/Licenses/Lua.txt'
+    'Assets/Licenses/Lua.txt', 'Assets/Licenses/ASIO-SDK.txt'
 )
 # License texts taken from the source tree: package path = source path.
 $licenseFiles = @{

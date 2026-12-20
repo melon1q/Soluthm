@@ -69,7 +69,7 @@ const std::vector<SettingRow>& settingRows() {
         {2,L"Note Display Timing",K::Range,ID_NOTE_DISPLAY_OFFSET,-200,200,1,L" ms"},
         {2,L"Judge Timing",K::Range,ID_JUDGE_TIMING_OFFSET,-100,100,1,L" ms"},
         {2,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
-        {2,L"WASAPI Output Mode",K::Select,ID_AUDIO_OUTPUT_MODE},
+        {2,L"Audio Output",K::Select,ID_AUDIO_OUTPUT_MODE},
         {2,L"Output Buffer",K::Select,ID_SOUND_BUFFER},
         {5,L"LR2 Skin Selection & Options...",K::Open},
         {3,L"Resource Monitor",K::Check,ID_RESOURCE_USAGE},
@@ -104,7 +104,11 @@ std::vector<std::pair<int,std::wstring>> settingRowOptions(const SettingRow& row
     case ID_LR2_ASPECT: return list({L"Keep Aspect",L"Stretch"});
     case ID_LR2_UPSCALE: return list({L"Original",L"Bicubic",L"Nearest Neighbor",L"Hybrid (SD, Experimental)"});
     case ID_LOW_LATENCY: return list({L"Off",L"NVIDIA Reflex"});
-    case ID_AUDIO_OUTPUT_MODE: return list({L"WASAPI Shared",L"WASAPI Exclusive"});
+    case ID_AUDIO_OUTPUT_MODE: {
+        auto out = list({L"WASAPI Shared",L"WASAPI Exclusive"});
+        for(const auto& name:AudioEngine::asioDrivers())out.emplace_back(int(out.size()),L"ASIO: "+name);
+        return out;
+    }
     case ID_RESOLUTION: {
         std::vector<std::pair<int,std::wstring>> out{{0,L"Auto"}};
         for(const auto& size:gResolutionOptions)out.emplace_back(int(out.size()),std::to_wstring(size.width)+L" × "+std::to_wstring(size.height));

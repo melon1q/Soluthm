@@ -23,6 +23,8 @@
 #include <audioclient.h>
 #include <chrono>
 
+namespace asio_output { class Output; }
+
 class AudioEngine {
 public:
     // Per-chart budget for pre-decoded keysound PCM. Keysound-heavy charts (e.g. ~750 one-second
@@ -30,7 +32,7 @@ public:
     static constexpr size_t kChartDecodeLimitBytes =
         (sizeof(void*) >= 8 ? 2048ull : 512ull) * 1024ull * 1024ull;
 
-    AudioEngine() = default;
+    AudioEngine(); // out of line: asio_output::Output is complete only in the .cpp
     ~AudioEngine();
     AudioEngine(const AudioEngine&) = delete;
     AudioEngine& operator=(const AudioEngine&) = delete;
@@ -73,6 +75,13 @@ public:
     bool fellBackFromWasapiExclusive() const noexcept { return exclusiveModeFallback_.load(std::memory_order_relaxed); }
     // Whether the default device accepts any exclusive format. Opens no stream.
     static bool exclusiveFormatAvailable();
+    // ASIO carries the song's output when a driver is named (never the menu sounds or replay playback). A
+    // driver that will not open falls back to WASAPI shared and counts as fellBackFromWasapiExclusive().
+    static std::vector<std::wstring> asioDrivers();
+    void setAsioDriver(const std::wstring& name) { asioDriver_ = name; }
+    bool usingAsio() const noexcept { return asio_ != nullptr; }
+    const std::wstring& asioError() const noexcept { return asioError_; }
+    uint32_t asioLatencyFrames() const noexcept;
     void trigger(const std::wstring& sampleId);
     bool triggerEffect(const std::wstring& effectId);
     // Length of a loaded system sound in seconds, or 0 when it is not loaded.
@@ -113,15 +122,10 @@ public:
     bool isRunning() const noexcept { return running_.load(); }
     // The output device went away (unplugged, disabled, driver reset): the render thread stopped and
     // the next successful start clears this. Set by the render thread, read by the UI thread.
-    bool deviceLost() const noexcept { return deviceLost_.load(); }
+    bool deviceLost() const noexcept;
     // UI thread, after deviceLost(): freeze positionSeconds() where the song was, as a pause does,
     // so the game holds still until the output is opened again (startAt).
-    void holdAfterDeviceLoss() noexcept {
-        if (paused_) return;
-        pausedPositionSeconds_ = positionSeconds();
-        pausedAt_ = std::chrono::steady_clock::now();
-        paused_ = true;
-    }
+    void holdAfterDeviceLoss() noexcept;
 
 private:
     friend struct AudioEngineTestAccess;
@@ -159,6 +163,10 @@ private:
         const std::atomic_bool* cancelled = nullptr) const;
     void configureDecodeRate();
     void workerLoop();
+    void prepareTransport(uint32_t mixFrames, double startSeconds);
+    bool startAsio(double startSeconds);
+    bool openAsio(double startSeconds);
+    static void renderAsio(void* context, float* mix, uint32_t frames);
     void fillBuffer(int16_t* target, uint32_t frames);
     bool renderAvailable();
     bool startOutput(std::wstring& error, bool effectsOnly, double startSeconds = 0, double playbackRate = 1.0);
@@ -204,6 +212,8 @@ private:
     IAudioClock* audioClock_{};
     uint64_t clockFrequency_{};
     uint64_t qpcFrequency_{};
+    std::wstring asioDriver_, asioError_;
+    std::unique_ptr<asio_output::Output> asio_;
     double playedBeforeResetSeconds_{}; // output time the device clock counted before an exclusive resume
     uint32_t deviceBufferFrames_{};
     // Set before the render thread starts, like framesPerBuffer_.

@@ -50,7 +50,7 @@ public:
         if(id==1099)return value>=0&&value<=2;
         if(id==1052)return value>=0&&value<=3;
         if(id==1050||id==1051)return value>=-1&&value<=1;
-        if(id==1053)return value==0||value==1;
+        if(id==1053)return value>=0&&value<=65;          // Shared, exclusive, then installed ASIO drivers.
         if (id == 1049) return value >= 0 && value <= 4;
         if (id == 1012) return validFpsSetting(value);
         if (id == 1013) { value = std::clamp(value, 2, 40); return true; }

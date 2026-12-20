@@ -91,7 +91,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     }
     else if (id == ID_GEAR_POSITION) { add(0,L"왼쪽");add(1,L"가운데");add(2,L"오른쪽"); }
     else if (id == ID_SOUND_BUFFER) for(int frames:SOUND_BUFFER_OPTIONS) add(frames,std::to_wstring(frames)+L" frames");
-    else if (id == ID_AUDIO_OUTPUT_MODE) { add(0,L"WASAPI 공유 모드");add(1,L"WASAPI 독점 모드"); }
+    else if (id == ID_AUDIO_OUTPUT_MODE) { add(0,L"WASAPI 공유 모드");add(1,L"WASAPI 독점 모드"); int value=2; for(const auto& name:AudioEngine::asioDrivers())add(value++,L"ASIO: "+name); }
     else if (id == ID_LOW_LATENCY) { add(0,L"끔");add(1,L"NVIDIA Reflex"); }
     else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int color : noteColors(id-ID_COLOR_BASE)) add(color,gPalette[color].name);
     return options;
@@ -111,7 +111,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
         if(binding.kind==RmlSettingBinding::Check) gRmlSettingsPage.setChecked(binding.element,value!=0);
         else gRmlSettingsPage.setValue(binding.element,std::to_string(value));
         if(binding.kind==RmlSettingBinding::Select)
-            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","auto-scratch","auto-scratch-2p","bga-auto-only","bpm-guide","hidden-note","processed-note","low-latency","audio-output","gear-position","auto-judge-mode"})
+            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","auto-scratch","auto-scratch-2p","bga-auto-only","bpm-guide","hidden-note","processed-note","low-latency","gear-position","auto-judge-mode"})
                 if(std::string(segment)==binding.element)
                     for(int option=0;option<grooveGaugeModeCount;++option)gRmlSettingsPage.setClass(std::string(segment)+":"+std::to_string(option),"on",option==value);
         if(binding.kind==RmlSettingBinding::Range) {

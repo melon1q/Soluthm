@@ -165,7 +165,7 @@ bool startPreparedChart(bool notifyFailure=true) {
         const std::wstring chartContext=std::wstring(gAutoplay?L"autoplay: ":gPractice.enabled?L"practice: ":L"play: ")+gCharts[static_cast<size_t>(index)].path.wstring();
         soluthm::crash::setContext(chartContext);soluthm::crash::log(chartContext);
     }
-    gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
+    applyAudioOutputMode();
     if (gPractice.enabled) {
         // Regular practice waits for key 1. A preview's selected range runs immediately.
         gPlaybackLoad.started();gPlaying=true;gLoading=false;beginPresentDiagnostics();

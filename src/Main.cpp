@@ -475,7 +475,10 @@ bool gStartupSplash{};
 int gStartupProgress{};
 std::unique_ptr<Gdiplus::Bitmap> gStartupSplashImage;
 constexpr std::array<int, 6> SOUND_BUFFER_OPTIONS{32, 64, 128, 256, 512, 1024};
-int gSoundBufferFrames = 256, gAudioOutputMode{};
+int gSoundBufferFrames = 256, gAudioOutputMode{}; // 0 shared, 1 exclusive, 2 ASIO
+std::wstring gAsioDriver;
+void applyAudioOutputMode();
+int audioOutputChoice();
 HWND gJudgePosition{}, gJudgeValue{};
 HWND gLaneTransparencySlider{}, gLaneTransparencyValue{};
 HWND gBgaDarknessChoice{};
@@ -1529,8 +1532,13 @@ void loadDisplaySettings() {
     gBackgroundOpacity = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Opacity", 10, gSettingsFile.c_str())), 0, 100);
     gSongPreviewEnabled = GetPrivateProfileIntW(L"Sound", L"SongPreview", 1, gSettingsFile.c_str()) != 0;
     gPreviewVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"PreviewVolume", 50, gSettingsFile.c_str())), 0, 100);
-    gAudioOutputMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"OutputMode", 0, gSettingsFile.c_str())), 0, 1);
-    gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
+    gAudioOutputMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"OutputMode", 0, gSettingsFile.c_str())), 0, 2);
+    {
+        wchar_t driver[256]{};
+        GetPrivateProfileStringW(L"Sound", L"AsioDriver", L"", driver, 256, gSettingsFile.c_str());
+        gAsioDriver = driver;
+    }
+    applyAudioOutputMode();
     gCpuLimitPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"System", L"CpuLimitPercent", 100, gSettingsFile.c_str())), 10, 100);
     gMemoryLimitPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"System", L"MemoryLimitPercent", 100, gSettingsFile.c_str())), 10, 100);
     gGpuLimitPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"System", L"GpuLimitPercent", 100, gSettingsFile.c_str())), 10, 100);
@@ -1675,6 +1683,7 @@ void saveDisplaySettings() {
     profile.write(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str());
     profile.write(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str());
     profile.write(L"Sound", L"OutputMode", std::to_wstring(gAudioOutputMode).c_str());
+    profile.write(L"Sound", L"AsioDriver", gAsioDriver.c_str());
     profile.write(L"System", L"CpuLimitPercent", std::to_wstring(gCpuLimitPercent).c_str());
     profile.write(L"System", L"MemoryLimitPercent", std::to_wstring(gMemoryLimitPercent).c_str());
     profile.write(L"System", L"GpuLimitPercent", std::to_wstring(gGpuLimitPercent).c_str());
@@ -1855,13 +1864,25 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
 // An empty POOR shows POOR but keeps the combo, as LR2 and beatoraja's 7-key rule do.
 // Every start of the song's output goes through here: the menu sounds switch exclusive mode off, and a
 // refused exclusive open is reported instead of playing shared in silence.
-bool startPlayAudio(double seconds, std::wstring& error) {
+void applyAudioOutputMode() {
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
+    gAudio.setAsioDriver(gAudioOutputMode == 2 ? gAsioDriver : std::wstring{});
+}
+// The output list is shared, exclusive, then one entry per installed ASIO driver.
+int audioOutputChoice() {
+    if (gAudioOutputMode != 2) return gAudioOutputMode;
+    const auto drivers = AudioEngine::asioDrivers();
+    const auto found = std::find(drivers.begin(), drivers.end(), gAsioDriver);
+    return found == drivers.end() ? 0 : 2 + static_cast<int>(found - drivers.begin());
+}
+bool startPlayAudio(double seconds, std::wstring& error) {
+    applyAudioOutputMode();
     if (!gAudio.startAt(seconds, error, playbackTimingScale())) return false;
     if (gAudio.fellBackFromWasapiExclusive()) {
-        gAudioModeNotice = L"WASAPI 독점 모드를 열지 못해 공유 모드로 재생했습니다.";
+        gAudioModeNotice = gAudioOutputMode == 2 ? L"ASIO를 열지 못해 WASAPI 공유 모드로 재생했습니다. " + gAudio.asioError() :
+            std::wstring(L"WASAPI 독점 모드를 열지 못해 공유 모드로 재생했습니다.");
         soluthm::crash::log(gAudioModeNotice);
-    } else if (gAudio.usingWasapiExclusive()) gAudioModeNotice.clear();
+    } else if (gAudio.usingWasapiExclusive() || gAudio.usingAsio()) gAudioModeNotice.clear();
     return true;
 }
 void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false) {

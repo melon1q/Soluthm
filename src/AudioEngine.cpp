@@ -1,5 +1,6 @@
 #include "PerformanceTrace.h"
 #include "AudioEngine.h"
+#include "AsioOutput.h"
 #include <fstream>
 #include <map>
 #include <tuple>
@@ -99,7 +100,58 @@ std::vector<int16_t> resampleStereo(std::span<const int16_t> input, double ratio
 
 } // namespace
 
+AudioEngine::AudioEngine() = default;
 AudioEngine::~AudioEngine() { stop(); }
+
+std::vector<std::wstring> AudioEngine::asioDrivers() {
+    std::vector<std::wstring> names;
+    for (const auto& driver : asio_output::drivers()) names.push_back(driver.name);
+    return names;
+}
+
+uint32_t AudioEngine::asioLatencyFrames() const noexcept { return asio_ ? asio_->latencyFrames() : 0; }
+
+bool AudioEngine::deviceLost() const noexcept { return deviceLost_.load() || (asio_ && asio_->failed()); }
+
+void AudioEngine::holdAfterDeviceLoss() noexcept {
+    if (paused_) return;
+    pausedPositionSeconds_ = positionSeconds();
+    pausedAt_ = std::chrono::steady_clock::now();
+    paused_ = true;
+    if (asio_) asio_->setPaused(true); // a driver asking for a reset may still be calling
+}
+
+void AudioEngine::renderAsio(void* context, float* mix, uint32_t frames) {
+    auto& engine = *static_cast<AudioEngine*>(context);
+    const size_t samples = static_cast<size_t>(frames) * channels_;
+    if (!engine.running_.load()) { std::fill_n(mix, samples, 0.0f); return; }
+    engine.fillBuffer(nullptr, frames);
+    std::copy_n(engine.mixBuffer_.data(), samples, mix);
+}
+
+bool AudioEngine::startAsio(double startSeconds) {
+    // A driver configuring itself on first use asks to be opened again, so one refused start is retried.
+    for (int attempt = 0; attempt < 2; ++attempt)
+        if (openAsio(startSeconds)) return true;
+    return false;
+}
+
+bool AudioEngine::openAsio(double startSeconds) {
+    asio_ = asio_output::Output::open(asioDriver_, sampleRate_, framesPerBuffer_, &renderAsio, this, asioError_);
+    if (!asio_) return false;
+    deviceBufferFrames_ = asio_->bufferFrames();
+    prepareTransport(deviceBufferFrames_, startSeconds);
+    running_ = true;
+    if (!asio_->start(asioError_)) {
+        running_ = false;
+        asio_.reset();
+        deviceBufferFrames_ = 0;
+        return false;
+    }
+    playbackEpoch_ = std::chrono::steady_clock::now();
+    deviceLost_ = false;
+    return true;
+}
 
 bool AudioEngine::decodeFile(const std::filesystem::path& path, AudioData& data, std::wstring& error,
     const std::atomic_bool* cancelled) const {
@@ -546,11 +598,12 @@ bool AudioEngine::startAt(double seconds, std::wstring& error, double playbackRa
 bool AudioEngine::startEffectsOnly(std::wstring& error) { return startOutput(error, true); }
 
 bool AudioEngine::pause() noexcept {
-    if (!running_ || !audioClient_) return false;
+    if (!running_ || (!audioClient_ && !asio_)) return false;
     if (paused_) return true;
     pausedPositionSeconds_ = positionSeconds();
     pausedAt_ = std::chrono::steady_clock::now();
     paused_ = true;
+    if (asio_) { asio_->setPaused(true); return true; } // the driver keeps running on silence
     std::lock_guard lock(deviceMutex_);
     if (!audioClient_ || FAILED(audioClient_->Stop())) {
         paused_ = false;
@@ -560,8 +613,17 @@ bool AudioEngine::pause() noexcept {
 }
 
 bool AudioEngine::resume() noexcept {
-    if (!running_ || !audioClient_) return false;
+    if (!running_ || (!audioClient_ && !asio_)) return false;
     if (!paused_) return true;
+    if (asio_) {
+        if (deviceLost()) return false;
+        if (pausedAt_ != std::chrono::steady_clock::time_point{})
+            playbackEpoch_ += std::chrono::steady_clock::now() - pausedAt_;
+        pausedAt_ = {};
+        paused_ = false;
+        asio_->setPaused(false);
+        return true;
+    }
     std::lock_guard lock(deviceMutex_);
     if (!audioClient_) return false;
     if (pausedAt_ != std::chrono::steady_clock::time_point{})
@@ -612,6 +674,13 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
         error = L"재생할 음원이 없습니다."; return false;
     }
     effectsOnly_ = effectsOnly;
+    playbackRate_ = playbackRate;
+    triggeredSlices_.clear();
+    if (!asioDriver_.empty() && !effectsOnly && !replayClock_) {
+        asioError_.clear();
+        if (startAsio(startSeconds)) return true;
+        exclusiveModeFallback_ = true;
+    }
     ComPtr<IMMDeviceEnumerator> enumerator;
     ComPtr<IMMDevice> device;
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
@@ -623,7 +692,6 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     format.nChannels = static_cast<WORD>(channels_);
     format.nSamplesPerSec = sampleRate_;
     playbackRate_ = playbackRate;
-    triggeredSlices_.clear();
     format.wBitsPerSample = 16;
     format.nBlockAlign = static_cast<WORD>(channels_ * sizeof(int16_t));
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
@@ -721,7 +789,20 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     LARGE_INTEGER qpcFrequency{};
     if (QueryPerformanceFrequency(&qpcFrequency) && qpcFrequency.QuadPart > 0)
         qpcFrequency_ = static_cast<uint64_t>(qpcFrequency.QuadPart);
-    mixBuffer_.resize(static_cast<size_t>(deviceBufferFrames_) * channels_);
+    prepareTransport(deviceBufferFrames_, startSeconds);
+    running_ = true;
+    if (!renderAvailable() || FAILED(audioClient_->Start())) {
+        error = L"WASAPI 오디오 출력을 시작하지 못했습니다."; stop(); return false;
+    }
+    playbackEpoch_ = std::chrono::steady_clock::now();
+    deviceLost_ = false;
+    renderWorkerActive_ = true;
+    worker_ = std::thread(&AudioEngine::workerLoop, this);
+    return true;
+}
+
+void AudioEngine::prepareTransport(uint32_t mixFrames, double startSeconds) {
+    mixBuffer_.resize(static_cast<size_t>(mixFrames) * channels_);
     voices_.reserve(512);
     equalizer_.reset();
     keyBus_.resize(mixBuffer_.size());
@@ -737,15 +818,6 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     musicFadeEndFrame_ = fadeFrames > std::numeric_limits<uint64_t>::max() - musicFadeStartFrame_
         ? std::numeric_limits<uint64_t>::max() : musicFadeStartFrame_ + fadeFrames;
     { std::lock_guard lock(triggerMutex_); pendingTriggers_.clear(); pendingEffect_.clear(); }
-    running_ = true;
-    if (!renderAvailable() || FAILED(audioClient_->Start())) {
-        error = L"WASAPI 오디오 출력을 시작하지 못했습니다."; stop(); return false;
-    }
-    playbackEpoch_ = std::chrono::steady_clock::now();
-    deviceLost_ = false;
-    renderWorkerActive_ = true;
-    worker_ = std::thread(&AudioEngine::workerLoop, this);
-    return true;
 }
 
 void AudioEngine::requestStop() noexcept {
@@ -760,6 +832,7 @@ void AudioEngine::stop() {
     pausedPositionSeconds_ = 0;
     if (worker_.joinable()) worker_.join();
     renderWorkerActive_ = false;
+    asio_.reset(); // returns once the driver has stopped calling
     if (audioClient_) { audioClient_->Stop(); audioClient_->Reset(); }
     if (audioClock_) { audioClock_->Release(); audioClock_ = nullptr; }
     if (renderClient_) { renderClient_->Release(); renderClient_ = nullptr; }
@@ -826,27 +899,32 @@ bool AudioEngine::setBufferFrames(uint32_t frames) noexcept {
 
 double AudioEngine::positionSeconds() const {
     if (paused_) return pausedPositionSeconds_;
-    if (!audioClient_ || playbackEpoch_ == std::chrono::steady_clock::time_point{}) return 0;
+    if ((!audioClient_ && !asio_) || playbackEpoch_ == std::chrono::steady_clock::time_point{}) return 0;
     const double startSeconds = static_cast<double>(transportStartFrame_) / sampleRate_;
     const double wallPositionSeconds = startSeconds + std::max(0.0,
         std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count()) * playbackRate_;
     double positionSeconds = wallPositionSeconds;
+    // Where the output clock stands (seconds of output since this stream opened) and how old that figure is.
+    double deviceSeconds{}, sampleAge{};
+    bool haveClock = false;
     UINT64 position{}, qpcPosition{};
-    if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpcPosition))) {
-        // Use the stream clock for the sample currently reaching the output device;
-        // wall time alone can run ahead of buffered audio and make BGA lead the song.
-        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds +
-            (playedBeforeResetSeconds_ + static_cast<double>(position) / clockFrequency_) * playbackRate_);
-        double audioPositionSeconds = lastRawPositionSeconds_;
-
+    if (asio_) haveClock = asio_->position(deviceSeconds, sampleAge);
+    else if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpcPosition))) {
+        haveClock = true;
+        deviceSeconds = playedBeforeResetSeconds_ + static_cast<double>(position) / clockFrequency_;
         // GetPosition returns a QPC timestamp paired with its stream position.
-        // Interpolate only from that timestamp to keep the rendered playhead smooth.
         LARGE_INTEGER qpcNow{};
         if (qpcPosition && qpcFrequency_ && QueryPerformanceCounter(&qpcNow)) {
             const double now100ns = static_cast<double>(qpcNow.QuadPart) * 10'000'000.0 / qpcFrequency_;
-            const double elapsedSinceSample = (now100ns - static_cast<double>(qpcPosition)) / 10'000'000.0;
-            audioPositionSeconds += std::clamp(elapsedSinceSample, 0.0, 0.05) * playbackRate_ * replaySpeed_;
+            sampleAge = std::clamp((now100ns - static_cast<double>(qpcPosition)) / 10'000'000.0, 0.0, 0.05);
         }
+    }
+    if (haveClock) {
+        // Use the stream clock for the sample currently reaching the output device;
+        // wall time alone can run ahead of buffered audio and make BGA lead the song.
+        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds + deviceSeconds * playbackRate_);
+        // Interpolate only from the clock's own timestamp to keep the rendered playhead smooth.
+        const double audioPositionSeconds = lastRawPositionSeconds_ + sampleAge * playbackRate_ * replaySpeed_;
         // An output underrun can stop the stream clock while the device emits silence.
         // Preserve the game's real-time transport, then keep it on wall time for this run.
         if (!replayClock_ && !useWallClock_ && wallPositionSeconds - audioPositionSeconds > 0.10 * playbackRate_)
