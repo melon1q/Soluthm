@@ -172,6 +172,11 @@ int runPlayerLoop() {
         }
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
+        if (const HANDLE controller = controllerPollWaitHandle();
+            controller && WaitForSingleObject(controller, 0) == WAIT_OBJECT_0) {
+            if (!gControllerPollTimer.arm(gControllerPollingRate)) restartControllerPolling();
+            pollControllerInput();
+        }
         tickControls();
         syncSongMemoWindow();
         if(gQueueRunning||!gDirectSong.empty())tickDirectPlay();
@@ -270,12 +275,12 @@ int runPlayerLoop() {
         } else if (gLoading && gLoadResult.playback) {
             pollPreparingPlayback();
             tickTransitionFrame();
-            MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         } else if (gShowingResult && gLr2ResultScene) {
             // The LR2 result's timer keeps handling its exit; its frames follow the monitor here.
             tickTransitionFrame();
-            MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
 #endif
         } else {
             const bool hasFrameDrivenBrowseWork = browsing && (selectSceneAnimating() || listMoving);
@@ -294,8 +299,11 @@ int runPlayerLoop() {
             const bool rejected = selectSkinOnScreen() && gCompositionPresenter.presentationRejected();
             if (rejected) waitMs = std::min<DWORD>(waitMs, 1);
             const HANDLE output = pendingSelectOutputHandle();
-            const DWORD waitResult = MsgWaitForMultipleObjectsEx(output ? 1 : 0, output ? &output : nullptr, waitMs,
-                QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            std::array<HANDLE, 2> handles{};
+            DWORD count = 0;
+            if (output) handles[count++] = output;
+            if (const HANDLE controller = controllerPollWaitHandle()) handles[count++] = controller;
+            const DWORD waitResult = MsgWaitForMultipleObjectsEx(count, handles.data(), waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (output && waitResult == WAIT_OBJECT_0 && gCompositionPresenter.acceptPresentationWake(output)) {
                 InvalidateRect(gWindow, nullptr, FALSE);
                 UpdateWindow(gWindow);

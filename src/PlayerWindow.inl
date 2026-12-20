@@ -38,7 +38,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         irSignIn();
         gController.initialize(window);gController.load(gSettingsFile.wstring());
         if(gController.disableIfUnavailable())WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
-        SetTimer(window,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);
+        restartControllerPolling();
         if (gCpuPerformanceMode && !applyCpuPerformanceMode()) gCpuPerformanceMode = false;
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");

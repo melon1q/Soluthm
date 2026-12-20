@@ -61,6 +61,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_BGA_VIDEO_RESOLUTION) { for (const auto& [value, label] : bms::bgaVideoScaleOptions) add(value, label); }
     else if (id == ID_BGA_SHARPENING) { for (int i = 0; i <= bms::bgaSharpeningMax; ++i) add(i, bms::bgaSharpeningLabels[i]); }
     else if (id == ID_BGA_VIDEO_FPS) { for (int fps : bms::bgaVideoFpsOptions) add(fps, fps ? std::to_wstring(fps)+L" FPS" : L"원본"); }
+    else if (id == ID_CONTROLLER_POLL_RATE) for (int hz : bms::controller::pollingRates) add(hz, std::to_wstring(hz) + L" Hz");
     else if (id == ID_TOP_MENU_BAR) { add(0,L"자동 숨김"); add(1,L"고정"); add(2,L"숨기기"); }
     else if (id == ID_SELECT_POWER_SAVING) { add(0,L"끔"); add(1,L"켬"); }
     else if (id == ID_SELECT_POWER_DELAY) {

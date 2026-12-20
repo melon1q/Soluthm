@@ -224,6 +224,8 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"연출 사용", "Show Song Intro", "開始演出を表示"},
     {"시작 전 3초 대기", "Wait 3 Seconds Before Play", "開始前に3秒待機"},
     {"끄면 로딩과 곡 진입 연출이 끝나는 대로 시작합니다. 끈 상태에서는 시작 전에 배속·레인 커버를 맞출 시간이 없을 수 있습니다. LR2 플레이 스킨은 스킨에 정해진 시작 시간을 따릅니다.", "Turn this off to start as soon as loading and the intro finish. There may be no time to adjust speed or lane cover. LR2 play skins use their own start timing.", "オフにすると読み込みと開始演出の直後に始まります。開始前に速度やレーンカバーを調整できない場合があります。LR2のプレイスキンはスキン側の開始時間を使います。"},
+    {"컨트롤러 폴링레이트", "Controller Polling Rate", "コントローラーのポーリングレート"},
+    {"게임이 컨트롤러 상태를 읽는 주기입니다. 실제 입력 빈도는 장치와 시스템의 영향을 받습니다.", "Sets how often the game reads the controller. Actual input frequency depends on the device and system.", "ゲームがコントローラーの状態を読み取る頻度です。実際の入力頻度は機器とシステムに依存します。"},
     {"준비 단계 BPM 비프음", "Ready BPM Beeps", "開始前のBPMビープ音"},
     {"플레이를 시작하기 전 대기 시간 동안 채보의 시작 BPM을 비프음으로 들려줍니다.", "Plays beeps at the chart's starting BPM while waiting to start.", "プレイ開始前の待機中に、譜面の開始BPMに合わせてビープ音を鳴らします。"},
     {"기록 갱신 시 스크린샷", "Record Screenshot", "記録更新時のスクリーンショット"},

@@ -73,6 +73,7 @@ const std::vector<SettingRow>& settingRows() {
         {2,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
         {2,L"Audio Output",K::Select,ID_AUDIO_OUTPUT_MODE},
         {2,L"Output Buffer",K::Select,ID_SOUND_BUFFER},
+        {6,L"Controller Polling Rate",K::Select,ID_CONTROLLER_POLL_RATE},
         {5,L"LR2 Skin Selection & Options...",K::Open},
         {3,L"Resource Monitor",K::Check,ID_RESOURCE_USAGE},
         {3,L"CPU Performance Mode",K::Check,ID_CPU_PERFORMANCE},

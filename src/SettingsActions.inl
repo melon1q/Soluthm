@@ -40,6 +40,7 @@ int readSettingValue(int id) {
     case ID_NOTE_HEIGHT: return kFixedNoteHeight;
     case ID_GROOVE_GAUGE: return int(gGrooveGaugeMode);
     case ID_INTRO_ENABLE: return gIntroEnabled;
+    case ID_CONTROLLER_POLL_RATE: return gControllerPollingRate;
     case ID_READY_BPM_BEEP: return gReadyBpmBeep;
     case ID_RECORD_SCREENSHOT: return gRecordScreenshot;
     case ID_START_WAIT: return gStartWaitEnabled;
@@ -128,6 +129,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_JUDGEMENT_PROFILE: gJudgementProfile = JudgementProfile::Normal; break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
     case ID_INTRO_ENABLE:gIntroEnabled=value;break;
+    case ID_CONTROLLER_POLL_RATE: gControllerPollingRate = value; restartControllerPolling(); break;
     case ID_READY_BPM_BEEP: gReadyBpmBeep = value != 0; break;
     case ID_RECORD_SCREENSHOT: gRecordScreenshot = value != 0; break;
     case ID_START_WAIT:gStartWaitEnabled=value;break;

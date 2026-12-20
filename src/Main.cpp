@@ -330,7 +330,7 @@ constexpr int ID_BPM_GUIDE=1302,ID_HIDDEN_NOTE=1303,ID_PROCESSED_NOTE=1304,ID_DP
 constexpr int ID_GAUGE_AUTO_SHIFT=1306,ID_GAUGE_SHIFT_BOTTOM=1307,ID_BGA_VIDEO_RESOLUTION=1308,ID_BGA_SHARPENING=1309;
 constexpr int ID_BGA_VIDEO_FPS=1310,ID_SELECT_POWER_SAVING=1311,ID_SELECT_POWER_DELAY=1312,ID_SELECT_POWER_FPS=1313;
 constexpr int ID_TOP_MENU_BAR=1314;
-constexpr int ID_DISCORD_PRESENCE=1315, ID_READY_BPM_BEEP=1316, ID_RECORD_SCREENSHOT=1317;
+constexpr int ID_DISCORD_PRESENCE=1315, ID_READY_BPM_BEEP=1316, ID_RECORD_SCREENSHOT=1317, ID_CONTROLLER_POLL_RATE=1318;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -1095,7 +1095,7 @@ SongIntroOverlay gSongIntro;int gIntroEnabled=1;
 #include "PlayPreview.h"
 PlayPreview gPlayPreview;
 int gPreviewStartMode{};
-bool gReadyBpmBeep = true, gRecordScreenshot = true;
+bool gReadyBpmBeep = false, gRecordScreenshot = true;
 int gStartWaitEnabled=1; // 3 second wait between "ready" and the song (LR2 play skins use their own timeline)
 std::chrono::steady_clock::time_point gPlaybackLoadStarted{};
 std::chrono::steady_clock::time_point gTitleFadeOutStarted{};
@@ -1207,6 +1207,8 @@ void feedController(const bms::controller::State&);
 bool controllerOwnerActive();
 constexpr int ID_CONTROLLER_SETTINGS=1294;
 constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
+int gControllerPollingRate = bms::controller::defaultPollingRate;
+void restartControllerPolling();
 std::array<LongNoteHold, 16> gHolds{};
 std::wstring gJudgementText;
 bool gJudgementRainbow = false;
@@ -1685,7 +1687,10 @@ void loadDisplaySettings() {
     gGaugeAutoShift = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GaugeAutoShift", 0, gSettingsFile.c_str())), 0, gaugeAutoShiftCount - 1);
     gGaugeShiftBottom = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"BottomShiftableGauge", 0, gSettingsFile.c_str())), 0, gaugeShiftBottomCount - 1);
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
-    gReadyBpmBeep = GetPrivateProfileIntW(L"Gameplay", L"ReadyBpmBeep", 1, gSettingsFile.c_str()) != 0;
+    const int pollingRate = static_cast<int>(GetPrivateProfileIntW(L"Controller", L"PollingRateHz",
+        bms::controller::defaultPollingRate, gSettingsFile.c_str()));
+    gControllerPollingRate = bms::controller::validPollingRate(pollingRate) ? pollingRate : bms::controller::defaultPollingRate;
+    gReadyBpmBeep = GetPrivateProfileIntW(L"Gameplay", L"ReadyBpmBeep", 0, gSettingsFile.c_str()) != 0;
     gRecordScreenshot = GetPrivateProfileIntW(L"Gameplay", L"RecordScreenshot", 1, gSettingsFile.c_str()) != 0;
     gStartWaitEnabled=GetPrivateProfileIntW(L"Gameplay",L"StartWait",1,gSettingsFile.c_str())!=0;
     gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
@@ -1808,6 +1813,7 @@ void saveDisplaySettings() {
     profile.write(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str());
     profile.write(L"Gameplay",L"SongIntro",std::to_wstring(gIntroEnabled).c_str());
     profile.write(L"Gameplay",L"SongIntroMs",nullptr); // legacy key removed
+    profile.write(L"Controller", L"PollingRateHz", std::to_wstring(gControllerPollingRate).c_str());
     profile.write(L"Gameplay", L"ReadyBpmBeep", gReadyBpmBeep ? L"1" : L"0");
     profile.write(L"Gameplay", L"RecordScreenshot", gRecordScreenshot ? L"1" : L"0");
     profile.write(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str());
@@ -4434,8 +4440,9 @@ HANDLE pendingSelectOutputHandle() {
 
 DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {
     BMS_PERF_SCOPE(waitMs);HUD_SCOPE(PacerWait);
-    std::array<HANDLE, 2> handles{};
+    std::array<HANDLE, 3> handles{};
     DWORD count = 0;
+    if (const HANDLE controller = controllerPollWaitHandle()) handles[count++] = controller;
     if (timer) handles[count++] = timer;
     const HANDLE output = pendingGpuOutputHandle();
     const DWORD outputIndex = count;

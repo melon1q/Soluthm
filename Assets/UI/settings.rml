@@ -178,6 +178,8 @@
 <div class="row"><label for="key-mode">키 모드</label><div class="ctl"><select id="key-mode"></select></div></div>
 <div class="row"><div class="name">현재 키</div><div id="key-summary" class="ctl"></div></div>
 <div class="actions"><button id="bind-keys">키 순서대로 지정</button><button id="cancel-keys">지정 취소</button><button id="reset-keys">기본 키로 복원</button><button id="settings-help">사용법</button></div>
+<div class="row"><button class="help-toggle" id="help-toggle-controller-poll-rate">컨트롤러 폴링레이트 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="controller-poll-rate"></select></div></div>
+<div class="description" id="help-text-controller-poll-rate">게임이 컨트롤러 상태를 읽는 주기입니다. 실제 입력 빈도는 장치와 시스템의 영향을 받습니다.</div>
 <div class="actions"><button id="controller-settings">컨트롤러 입력 설정...</button></div>
 </div>
 

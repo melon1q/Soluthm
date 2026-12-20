@@ -76,6 +76,9 @@ std::optional<int> handlePlayerArguments() {
 }
 
 #include "Lr2StartupSetup.inl"
+#if !defined(BMS_FRAME_DIAGNOSTICS) && !defined(BMS_PERF_DIAGNOSTICS)
+#include "WelcomeWindow.inl"
+#endif
 
 void reportPreviousCrash(const std::filesystem::path& report) {
     if(report.empty())return;
@@ -186,6 +189,12 @@ int runPlayer(HINSTANCE instance, int show) {
     setStatus(L"곡 라이브러리를 준비하고 있습니다...");
     soluthm::placeConfiguredMonitor(window,gSettingsFile);
     ShowWindow(window, show);
+#if !defined(BMS_FRAME_DIAGNOSTICS) && !defined(BMS_PERF_DIAGNOSTICS)
+    if (show != SW_HIDE && !gNoInputBenchmark && !gGaugeCompatibilityTest && !gLr2CommandLine && gDirectSong.empty()) {
+        UpdateWindow(window);
+        showFirstRunWelcome(instance, window);
+    }
+#endif
     applyScreenMode(true);
     UpdateWindow(window);
     scanFolders({}); // Only explicitly registered sources; LastFolder is not a source.
