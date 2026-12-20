@@ -1,6 +1,5 @@
 #include "PlayToolsHost.inl"
 #include "LibraryShortcuts.inl"
-#include "WelcomeWindow.inl"
 // Consume the whole Esc press so key repeat cannot close the player after dismissing song info.
 bool handleSongInfoEscape(UINT message, WPARAM key) {
     static bool consumed = false;
@@ -178,7 +177,7 @@ int runPlayerLoop(bool welcomePending) {
             welcomePending = false;
             // Paint the ready selection screen before the Welcome dialog takes focus.
             UpdateWindow(gWindow);
-            showFirstRunWelcome(GetModuleHandleW(nullptr), gWindow);
+            showFirstRunWelcome(gWindow);
             continue;
         }
         if (const HANDLE controller = controllerPollWaitHandle();

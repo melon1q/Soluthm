@@ -215,6 +215,7 @@
 </div>
 
 <div id="page-other" style="display:none">
+<div class="actions"><button id="show-welcome">안내창 다시 보기</button></div>
 <h3>곡 라이브러리</h3>
 <div class="row"><button class="help-toggle" id="help-toggle-library-sources">등록된 폴더 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="description" id="help-text-library-sources">폴더를 등록 해제해도 원본 파일은 그대로입니다. 선곡 화면에 폴더를 끌어 놓아 등록할 수도 있습니다.</div>

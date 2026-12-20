@@ -1206,6 +1206,7 @@ bool gControllerConfiguring=false;
 void feedController(const bms::controller::State&);
 bool controllerOwnerActive();
 constexpr int ID_CONTROLLER_SETTINGS=1294;
+constexpr int ID_SHOW_WELCOME=1319;
 constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
 int gControllerPollingRate = bms::controller::defaultPollingRate;
 void restartControllerPolling();
@@ -5766,6 +5767,7 @@ void applyScreenMode(bool forceResolution = false) {
     gBgaBackplateDirty = true;
 }
 
+#include "WelcomeWindow.inl"
 #include "SettingsWindow.inl"
 
 COLORREF songDifficultyColor(const bms::Chart& chart) {

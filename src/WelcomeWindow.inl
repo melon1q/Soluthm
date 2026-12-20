@@ -1,4 +1,4 @@
-// Owned first-run window shown after the initial library scan and startup splash.
+// Owned Welcome window available at startup and from system settings.
 constexpr int welcomeWidth = 688, welcomeHeight = 456;
 constexpr COLORREF welcomeBackground = RGB(34, 34, 34);
 
@@ -102,22 +102,20 @@ LRESULT CALLBACK welcomeWindowProc(HWND window, UINT message, WPARAM wParam, LPA
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-void showFirstRunWelcome(HINSTANCE instance, HWND owner) {
-    const auto ini = rootSettingsFile();
-    if (ini.empty() || GetPrivateProfileIntW(L"Startup", L"WelcomeSeen", 0, ini.c_str())) return;
-
+bool showWelcomeWindow(HWND owner) {
+    const auto instance = GetModuleHandleW(nullptr);
     constexpr wchar_t className[] = L"SoluthmWelcomeWindow";
     WNDCLASSW type{};
     type.lpfnWndProc = welcomeWindowProc;
     type.hInstance = instance;
     type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     type.lpszClassName = className;
-    if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return;
+    if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     HWND window{};
     {
         DpiContextScope dpi(DPI_AWARENESS_CONTEXT_UNAWARE);
         MONITORINFO monitor{sizeof(monitor)};
-        if (!GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+        if (!GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
         const RECT work = monitor.rcWork;
         // Keep the popup within the monitor work area on small or highly scaled displays.
         const int width = std::min(welcomeWidth, int(work.right - work.left));
@@ -126,8 +124,9 @@ void showFirstRunWelcome(HINSTANCE instance, HWND owner) {
             work.left + (work.right - work.left - width) / 2, work.top + (work.bottom - work.top - height) / 2,
             width, height, owner, nullptr, instance, nullptr);
     }
-    if (!window) return;
+    if (!window) return false;
 
+    const HWND previousFocus = GetFocus();
     EnableWindow(owner, FALSE);
     ShowWindow(window, SW_SHOW);
     UpdateWindow(window);
@@ -147,7 +146,16 @@ void showFirstRunWelcome(HINSTANCE instance, HWND owner) {
             DispatchMessageW(&message);
         }
     }
-    WritePrivateProfileStringW(L"Startup", L"WelcomeSeen", L"1", ini.c_str());
-    EnableWindow(owner, TRUE);
-    SetForegroundWindow(owner);
+    if (IsWindow(owner)) {
+        EnableWindow(owner, TRUE);
+        SetForegroundWindow(owner);
+        if (IsChild(owner, previousFocus)) SetFocus(previousFocus);
+    }
+    return true;
+}
+
+void showFirstRunWelcome(HWND owner) {
+    const auto ini = rootSettingsFile();
+    if (!ini.empty() && !GetPrivateProfileIntW(L"Startup", L"WelcomeSeen", 0, ini.c_str()) && showWelcomeWindow(owner))
+        WritePrivateProfileStringW(L"Startup", L"WelcomeSeen", L"1", ini.c_str());
 }

@@ -172,6 +172,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
+        if (wParam == ID_SHOW_WELCOME) {
+            if (gCapturingBindings) cancelKeyBindingCapture();
+            hideSettingsPreviewOverlay();
+            showWelcomeWindow(window);
+            return 0;
+        }
         if (wParam == rmlSettingsLanguageAction) {
             if (!gRmlSettingsPageActive || lParam < 0 || static_cast<size_t>(lParam) >= std::size(settingsLanguageCodes)) return 0;
             if (static_cast<SettingsLanguage>(lParam) == settingsLanguageChoice) return 0;
@@ -497,6 +503,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         heading(L"기타", 24, 96, 710);
         settingsControl(window, L"BUTTON", L"Discord 활동에 화면 상태와 곡 제목 표시", WS_TABSTOP | BS_AUTOCHECKBOX,
             ID_DISCORD_PRESENCE, 24, 134, 690, 32);
+        settingsControl(window, L"BUTTON", L"안내창 다시 보기", WS_TABSTOP | BS_PUSHBUTTON,
+            ID_SHOW_WELCOME, 24, 174, 180, 32);
         heading(L"시스템 자원 사용량", 24, 520, 710);
         gResourceUsageChoice = settingsControl(window, L"BUTTON", L"시스템 자원 사용량 보기", WS_TABSTOP | BS_AUTOCHECKBOX,
             ID_RESOURCE_USAGE, 24, 556, 420, 32);
@@ -644,6 +652,10 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #endif
         if(id==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();return 0;}
+        if (id == ID_SHOW_WELCOME && HIWORD(wParam) == BN_CLICKED) {
+            PostMessageW(window, WM_RML_SETTINGS_ACTION, ID_SHOW_WELCOME, 0);
+            return 0;
+        }
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
