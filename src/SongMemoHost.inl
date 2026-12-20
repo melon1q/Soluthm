@@ -361,6 +361,8 @@ bool createSongMemoWindow() {
     gSongMemoWindow = CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1,
         gWindow, nullptr, type.hInstance, nullptr);
     if (!gSongMemoWindow) return false;
+    const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_DONOTROUND; // a plain rectangle
+    DwmSetWindowAttribute(gSongMemoWindow, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
     gSongMemoEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_AUTOVSCROLL, 0, 0, 1, 1,
         gSongMemoWindow, nullptr, type.hInstance, nullptr);
     if (!gSongMemoEdit) { DestroyWindow(gSongMemoWindow); return false; }
@@ -377,9 +379,14 @@ void syncSongMemoWindow() {
     const int index = available ? chartWindowIndex() : -1; // folder rows have no song
     if (index < 0) {
         if (gSongMemoWindow && IsWindowVisible(gSongMemoWindow)) {
-            const bool focused = GetForegroundWindow() == gSongMemoWindow;
+            // A play started from the menu while typing: hand the keyboard to the game first, or Windows may
+            // pick another program and the song would wait or stop as if the player had left.
+            if (GetForegroundWindow() == gSongMemoWindow && IsWindowEnabled(gWindow)) {
+                SetForegroundWindow(gWindow);
+                SetFocus(gWindow);
+                focusBrowseInput(); // on the select screen the list takes it
+            }
             ShowWindow(gSongMemoWindow, SW_HIDE);
-            if (focused && IsWindowEnabled(gWindow)) focusBrowseInput(true);
         }
         return;
     }
