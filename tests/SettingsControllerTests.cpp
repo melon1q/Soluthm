@@ -39,8 +39,8 @@ int main() {
         require(!controller.set(1297,-1).applied&&!controller.set(1297,11).applied,"invalid 2P lane option accepted");
         require(controller.set(1296,0).applied&&controller.snapshot().at(1296)==0&&controller.set(1296,1).applied&&controller.snapshot().at(1296)==1,"start wait toggle failed");
         require(!controller.set(1296,-1).applied&&!controller.set(1296,2).applied,"invalid start wait accepted");
-        for(int option=0;option<=3;++option)require(controller.set(1305,option).applied&&controller.snapshot().at(1305)==option,"DP option failed");
-        require(!controller.set(1305,-1).applied&&!controller.set(1305,4).applied,"invalid DP option accepted");
+        for(int option=0;option<=4;++option)require(controller.set(1305,option).applied&&controller.snapshot().at(1305)==option,"DP option failed");
+        require(!controller.set(1305,-1).applied&&!controller.set(1305,5).applied,"invalid DP option accepted");
         for(int mode=0;mode<=4;++mode)require(controller.set(1306,mode).applied&&controller.snapshot().at(1306)==mode,"gauge auto shift failed");
         require(!controller.set(1306,-1).applied&&!controller.set(1306,5).applied,"invalid gauge auto shift accepted");
         for(int bottom=0;bottom<=2;++bottom)require(controller.set(1307,bottom).applied&&controller.snapshot().at(1307)==bottom,"bottom gauge failed");
