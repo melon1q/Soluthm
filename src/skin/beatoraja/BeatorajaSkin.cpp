@@ -2042,7 +2042,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             screen.elements.push_back(std::move(e));
             ++index;
         }
-        if (screen.elements.empty() && !screen.playfield) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
+        // beatoraja draws the key list itself, so a key config skin (type 8) may have nothing of its own.
+        if (screen.elements.empty() && !screen.playfield && !(target == ScreenKind::Select && type == 8)) detail::fail(ErrorCode::InvalidScreen, "destination", "No supported beatoraja elements were found");
         if (screen.playfield) for (auto& element : screen.elements)
             if (!element.afterPlayfield) element.afterPlayfield = false;
         // Play skins state how long the fail shutters (close, timer 3) and the clear fade (fadeout, timer 2)

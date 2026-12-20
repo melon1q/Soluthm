@@ -1,12 +1,31 @@
-# BMZ 스킨 확장 호환 (1단계)
+# BMZ 스킨 확장 호환
+
+갱신: 2026-12-20 (코드 대조). beatoraja 스킨 전반의 지원 범위는 [BeatorajaSkinSupport.md](BeatorajaSkinSupport.md)를 본다.
+
+## 연결 현황
+
+| 화면 (beatoraja type) | beatoraja 스킨 | `bmz` 테이블 |
+|---|---|---|
+| 플레이 7·5·14·10·9키 (0~4) | 연결 | 제공 |
+| 24KEY (16·17) | 로더만 통과. 24KEY 모드와 적용 슬롯이 없다 | 제공 |
+| 배틀 플레이 (12·13) | 지원하지 않음. 배틀 화면은 [LR2 배틀 스킨](Lr2SkinCompatibility.md)만 쓴다 | 쓰이지 않음 |
+| 선곡 (5) | 연결 | 제공 |
+| 결정 (6) | 연결 | 제공 |
+| 결과·코스 결과 (7·15) | 연결 | 제공 |
+| 키 설정 (8) | 연결 (키 목록은 Soluthm이 스킨 위에 그린다) | 제공 |
+| 스킨 선택 (9) | 연결 (미리보기 이미지 제외) | 제공 |
+
+G-BATTLE(저장한 리플레이와의 대전)은 LR2 배틀 스킨 전용이다. beatoraja 선곡 화면의 DP 버튼(54)은 G-BATTLE을 뺀 네 값만 돌고, G-BATTLE이 선택돼 있으면 OFF로 보인다. BMZ 상대 정보 옵션 20200~20203도 연결하지 않았다.
+
+## 개요
 
 BMZ Player는 별도의 스킨 형식 없이 beatoraja JSON/Lua 스킨에 BMZ 전용 ID·속성·Lua API를 더하는 방식을 쓴다. Soluthm은 이 확장 중 일부를 beatoraja 스킨 로더에서 처리한다. 구현은 BMZ 공개 문서(`docs/skin.md`, `docs/skin-compatibility.md`)와 참고 스킨(WMII FHD 플레이·결과)의 동작을 기준으로 했다. BMZ 소스 코드(GPL-3.0)는 사용하지 않았다.
 
 ## 감지
 
-스킨은 Lua 전역 `bmz` 테이블이 있는지로 BMZ를 감지하고 BMZ 전용 분기로 들어간다. Soluthm은 **플레이 스킨(7·5·14·10·9키, 배틀, 24키)과 결과·코스 결과 스킨**에만 이 테이블을 제공한다. 선곡 스킨(예: mz-select의 일일 통계) 같은 다른 화면은 BMZ 분기에 필요한 데이터가 없으므로 제공하지 않는다.
+스킨은 Lua 전역 `bmz` 테이블이 있는지로 BMZ를 감지하고 BMZ 전용 분기로 들어간다. Soluthm은 beatoraja 스킨을 받는 모든 화면에 이 테이블을 둔다(사운드셋 10·테마 11은 화면이 없어 제외). 테이블이 있다고 BMZ 전용 값이 모두 있는 것은 아니다. 선곡 화면의 값은 아래 "선곡 화면"에 적은 것만 있고, 결정·키 설정·스킨 선택 화면용 BMZ 값은 새로 연결하지 않았다. 따라서 BMZ 분기로 들어간 스킨의 해당 요소는 비거나 0으로 나올 수 있다.
 - `bmz.option(name, default)`와 `bmz.get_option(name, default)`는 항상 `default`를 돌려준다. Soluthm에는 BMZ 플레이어 설정이 없기 때문이다.
-- 2026-12-13 기준으로 기본 설치 스킨(`Assets/Skins`, `Theme`) 중 `bmz`를 참조하는 스킨은 없다. 사용자가 따로 설치한 BMZ 대응 플레이·결과 스킨은 이제 BMZ 분기로 동작하며, 미지원 항목은 아래 표와 같다.
+- 저장소가 동봉하는 스킨(`Assets/Skins`, `skins`) 중 `bmz`를 참조하는 것은 없다(2026-12-20 확인). 사용자가 따로 설치한 BMZ 대응 스킨은 BMZ 분기로 동작한다.
 - `bmz`와 관계없이 모든 beatoraja Lua 스킨에 적용되는 변경이 세 가지 있다. 기본 설치 스킨 중 해당하는 것은 없다.
   - **문자열 `draw`**: 이전에는 무시되어 항상 표시했다. 이제 조건식으로 평가하고, 오류가 나면 숨긴다.
   - **이벤트 42/43**: 플레이·결과 화면에서도 레인 옵션 값을 보고한다.
@@ -79,8 +98,6 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 
 ## 선곡 화면 (Luxez-Flat 기준)
 
-`bmz` 테이블을 선곡 스킨(type 5)에도 노출한다. 결정 화면 등 나머지 화면은 여전히 숨긴다.
-
 **Lua 실행 환경**
 - `require("event_util")`: beatoraja 내장 모듈이다. 조건이 바뀔 때 동작을 호출하는 `event_observe_turn_true` / `turn_false` / `boolean` / `event_min_interval`을 제공한다.
 - `io.open(path, "r")`: 스킨을 불러오는 동안 스킨 폴더 안의 텍스트 파일을 읽기 전용으로 연다.
@@ -98,7 +115,7 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 **BMZ 선곡 값**
 - 20208: 선택한 차트의 키 수(7/5/14/10/9, 없으면 0)
 - 19168: LN 모드가 FORCE LN/CN/HCN인지 여부
-- 20200–20203: G-BATTLE 상대 정보. Soluthm에는 없으므로 거짓이다. 그래서 BMZ 배틀 정보 패널은 숨고 원래 패널이 보인다.
+- 20200–20203: G-BATTLE 상대 정보. Soluthm의 G-BATTLE은 LR2 배틀 스킨에만 연결돼 있어 거짓이다. 그래서 BMZ 배틀 정보 패널은 숨고 원래 패널이 보인다.
 - `bmz_select_mode` 텍스트(ref 없음): 키 모드 필터 이름(ALL, 7KEYS, 5KEYS, 14KEYS, 10KEYS, 9KEYS)
 
 **확인한 것**
@@ -172,5 +189,8 @@ WMII FHD 플레이·결과 스킨은 BMZ로 감지되면 다음이 달라진다.
 
 ## 확인 상태
 
-- Release 빌드와 `SoluthmBeatorajaSkinTests` 통과. 새 테스트는 `bmz` 테이블, `main_state.float`, 문자열 조건식(등급 경계 계산, `&&` `||` `!=`, 정의되지 않은 함수)을 확인한다.
-- **미검증**: 실제 WMII 스킨 로드와 화면 표시. 스킨 배포 규정에 따라 저장소와 테스트에는 WMII 파일을 넣지 않았다.
+- `SoluthmBeatorajaSkinTests`가 `bmz` 테이블, `main_state.float`, 문자열 조건식(등급 경계 계산, `&&` `||` `!=`, 정의되지 않은 함수)을 확인한다.
+- 실제 스킨은 위 각 절에 적은 범위까지 확인했다(WMII 플레이 8종 로드, Luxez-Flat 선곡 로드와 오프스크린 렌더 등). 모든 요소를 게임 화면에서 눈으로 대조한 기록은 없다.
+- 2026-12-20에 결정·키 설정·스킨 선택에도 테이블을 제공하도록 바꿨다. Release 빌드와 `SoluthmBeatorajaSkinTests`(세 종류의 `bmz` 테이블 확인 추가)가 통과했다. 당시 설치돼 있던 세 화면의 스킨 중에는 `bmz`를 참조하는 것을 찾지 못해, 실제 BMZ 스킨의 화면 표시는 확인하지 않았다.
+- 2026-12-20에 키 설정 스킨(type 8)을 그리도록 바꿨다. Release 빌드와 `SoluthmBeatorajaSkinTests`(빈 type 8 스킨 로드 확인 추가)가 통과했다. 빈 스킨 위의 목록은 화면 밖 렌더와 함수 호출(클릭·키 지정·되돌리기·닫기)로 확인했고, 게임 창에서의 조작과 실제 type 8 스킨은 확인하지 않았다.
+- 스킨 배포 규정에 따라 저장소와 테스트에는 WMII 파일을 넣지 않았다.

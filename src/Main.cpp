@@ -166,6 +166,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include <shobjidl.h>
 #include <shlwapi.h>
 #include <windows.h>
+#include <dwrite.h>
 #include <uxtheme.h>
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "msimg32.lib")
