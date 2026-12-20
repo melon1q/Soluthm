@@ -25,7 +25,8 @@ constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1,
     topMenuRandom = topMenuPractice + 1, topMenuContinuous = topMenuRandom + 1,
     topMenuShowReplays = topMenuContinuous + 1;
 constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFullscreen + 1,
-    topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1;
+    topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1,
+    topMenuSongMemo = topMenuRefreshSkin + 1;
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
@@ -122,7 +123,8 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
         return entries;
     }
     if (menu == 2)
-        return {{L"채보 미리보기", topMenuChartPreview, index >= 0}, {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0}};
+        return {{L"채보 미리보기", topMenuChartPreview, index >= 0}, {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0},
+            {L"곡 메모", topMenuSongMemo, gSongMemoOpen || (index >= 0 && !gShowingResult), true, gSongMemoOpen}};
     gTopMenuFolder = index >= 0
         ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
     gTopMenuDocument = gTopMenuFolder.empty() ? std::filesystem::path{} : soluthm::findSongDocument(gTopMenuFolder);
@@ -185,6 +187,8 @@ void runTopMenuCommand(int command) {
         openChartPreviewWindow();
     } else if (command == topMenuChartDetails) {
         openChartInfoWindow();
+    } else if (command == topMenuSongMemo) {
+        toggleSongMemo();
     } else if (command >= topMenuBarModeFirst && command <= topMenuBarModeFirst + 2) {
         postSetting(ID_TOP_MENU_BAR, command - topMenuBarModeFirst); // saved and applied like the settings window's
     }
@@ -406,7 +410,9 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
         return 0;
     case WM_TIMER: {
         if (wParam != ID_TOP_MENU_BAR_WATCH) return 0;
-        if (gTopMenuOpen >= 0 && GetForegroundWindow() != gWindow) closeTopMenu();
+        // The song memo panel keeps the keyboard while the menu that closes it is open.
+        if (const HWND front = GetForegroundWindow(); gTopMenuOpen >= 0 && front != gWindow &&
+            (!gSongMemoWindow || front != gSongMemoWindow)) closeTopMenu();
         if (IsWindowVisible(gTopMenuReplayDropdown)) {
             POINT cursor{};
             RECT parent{}, replay{};

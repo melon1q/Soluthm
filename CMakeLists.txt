@@ -316,6 +316,10 @@ add_executable(BmsFavoritesTests tests/FavoritesTests.cpp)
 target_link_libraries(BmsFavoritesTests PRIVATE bms_core)
 add_test(NAME BmsFavoritesTests COMMAND BmsFavoritesTests)
 
+add_executable(BmsSongMemoTests tests/SongMemoTests.cpp)
+target_link_libraries(BmsSongMemoTests PRIVATE bms_core)
+add_test(NAME BmsSongMemoTests COMMAND BmsSongMemoTests)
+
 add_executable(BmsKeyModeLaneTests tests/KeyModeLaneTests.cpp)
 target_link_libraries(BmsKeyModeLaneTests PRIVATE bms_core)
 add_test(NAME BmsKeyModeLaneTests COMMAND BmsKeyModeLaneTests)

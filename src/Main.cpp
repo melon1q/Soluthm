@@ -42,6 +42,9 @@ bool skinGearForMode(int gearMode);
 #include "LaneOption.h"
 #include "Course.h"
 #include "Favorites.h"
+#include "SongMemo.h"
+#include <imm.h>
+#pragma comment(lib, "imm32.lib")
 #include "Replay.h"
 #include "DifficultyTableFetch.h"
 #include "KeyProfiles.h"
@@ -1283,6 +1286,10 @@ void syncTopMenuBar();
 void topMenuBarPointerMoved(int y);
 int topMenuBarInset();
 HWND gChartWindow{}; // the chart details or chart preview window, while one is open
+HWND gSongMemoWindow{};    // the song memo panel (SongMemoHost.inl), made when first opened
+bool gSongMemoOpen = false; // asked for: it is hidden outside the select screen
+void toggleSongMemo();
+void syncSongMemoWindow();
 void runTopMenuCommand(int command);
 bool handleTopMenuMessage(const MSG& message);
 void restartSongInformationEntrance();
@@ -6021,6 +6028,7 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
 #include "ChartPreviewWindow.inl"
 #include "DropImportHost.inl"
 #include "TopMenuBarHost.inl"
+#include "SongMemoHost.inl"
 #include "PlayerWindow.inl"
 
 } // namespace

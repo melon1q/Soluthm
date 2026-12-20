@@ -83,6 +83,10 @@ int runPlayerLoop() {
             if (gChartWindow && (message.hwnd == gChartWindow || IsChild(gChartWindow, message.hwnd))) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
+            // So does the song memo panel: what is typed there is text, not play, browsing or quitting.
+            if (gSongMemoWindow && (message.hwnd == gSongMemoWindow || IsChild(gSongMemoWindow, message.hwnd))) {
+                TranslateMessage(&message); DispatchMessageW(&message); continue;
+            }
             if (handleSettingsShortcut(message)) continue;
             if (handleScreenshotShortcut(message)) continue;
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }
@@ -165,6 +169,7 @@ int runPlayerLoop() {
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
         tickControls();
+        syncSongMemoWindow();
         if(gQueueRunning||!gDirectSong.empty())tickDirectPlay();
         if (!gPlaying || gPaused) latencyControl.endFrame();
         if (gOutputWakeReady) {

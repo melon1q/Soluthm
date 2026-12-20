@@ -57,6 +57,17 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"#RANDOM 분기", L"#RANDOM Branch", L"#RANDOM分岐"}, {L"#SWITCH 분기", L"#SWITCH Branch", L"#SWITCH分岐"},
     {L"판정 변화", L"Judge Change", L"判定変化"}, {L"첫 지뢰", L"First Mine", L"最初の地雷"},
     {L"노트/초", L" notes/s", L"ノーツ/秒"}, {L"초", L"s", L"秒"}, {L"마디", L"Bar", L"小節"},
+    // Song memos
+    {L"곡 메모", L"Song Memo", L"曲メモ"}, {L"이 메모를 삭제할까요?", L"Delete this memo?", L"このメモを削除しますか？"},
+    {L"이 곡은 채보 해시를 알 수 없어 메모를 남길 수 없습니다.", L"This song has no chart hash, so a memo cannot be saved.",
+     L"この曲は譜面ハッシュが分からないため、メモを残せません。"},
+    {L"메모는 4,000자까지 쓸 수 있습니다.", L"A memo can hold up to 4,000 characters.", L"メモは4,000文字までです。"},
+    {L"메모를 더 저장할 수 없습니다. 필요 없는 메모를 지워 주세요.", L"No more memos can be saved. Delete some you no longer need.",
+     L"これ以上メモを保存できません。不要なメモを削除してください。"},
+    {L"메모 파일을 읽을 수 없어 저장하지 않았습니다.", L"The memo file could not be read, so nothing was saved.",
+     L"メモファイルを読み込めないため、保存していません。"},
+    {L"메모를 저장하지 못했습니다.", L"Could not save the memo.", L"メモを保存できませんでした。"},
+    {L"메모 파일을 읽을 수 없습니다.", L"Could not read the memo file.", L"メモファイルを読み込めません。"},
 };
 
 std::wstring chartUiText(std::wstring_view korean) {

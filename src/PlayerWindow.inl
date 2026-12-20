@@ -8,7 +8,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     // Before the skin screens take the mouse; the message is not consumed here.
     if (message == WM_MOUSEMOVE) topMenuBarPointerMoved(static_cast<short>(HIWORD(lParam)));
-    if (message == WM_MOVE || message == WM_ENABLE) syncTopMenuBar();
+    if (message == WM_MOVE || message == WM_ENABLE) { syncTopMenuBar(); syncSongMemoWindow(); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2SelectInputLocked(message))return 0;
     if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
@@ -85,6 +85,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gWindowWidth = LOWORD(lParam); gWindowHeight = HIWORD(lParam); layoutControls();
         if(gRmlSettingsPageActive) syncRmlSettingsState();
         syncTopMenuBar();
+        syncSongMemoWindow();
         return 0;
     case WM_DPICHANGED: {
         // Windowed: take the suggested rectangle. Borderless/fullscreen re-fit the monitor in true pixels.
@@ -554,6 +555,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         const int width = client.right - client.left;
         syncIrSkinButton(width);
         syncTopMenuBar();
+        syncSongMemoWindow(); // every change of the selected song repaints
         const int height = client.bottom - client.top;
         ensureBackBuffer(dc, width, height);
         const auto resultFadeNow=gShowingResult&&gResultFade.active()?ResultFade::Clock::now():ResultFade::Clock::time_point{};

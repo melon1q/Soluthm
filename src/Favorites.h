@@ -53,8 +53,8 @@ public:
         return static_cast<bool>(out);
     }
 
-private:
-    // "<prefix><lower-case hex>", or empty for no hash or text that is not hexadecimal.
+    // "<prefix><lower-case hex>", or empty for no hash or text that is not hexadecimal. Song memos
+    // (SongMemo.h) remember charts by the same keys.
     static std::string key(const char* prefix, const std::wstring& hash) {
         if (hash.empty()) return {};
         std::string text(prefix);
@@ -64,10 +64,13 @@ private:
         }
         return text;
     }
+    // Whether the text is one of those keys.
     static bool valid(const std::string& line) {
         const auto body = line.rfind("sha256:", 0) == 0 ? line.substr(7) : line.rfind("md5:", 0) == 0 ? line.substr(4) : std::string{};
         return !body.empty() && std::all_of(body.begin(), body.end(), [](char ch) { return std::isxdigit(static_cast<unsigned char>(ch)) != 0; });
     }
+
+private:
     std::set<std::string> keys_;
 };
 
