@@ -1,5 +1,6 @@
 #include "PlayToolsHost.inl"
 #include "LibraryShortcuts.inl"
+#include "WelcomeWindow.inl"
 // Consume the whole Esc press so key repeat cannot close the player after dismissing song info.
 bool handleSongInfoEscape(UINT message, WPARAM key) {
     static bool consumed = false;
@@ -48,7 +49,7 @@ bool selectSceneAnimating() {
         ;
 }
 
-int runPlayerLoop() {
+int runPlayerLoop(bool welcomePending) {
     MSG message{};
     bool running = true;
     std::optional<POINT> lastPointerPosition;
@@ -69,7 +70,8 @@ int runPlayerLoop() {
         gLatencyInputPump = latencyFrame;
         {HUD_SCOPE_IF(InputPump,latencyFrame);
         // Bound message processing so continuous input cannot starve a due frame.
-        for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
+        for (int processed = 0; processed < 64 && !(welcomePending && !gStartupSplash) &&
+            PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
             if (gSelectPowerSaving && !gPlaying && !gShowingResult && !gLoading) {
                 if (message.message == WM_MOUSEMOVE || message.message == WM_NCMOUSEMOVE) {
@@ -172,6 +174,13 @@ int runPlayerLoop() {
         }
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
+        if (welcomePending && !gStartupSplash) {
+            welcomePending = false;
+            // Paint the ready selection screen before the Welcome dialog takes focus.
+            UpdateWindow(gWindow);
+            showFirstRunWelcome(GetModuleHandleW(nullptr), gWindow);
+            continue;
+        }
         if (const HANDLE controller = controllerPollWaitHandle();
             controller && WaitForSingleObject(controller, 0) == WAIT_OBJECT_0) {
             if (!gControllerPollTimer.arm(gControllerPollingRate)) restartControllerPolling();

@@ -76,9 +76,6 @@ std::optional<int> handlePlayerArguments() {
 }
 
 #include "Lr2StartupSetup.inl"
-#if !defined(BMS_FRAME_DIAGNOSTICS) && !defined(BMS_PERF_DIAGNOSTICS)
-#include "WelcomeWindow.inl"
-#endif
 
 void reportPreviousCrash(const std::filesystem::path& report) {
     if(report.empty())return;
@@ -189,18 +186,18 @@ int runPlayer(HINSTANCE instance, int show) {
     setStatus(L"곡 라이브러리를 준비하고 있습니다...");
     soluthm::placeConfiguredMonitor(window,gSettingsFile);
     ShowWindow(window, show);
-#if !defined(BMS_FRAME_DIAGNOSTICS) && !defined(BMS_PERF_DIAGNOSTICS)
-    if (show != SW_HIDE && !gNoInputBenchmark && !gGaugeCompatibilityTest && !gLr2CommandLine && gDirectSong.empty()) {
-        UpdateWindow(window);
-        showFirstRunWelcome(instance, window);
-    }
-#endif
     applyScreenMode(true);
     UpdateWindow(window);
     scanFolders({}); // Only explicitly registered sources; LastFolder is not a source.
     if (!gLoading) finishStartupSplash();
     applyPresentTuning();
-    const int exitCode = runPlayerLoop();
+#if !defined(BMS_FRAME_DIAGNOSTICS) && !defined(BMS_PERF_DIAGNOSTICS)
+    const bool welcomePending = show != SW_HIDE && !gNoInputBenchmark &&
+        !gGaugeCompatibilityTest && !gLr2CommandLine && gDirectSong.empty();
+#else
+    constexpr bool welcomePending = false;
+#endif
+    const int exitCode = runPlayerLoop(welcomePending);
     DeleteObject(cls.hbrBackground);
     gBgaRaster.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS

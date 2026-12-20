@@ -1,4 +1,4 @@
-// Owned first-run window. The main window already exists, but library scanning starts after dismissal.
+// Owned first-run window shown after the initial library scan and startup splash.
 constexpr int welcomeWidth = 688, welcomeHeight = 456;
 constexpr COLORREF welcomeBackground = RGB(34, 34, 34);
 
