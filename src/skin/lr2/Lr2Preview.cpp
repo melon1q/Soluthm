@@ -444,10 +444,11 @@ int PreviewScene::fadeoutMilliseconds() const noexcept {return impl_->fadeoutMil
 
 double PlayFrame::timer(int id,double sceneMilliseconds) const noexcept {
     if(id<=0)return sceneMilliseconds;
-    // The 2P gauge and last note follow the one gauge and chart; each side has its own full combo.
+    // The 2P gauge (the ghost's own in a ghost battle) and last note follow the chart; each side has its own
+    // full combo.
     if(versus())switch(id) {
-        case 43: return gaugeIncreaseAge;
-        case 45: return gaugeMaxAge;
+        case 43: return ghost?sides[1].gaugeIncreaseAge:gaugeIncreaseAge;
+        case 45: return ghost?sides[1].gaugeMaxAge:gaugeMaxAge;
         case 48: return sides[0].fullComboAge;
         case 49: return sides[1].fullComboAge;
         case 144: return finishAge;
@@ -502,7 +503,7 @@ std::optional<float> PlayFrame::graph(int type) const noexcept {
 std::optional<bool> PlayFrame::option(int id) const noexcept {
     if(id>=150&&id<=155)return difficulty==id-150;
     if(versus()) {
-        // 200-207 the 1P rank so far, 210-217 the 2P rank; 44/45 and 250-260 repeat the one gauge for 2P.
+        // 200-207 the 1P rank so far, 210-217 the 2P rank; 44/45 and 250-260 are the 2P gauge.
         if((id>=200&&id<=207)||(id>=210&&id<=217)) {
             constexpr int bounds[]{0,6,9,12,15,18,21,24,28};
             const auto& side=sides[id>=210?1:0];
@@ -511,10 +512,11 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
             if(possible<=0)return rank==0;
             return earned>=bounds[rank]*possible&&earned<bounds[rank+1]*possible;
         }
-        if(id==44)return !hardGauge;
-        if(id==45)return hardGauge;
-        if(id>=250&&id<=260)return static_cast<int>(std::clamp(gauge,0.,100.)/10)==id-250;
+        if(id==44)return !hardGaugeOf(1);
+        if(id==45)return hardGaugeOf(1);
+        if(id>=250&&id<=260)return static_cast<int>(std::clamp(gaugeOf(1),0.,100.)/10)==id-250;
     }
+    if(id==623)return ghost;
     // Rank bands are ninths of the maximum, counted in 27ths: F below 6, then E, D, C, B, A, AA, AAA.
     if((id>=200&&id<=207)||(id>=340&&id<=347)) {
         // Rank of the score so far, measured against the notes already judged.
@@ -550,8 +552,8 @@ std::optional<bool> PlayFrame::option(int id) const noexcept {
     // Stage count and stage charts are not wired to the skin.
     if((id>=580&&id<=584)||(id>=700&&id<=745&&id%10<=5&&id/10%10<=4))return false;
     switch(id) {
-        // No battle or ghost battle, and no extra mode.
-        case 11: case 13: case 623: case 53: return false;
+        // No 2P battle, and no extra mode.
+        case 11: case 13: case 53: return false;
         case 52: return true;
         case 190: return !stageFile;
         case 191: return stageFile;
@@ -794,7 +796,7 @@ std::optional<int> SelectFrame::buttonState(int id) const noexcept {
         case 45: return autoScratch2P?1:0; // 2P assist
         case 54: return dpOption==1?1:0;   // FLIP off / on
         // LR2 order: OFF, BATTLE, D-BATTLE, SP TO DP, G-BATTLE. Soluthm's BATTLE (and L-ASSIST) is the double one.
-        case 56: return dpOption>=2?2:0;
+        case 56: return dpOption==4?4:dpOption>=2?2:0;
         // The picture's cells: none, FAVORITE (yellow star), IGNORE (red star).
         case 90: return ignored?2:favorite?1:0;
         case 11: return keyMode;
@@ -878,7 +880,7 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 81: return L"4 SLOTS"; // Replay saving is fixed: best score, latest, fewest misses and longest combo.
         case 84: return pick(laneOptionState(),{L"OFF",L"HIDDEN",L"SUDDEN",L"HID+SUD",L"LIFT",L"SUD+LIFT"});
         case 74: return pick(hiSpeedFix,{L"OFF",L"START BPM",L"MAX BPM",L"MAIN BPM",L"MIN BPM",L"CONSTANT"});
-        case 69: return dpOption==2?L"BATTLE":dpOption==3?L"L-ASSIST":L"OFF";
+        case 69: return dpOption==2?L"BATTLE":dpOption==3?L"L-ASSIST":dpOption==4?L"G-BATTLE":L"OFF";
         case 70: return dpOption==1?L"FLIP":L"OFF";
     }
     // Ghost and the rest: Soluthm has none of them.
@@ -959,7 +961,7 @@ std::optional<int> PlayFrame::number(int id) const noexcept {
             case 4: return side.combo;
             case 5: return side.maxCombo;
             case 6: return side.noteCount;
-            case 7: return static_cast<int>(gauge/2)*2;
+            case 7: return static_cast<int>(gaugeOf(index)/2)*2;
             case 8: return side.exScore-other.exScore;
             case 9: {
                 if(side.noteCount<=0)return std::nullopt;
@@ -2590,9 +2592,10 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             if(!play)continue;
             const int count=layer.grid.columns*layer.grid.rows;
             if(count<4)continue;
-            const int lit=static_cast<int>(std::clamp(play->gauge,0.,100.)/2);
+            const int lit=static_cast<int>(std::clamp(play->gaugeOf(source.side),0.,100.)/2);
+            const bool hard=play->hardGaugeOf(source.side);
             for(int segment=0;segment<50;++segment) {
-                const int color=play->hardGauge||segment>=40?0:1;
+                const int color=hard||segment>=40?0:1;
                 cell(left+segment*source.parameters[0]*scale,top,color+(segment<lit?0:2));
             }
         } else if(source.kind==LayerKind::Number||source.kind==LayerKind::Combo) {

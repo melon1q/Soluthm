@@ -36,7 +36,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
     if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(100+slot,true);setBeatorajaSkinTimer(120+slot,false);}
 #endif
     lr2JudgeLane(static_cast<std::size_t>(lane));
-    gBgaSwitch.press(chart,lane,gPlayhead);
+    if(!gGhostPass)gBgaSwitch.press(chart,lane,gPlayhead);
     if (lane == 0) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
@@ -73,10 +73,10 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         }
         gComboPop.start();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
+        if((gLr2PlayScene||gGhostPass)&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
         if(const int slot=beatorajaTimerSlot(lane);slot>=0&&grade<=TimingJudgement::Good)setBeatorajaSkinTimer(50+slot,true,true);
 #endif
-        if (!note.sampleId.empty()) gAudio.trigger(note.sampleId);
+        if (!note.sampleId.empty()) playKeySound(note.sampleId);
         if (note.longNote()) {
             gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,judgeT,note.mode,grade,bms::isScratchLane(chart,lane)?direction:0);
         }
@@ -116,9 +116,9 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
                 [&](double time, size_t noteIndex) { return time < notes[noteIndex].timeSeconds; });
             const size_t noteIndex = next == indices.begin() ? indices.front() : *std::prev(next);
             const auto hidden=bms::hiddenAt(chart,lane,gPlayhead);
-            if(hidden && (notes[noteIndex].timeSeconds>gPlayhead || hidden->timeSeconds>=notes[noteIndex].timeSeconds)) gAudio.trigger(hidden->sampleId);
-            else if (!notes[noteIndex].sampleId.empty()) gAudio.trigger(notes[noteIndex].sampleId);
-        } else if(const auto hidden=bms::hiddenAt(chart,lane,gPlayhead)) gAudio.trigger(hidden->sampleId);
+            if(hidden && (notes[noteIndex].timeSeconds>gPlayhead || hidden->timeSeconds>=notes[noteIndex].timeSeconds)) playKeySound(hidden->sampleId);
+            else if (!notes[noteIndex].sampleId.empty()) playKeySound(notes[noteIndex].sampleId);
+        } else if(const auto hidden=bms::hiddenAt(chart,lane,gPlayhead)) playKeySound(hidden->sampleId);
         if(emptyPoor){showEmptyPoor(*emptyPoor);setSeparatedTimingHint(lane);} // last: an emptied gauge ends the play
     }
     InvalidateRect(gWindow, nullptr, FALSE);

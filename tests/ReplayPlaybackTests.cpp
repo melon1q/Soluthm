@@ -195,6 +195,40 @@ Outcome watch(const std::filesystem::path& path,const std::shared_ptr<const bms:
     return result;
 }
 
+// The same replay as a ghost: worked out while the play loads, its timeline ends where the recorded play did
+// and the live play starts untouched.
+void faceGhost(const std::filesystem::path& path,const std::shared_ptr<const bms::ReplayData>& replay,const Outcome& played,const std::string& name) {
+    const auto prepare=[&](std::shared_ptr<const bms::ReplayData> ghost) {
+        gShowingResult=false;gPlaying=false;gReplay.reset();gReplayNotice.clear();gGhost=std::move(ghost);
+        bms::BmsParser parser(false,0);parser.useSeeds(gGhost->controlSeed,gGhost->optionSeed);
+        gLoadResult={};gLoadResult.index=0;gLoadResult.chart=parser.parse(path).chart;gCharts={gLoadResult.chart};
+        gPlaybackLoad.reset();gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();
+        require(gPlaybackLoad.beginPreparation(),"preparation phase");
+        return prepareSelectedChartData();
+    };
+    require(prepare(replay),name+": the ghost was refused");
+    require(!gReplay&&!gPlaying&&!gReplayRecorder.active()&&!playSavesRecord(),name+": a ghost battle would be recorded");
+    require(gResultScore.exScore()==0&&gFeedback.maxCombo()==0&&gPlayLaneSeed==replay->laneSeed&&gPlayLayout==replay->layout&&
+        std::none_of(gHit.begin(),gHit.end(),[](auto hit){return hit!=0;}),name+": working out the ghost left its play behind");
+    gGhostTimeline.seek(-1);
+    require(gGhostTimeline.state().side.score.exScore()==0&&gGhostTimeline.noteShown(0),name+": the ghost started early");
+    gGhostTimeline.seek(1e9);
+    const auto& last=gGhostTimeline.state();
+    require(last.side.score.exScore()==played.exScore&&last.side.score.judgementCounts()==played.judgements&&
+        static_cast<unsigned>(last.side.maxCombo)==played.maxCombo&&last.gauge==played.gauge,name+": the ghost's timeline differs from the play");
+    for(std::size_t i=0;i<gCharts[0].notes.size();++i)
+        if(!gCharts[0].notes[i].longNote())require(gGhostTimeline.noteShown(i)==!played.hit[i],name+": the ghost's notes differ");
+    bool bombed=false;
+    for(std::size_t lane=0;lane<bms::ghostLaneCount;++lane)bombed|=gGhostTimeline.lane(lane).bomb>=0;
+    require(bombed,name+": the ghost lit no bomb");
+    gGhostTimeline.seek(-1); // a restart goes back to the start
+    require(gGhostTimeline.state().side.score.exScore()==0&&gGhostTimeline.noteShown(0),name+": the ghost did not rewind");
+    auto wrong=std::make_shared<bms::ReplayData>(*replay);
+    ++wrong->exScore;
+    require(!prepare(wrong)&&!gReplayNotice.empty()&&gGhostTimeline.empty(),name+": a ghost that did not reproduce was accepted");
+    gPlaybackLoad.reset();gGhost.reset();gReplayNotice.clear();
+}
+
 void scenario(const std::filesystem::path& folder,const std::string& name,int lnMode,GrooveGaugeMode gauge,
     bms::LaneOption lane,double pauseAt,double quitAt) {
     const auto work=folder/name;
@@ -224,6 +258,7 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
     gAccuracyLimit=AccuracyLimit::None;gTimingOffsets={};
     require(gPlayRecordStore.findPlayed(key)->playCount==record.playCount,name+": watching counted as a play");
     require(replayStore().load(key,bms::ReplaySlot::Last)==*replay,name+": watching rewrote the replay");
+    faceGhost(path,replay,played,name);
 
     // A chart that no longer arranges the same way is refused.
     auto stale=std::make_shared<bms::ReplayData>(*replay);

@@ -135,6 +135,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "GaugeTrialOptions.h"
 #include "ResultScore.h"
 #include "BattleTally.h"
+#include "GhostBattle.h"
 #include "PlayRecordStore.h"
 #include "InternetRanking.h"
 #include "InternetRankingAccount.h"
@@ -406,6 +407,13 @@ std::uint64_t gPlayLaneSeed{}, gPlayLayout{};
 // Why a replay could not be played; shown in place of the usual status line on the way back to song select.
 std::wstring gReplayNotice;
 bool replaying() { return gReplay != nullptr; }
+// Ghost battle: the saved replay this play is arranged like and faces (null in every other play), what it did,
+// and whether that is being worked out right now (nothing is heard, saved or shown meanwhile).
+std::shared_ptr<const bms::ReplayData> gGhost;
+bms::GhostTimeline gGhostTimeline;
+bool gGhostPass{};
+std::shared_ptr<const bms::ReplayData> loadGhostReplay(const bms::Chart& chart,std::wstring& notice);
+bool buildGhostTimeline(const bms::Chart& chart);
 int gPracticeCursor{}, gPracticeNotesChartIndex = -1; // cursor: a PracticeMode::Row
 // The chart as it was before the practice section was applied to gCharts[gPracticeNotesChartIndex].
 std::optional<bms::Chart> gPracticeOriginalChart;
@@ -955,6 +963,8 @@ std::int64_t gSongListRenderWindowStart{songListInvalidRenderWindow};
 int gSongListRenderWindowSize{};
 void clearSongListHeldKey();
 AudioEngine gAudio;
+// A key sound of the play; the ghost's steps make none.
+void playKeySound(const std::wstring& sampleId) { if (!gGhostPass) gAudio.trigger(sampleId); }
 bool gPlaying = false;
 bool gPaused{};
 bool gShowingResult = false;
@@ -1043,7 +1053,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption), gPlayPitch.speed() != 1.0};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption) || gGhost != nullptr, gPlayPitch.speed() != 1.0};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
@@ -2165,7 +2175,7 @@ void resolveHold(size_t lane,HoldResult result) {
     if(index>=notes.size())return;const auto& note=notes[index];
     if(result!=HoldResult::PGreat && note.longNote())gLingeringLongNotes.push_back(index);
     else if(result==HoldResult::PGreat && note.longNote() && judgePlayhead()<note.timeSeconds+note.lengthSeconds)gReleasedLongNotes.push_back(index);
-    if(result==HoldResult::PGreat && !note.endSampleId.empty())gAudio.trigger(note.endSampleId);
+    if(result==HoldResult::PGreat && !note.endSampleId.empty())playKeySound(note.endSampleId);
     if(note.mode==bms::LongNoteMode::LN) {
         const bool lr2 = playUsesLr2Judgement();
         const auto grade = result == HoldResult::PGreat ? gHolds[lane].headJudgement()
@@ -3323,6 +3333,7 @@ std::optional<int> onlineTarget(int notes);
 // Said once when a play starts: whether the F7 IR target is in use or the local target stands in for it
 // (offline, not signed in, no answer yet, another rule or rate).
 void announceOnlineTarget() {
+    if(gGhost){setStatus(L"G-BATTLE: 고스트 EX "+std::to_wstring(gGhost->exScore)+L"과 대전합니다.");return;}
     if(gOnlineTarget.empty()||gReplay||gAutoplay||gActiveChartIndex<0||gActiveChartIndex>=int(gCharts.size()))return;
     const int notes=int(bms::judgementNoteCount(gCharts[size_t(gActiveChartIndex)]));
     if(rivalProfileId(gOnlineTarget)){
@@ -3369,6 +3380,7 @@ void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
 }
 #endif
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
+    if(gGhost)return gGhost->exScore; // a ghost battle's target is the ghost
     if(!gCourse.active()&&rivalProfileId(gOnlineTarget))
         if(auto ex=rivalProfileTarget(notes))return *ex;
     if(!gOnlineTarget.empty()&&ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal)
@@ -3559,6 +3571,8 @@ void showBrowseView() {
     const bool courseNext = courseLeaving(leavingResult); // the next stage of a course follows this result
     if (gPractice.enabled && gPlaying) savePracticeSettings();
     gPracticeStandby = false;
+    gGhost.reset();
+    gGhostTimeline.clear();
     gResultRetryKey = 0;
     if (gWindow) KillTimer(gWindow, ID_RESULT_LEAVE);
     gShowingResult = false;
@@ -3725,8 +3739,17 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gPlayAutoScratch2P = assistAllowed && gAutoScratch2P && (bms::laneOptionScratch(gCharts[static_cast<size_t>(index)], 1) >= 0 ||
         bms::dpOptionBattle(bms::effectiveDpOption(gPlayDpOption, gCharts[static_cast<size_t>(index)].mode)));
     gPlayAutoScratch = gPlayAutoScratch1P || gPlayAutoScratch2P;
-    // A replay and a course run as recorded or authored, at the original pitch.
-    gPlayPitch = gReplay || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
+    // G-BATTLE leaves the chart as it is: the best replay of it is arranged again and shown beside the player.
+    gGhost.reset();
+    gGhostTimeline.clear();
+    std::wstring ghostNotice;
+    if (gPlayDpOption == bms::DpOption::Ghost) {
+        if (!gReplay && !practice && !gAutoplay && !gNoInputBenchmark && !gCourse.running())
+            gGhost = loadGhostReplay(gCharts[static_cast<size_t>(index)], ghostNotice);
+        gPlayDpOption = bms::DpOption::Off;
+    }
+    // A replay, a ghost and a course run as recorded or authored, at the original pitch.
+    gPlayPitch = gReplay || gGhost || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
     gReplayNotice.clear();
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
@@ -3755,7 +3778,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
 #endif
     for (HWND control : {gList, gFolder, gStatus, gInfo, gHiddenSongs})
         if (control) ShowWindow(control, SW_HIDE);
-    setStatus(L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
+    setStatus(!ghostNotice.empty() ? ghostNotice : L"음원을 미리 디코딩하고 있습니다. 파일 수에 따라 잠시 걸릴 수 있습니다.");
     UpdateWindow(gWindow);
     const int videoWidth = gWindowWidth, videoHeight = gWindowHeight;
     beginPlaybackLoadWorker(path,videoWidth,videoHeight,std::move(previewPractice));
@@ -3766,14 +3789,15 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
 #include "PlaybackLoadWorker.inl"
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-bool lr2BattleChart(const bms::Chart& chart) {return bms::dpOptionBattle(bms::dpOptionFromInt(chart.dpOption));}
+// A ghost battle keeps its SP chart and shows the ghost on the battle screen's 2P side.
+bool lr2BattleChart(const bms::Chart& chart) {return gGhost||bms::dpOptionBattle(bms::dpOptionFromInt(chart.dpOption));}
 // The LR2 play screen for a chart's play mode, or nothing (other modes have none). A BATTLE play has its
 // own screen only while a skin is assigned to it.
 std::optional<soluthm::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode,bool battle) {
     using soluthm::skin::lr2::ScreenType;
     if(battle) {
-        if(mode==bms::ChartMode::FourteenKey&&lr2SlotActive(gLr2Play7BattleFile))return ScreenType::Play7Battle;
-        if(mode==bms::ChartMode::TenKey&&lr2SlotActive(gLr2Play5BattleFile))return ScreenType::Play5Battle;
+        if((mode==bms::ChartMode::FourteenKey||mode==bms::ChartMode::SevenKey)&&lr2SlotActive(gLr2Play7BattleFile))return ScreenType::Play7Battle;
+        if((mode==bms::ChartMode::TenKey||mode==bms::ChartMode::FiveKey)&&lr2SlotActive(gLr2Play5BattleFile))return ScreenType::Play5Battle;
     }
     switch(mode) {
         case bms::ChartMode::SevenKey: return ScreenType::Play7Key;
@@ -3949,6 +3973,7 @@ void startPlayBgaRaster(const bms::Chart& chart, bool asynchronous) {
 #include "GameplayInput.inl"
 
 #include "PlaybackFrame.inl"
+#include "GhostBattleHost.inl"
 
 void drawText(HDC dc, const std::wstring& text, int x, int y, COLORREF color, HFONT font = nullptr) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -4142,7 +4167,7 @@ void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
     if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !gPlayExtraAssist && !changedSpeed &&
         !bms::dpOptionBattle(gPlayDpOption))) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gGhost ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -6237,10 +6262,11 @@ void enterBeatorajaResultSkin() {
     enterBeatorajaResultSkinScreen();
 }
 void emitSoluthmSkinEvent(std::string_view event) {
+    if(gGhostPass)return;
     if(event=="play.reset"){gBeatorajaLastGauge=-1;gBmzBpmPreview.reset();gBmzBpmPreviewShown=SIZE_MAX;gTimingHintScratch=gTimingHintKeys=0;gBeatorajaEarlyLate={};gBeatorajaJudgeOffsetMs=0;gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaRecentJudges.reset();}
     gSkinApplication.emit(event);
 }
-void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
+void setBeatorajaSkinTimer(int id,bool enabled,bool restart) {if(!gGhostPass)gSkinApplication.setBeatorajaTimer(id,enabled,restart);}
 void setSoluthmSkinAnimationPaused(bool paused) {gSkinApplication.setAnimationPaused(paused);}
 bool beatorajaSkinActive() {return gSkinApplication.isBeatoraja();}
 int beatorajaPlayEndingMilliseconds(bool failed) {return gSkinApplication.beatorajaEndingMilliseconds(failed);}

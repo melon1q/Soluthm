@@ -90,6 +90,7 @@ void beginFailureEnding() {
 
 void finishPlayback() {
     if (!gPlaying) return; // Finalize scores and capture the frame only once.
+    if (gGhostPass) { gPlaying = false; return; } // the ghost's play has no result
     // beatoraja practice has no result screen: the section's end, an empty gauge and giving up go back to the
     // setup. Posted, because callers are still walking the chart that going back restores.
     if (gPractice.enabled) {

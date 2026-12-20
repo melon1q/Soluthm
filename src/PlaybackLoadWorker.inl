@@ -8,7 +8,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     const int scalePercent = gPlaybackJob.bgaVideoScalePercent = gBgaVideoScalePercent;
     const int sharpening = gPlaybackJob.bgaSharpening = gBgaSharpening;
     const int fpsLimit = gPlaybackJob.bgaVideoFps = gBgaVideoFps;
-    const auto replay=gReplay;
+    const auto replay=gReplay?gReplay:gGhost; // a ghost battle parses and alters the chart as its ghost did
     const auto retry=gRetry;
     const auto pitch=gPlayPitch;
     const auto dp=gPlayDpOption;

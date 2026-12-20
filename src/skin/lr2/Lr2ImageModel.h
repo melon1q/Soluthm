@@ -365,7 +365,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             } else if((*kind!=LayerKind::JudgeLine&&*kind!=LayerKind::MeasureLine)||source.values[0]==0||
                       (doublePlay&&source.values[0]==1)) {
                 source.kind=*kind;
-                if(*kind==LayerKind::JudgeLine||*kind==LayerKind::MeasureLine)source.side=source.values[0];
+                if(*kind==LayerKind::JudgeLine||*kind==LayerKind::MeasureLine||*kind==LayerKind::Gauge)source.side=source.values[0];
                 else if(*kind==LayerKind::Judge||*kind==LayerKind::Combo)source.side=id>=6;
                 currentLayer(*kind,id)=out.sources.size();
                 out.sources.push_back(std::move(source));

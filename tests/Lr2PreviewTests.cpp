@@ -1720,6 +1720,15 @@ int wmain(int argc,wchar_t** argv) try {
         battleFrame.number(107)==50&&battleFrame.number(127)==50,"battle numbers answer for each side");
     require(*battleFrame.option(202)&&*battleFrame.option(217)&&!*battleFrame.option(211)&&*battleFrame.graph(10)==.75f&&
         *battleFrame.graph(14)==0.f&&battleFrame.comboOf(0)==2&&battleFrame.comboOf(1)==0,"battle ranks, score bars and combos");
+    // A ghost battle turns option 623 on and gives the 2P side the gauge of the ghost.
+    require(!*battleFrame.option(623)&&battleFrame.gaugeOf(1)==50,"BATTLE has one gauge");
+    battleFrame.ghost=true;
+    battleFrame.sides[1].gauge=80;battleFrame.sides[1].hardGauge=true;battleFrame.sides[1].gaugeIncreaseAge=7;
+    require(*battleFrame.option(623)&&battleFrame.number(107)==50&&battleFrame.number(127)==80&&*battleFrame.option(45)&&
+        !*battleFrame.option(44)&&*battleFrame.option(258)&&battleFrame.timer(43,100)==7&&
+        battleFrame.gaugeOf(0)==50&&battleFrame.gaugeOf(1)==80&&!battleFrame.hardGaugeOf(0)&&battleFrame.hardGaugeOf(1),
+        "ghost battle keeps a gauge per side");
+    battleFrame.ghost=false;
     battleFrame.result=true;
     require(!battleFrame.versus()&&battleFrame.comboOf(1)==battleFrame.combo,"the result screen has no sides");
 
