@@ -3,6 +3,7 @@
 
 #include "AudioEffects.h"
 #include "AudioEqualizer.h"
+#include "AudioOutputFormat.h"
 #include "BmsParser.h"
 #include "LatestEffectRequest.h"
 #include "PlayheadSmoother.h"
@@ -70,6 +71,8 @@ public:
     bool wasapiExclusiveEnabled() const noexcept { return exclusiveOutputRequested_.load(std::memory_order_relaxed); }
     bool usingWasapiExclusive() const noexcept { return exclusiveModeActive_.load(std::memory_order_relaxed); }
     bool fellBackFromWasapiExclusive() const noexcept { return exclusiveModeFallback_.load(std::memory_order_relaxed); }
+    // Whether the default device accepts any exclusive format. Opens no stream.
+    static bool exclusiveFormatAvailable();
     void trigger(const std::wstring& sampleId);
     bool triggerEffect(const std::wstring& effectId);
     // Length of a loaded system sound in seconds, or 0 when it is not loaded.
@@ -146,7 +149,7 @@ private:
 
     uint32_t sampleRate_ = 44100;
     bool decodeRateReady_{};
-    bool outputFloat_{};
+    OutputSample outputSample_ = OutputSample::Int16;
     uint32_t outputChannels_ = 2;
     static constexpr uint32_t channels_ = 2;
     std::atomic<uint32_t> requestedBufferFrames_{256};
@@ -201,6 +204,7 @@ private:
     IAudioClock* audioClock_{};
     uint64_t clockFrequency_{};
     uint64_t qpcFrequency_{};
+    double playedBeforeResetSeconds_{}; // output time the device clock counted before an exclusive resume
     uint32_t deviceBufferFrames_{};
     // Set before the render thread starts, like framesPerBuffer_.
     uint32_t queueTargetFrames_{};

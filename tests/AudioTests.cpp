@@ -98,6 +98,54 @@ struct AudioEngineTestAccess {
     }
     // The same WAV id played again cuts the earlier sound (LR2 / beatoraja), fading it out over a few
     // frames; a different id, even one sharing the same decoded buffer, keeps sounding.
+    static void verifyOutputFormats() {
+        const float mix[]{32767.0f, -40000.0f};
+        int16_t narrow[2]{}; writeOutputFrames(mix, 1, narrow, 2, OutputSample::Int16);
+        uint8_t packed[6]{}; writeOutputFrames(mix, 1, packed, 2, OutputSample::Int24);
+        int32_t wide[4]{1, 1, 1, 1}; writeOutputFrames(mix, 1, wide, 4, OutputSample::Int32);
+        if (narrow[0] != 32767 || narrow[1] != -32768 || packed[0] != 0x00 || packed[1] != 0xff || packed[2] != 0x7f ||
+            packed[3] != 0x00 || packed[4] != 0x00 || packed[5] != 0x80 || wide[0] != 32767 * 65536 ||
+            wide[1] != std::numeric_limits<int32_t>::min() || wide[2] || wide[3])
+            throw std::runtime_error("output sample conversion is wrong");
+    }
+    static void verifyExclusiveOutput(AudioEngine& audio) {
+        std::wstring error;
+        const bool available = AudioEngine::exclusiveFormatAvailable();
+        audio.setWasapiExclusiveEnabled(true);
+        for (uint32_t frames : {32u, 256u, 1024u}) {
+            audio.setBufferFrames(frames);
+            if (!audio.start(error)) throw std::runtime_error("exclusive-mode request could not start output");
+            std::cout << "Exclusive " << frames << ": available " << available << ", used " << audio.usingWasapiExclusive()
+                << ", sample type " << static_cast<int>(audio.outputSample_) << " (0=int16 1=int24 2=int32 3=float)" << ", channels " << audio.outputChannels_
+                << ", device buffer " << audio.deviceBufferFrames() << "\n";
+            if (available != audio.usingWasapiExclusive() || available == audio.fellBackFromWasapiExclusive())
+                throw std::runtime_error("exclusive output did not match what the device accepts");
+            const double before = audio.positionSeconds();
+            Sleep(160);
+            const double elapsed = audio.positionSeconds() - before;
+            if (!audio.isRunning() || elapsed < 0.10 || elapsed > 0.30) throw std::runtime_error("exclusive transport speed is wrong");
+            // The device clock, not positionSeconds(): that falls back to wall time when the stream stalls.
+            const auto advances = [&] {
+                audio.positionSeconds();
+                const double from = audio.lastRawPositionSeconds();
+                Sleep(100);
+                audio.positionSeconds();
+                return audio.isRunning() && audio.lastRawPositionSeconds() > from + 0.06;
+            };
+            for (int cycle = 0; cycle < 4; ++cycle) {
+                if (!audio.pause()) throw std::runtime_error("exclusive pause failed");
+                const double paused = audio.positionSeconds();
+                Sleep(60);
+                if (audio.positionSeconds() != paused || !audio.resume()) throw std::runtime_error("exclusive pause moved the song");
+                if (!advances()) throw std::runtime_error("exclusive stream stalled after resume");
+            }
+            { std::lock_guard lock(audio.deviceMutex_); Sleep(80); } // a late render thread
+            if (!advances()) throw std::runtime_error("exclusive stream stalled after a late mix");
+            audio.stop();
+        }
+        audio.setWasapiExclusiveEnabled(false);
+        audio.setBufferFrames(256);
+    }
     static void verifyRetriggerCut() {
         AudioEngine mixer;
         mixer.sampleRate_ = 48000;
@@ -252,6 +300,8 @@ int main(int argc, char** argv) {
             AudioEngineTestAccess::verifyExclusiveWaitTimeout(audio);
             AudioEngineTestAccess::verifyPitchPreservingMix();
             AudioEngineTestAccess::verifyRetriggerCut();
+            AudioEngineTestAccess::verifyOutputFormats();
+            AudioEngineTestAccess::verifyExclusiveOutput(audio);
             audio.setVolumes(0, 0, 0, 0);
             for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {
                 if (!audio.setBufferFrames(frames) || audio.bufferFrames() != frames || !audio.start(error))

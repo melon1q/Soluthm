@@ -423,6 +423,7 @@ void restartPlayback() {
         MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;
     }
+    reportAudioFallback();
     gPrewarmTextPending = true; // first gameplay frame; never between pause and audio restart
     SetFocus(gWindow);
     gFramePacer.reset(gTargetFps);

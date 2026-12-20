@@ -563,12 +563,42 @@ bool AudioEngine::resume() noexcept {
     if (!running_ || !audioClient_) return false;
     if (!paused_) return true;
     std::lock_guard lock(deviceMutex_);
-    if (!audioClient_ || FAILED(audioClient_->Start())) return false;
+    if (!audioClient_) return false;
     if (pausedAt_ != std::chrono::steady_clock::time_point{})
         playbackEpoch_ += std::chrono::steady_clock::now() - pausedAt_;
     pausedAt_ = {};
+    // An event-driven exclusive stream can stall after Stop()/Start(): its buffer events no longer line up.
+    // Empty it and open it again as at the first start; the device clock restarts, so keep what was played.
+    if (exclusiveModeActive_) {
+        UINT64 position{};
+        if (!audioClock_ || !clockFrequency_ || FAILED(audioClock_->GetPosition(&position, nullptr)) ||
+            FAILED(audioClient_->Reset())) return false;
+        playedBeforeResetSeconds_ += static_cast<double>(position) / clockFrequency_;
+        // The queued audio was dropped with the reset, so mix from what was actually heard.
+        nextFrame_ = static_cast<uint64_t>(std::llround(transportStartFrame_ / playbackRate_) +
+            std::llround(playedBeforeResetSeconds_ * sampleRate_));
+        ResetEvent(audioEvent_);
+        if (!renderAvailable()) return false;
+    }
+    if (FAILED(audioClient_->Start())) return false;
     paused_ = false;
     return true;
+}
+
+bool AudioEngine::exclusiveFormatAvailable() {
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    ComPtr<IMMDevice> device;
+    ComPtr<IAudioClient> client;
+    WAVEFORMATEX* mix{};
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator))) ||
+        FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
+        FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.GetAddressOf()))) ||
+        FAILED(client->GetMixFormat(&mix))) return false;
+    WAVEFORMATEXTENSIBLE format{};
+    OutputSample sample{};
+    const bool found = findExclusiveFormat(client.Get(), mix->nSamplesPerSec, mix, format, sample);
+    CoTaskMemFree(mix);
+    return found;
 }
 
 bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double startSeconds, double playbackRate) {
@@ -599,24 +629,26 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
     WAVEFORMATEX* deviceFormat{};
     audioClient_->GetMixFormat(&deviceFormat);
+    const std::unique_ptr<WAVEFORMATEX, decltype(&CoTaskMemFree)> ownedDeviceFormat(deviceFormat, &CoTaskMemFree);
     const bool floatFormat = deviceFormat && deviceFormat->wBitsPerSample == 32 &&
         (deviceFormat->wFormatTag == WAVE_FORMAT_IEEE_FLOAT ||
         (deviceFormat->wFormatTag == WAVE_FORMAT_EXTENSIBLE && deviceFormat->cbSize >= 22 &&
         IsEqualGUID(reinterpret_cast<WAVEFORMATEXTENSIBLE*>(deviceFormat)->SubFormat, MFAudioFormat_Float)));
-    outputFloat_ = floatFormat && deviceFormat->nSamplesPerSec == format.nSamplesPerSec && deviceFormat->nChannels >= 1 && deviceFormat->nChannels <= 8;
-    outputChannels_ = outputFloat_ ? deviceFormat->nChannels : channels_;
-    WAVEFORMATEX* streamFormat = outputFloat_ ? deviceFormat : &format;
-    const DWORD flags = (replayClock_?AUDCLNT_STREAMFLAGS_RATEADJUST:0) | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (outputFloat_ ? 0 : AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY);
+    const bool sharedFloat = floatFormat && deviceFormat->nSamplesPerSec == format.nSamplesPerSec && deviceFormat->nChannels >= 1 && deviceFormat->nChannels <= 8;
+    outputSample_ = sharedFloat ? OutputSample::Float32 : OutputSample::Int16;
+    outputChannels_ = sharedFloat ? deviceFormat->nChannels : channels_;
+    WAVEFORMATEX* streamFormat = sharedFloat ? deviceFormat : &format;
+    const DWORD flags = (replayClock_?AUDCLNT_STREAMFLAGS_RATEADJUST:0) | AUDCLNT_STREAMFLAGS_EVENTCALLBACK | (sharedFloat ? 0 : AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY);
     ComPtr<IAudioClient3> lowLatency;
     bool initialized = false;
     uint32_t sharedPeriod = 0;
     const bool requestExclusive = !replayClock_ && exclusiveOutputRequested_.load(std::memory_order_relaxed);
     exclusiveModeActive_ = false;
     if (requestExclusive) {
-        WAVEFORMATEX* closestMatch{};
-        const HRESULT formatResult = audioClient_->IsFormatSupported(AUDCLNT_SHAREMODE_EXCLUSIVE, streamFormat, &closestMatch);
-        if (closestMatch) CoTaskMemFree(closestMatch);
-        if (formatResult == S_OK) {
+        WAVEFORMATEXTENSIBLE exclusiveFormat{};
+        OutputSample exclusiveSample{};
+        if (findExclusiveFormat(audioClient_, sampleRate_, deviceFormat, exclusiveFormat, exclusiveSample)) {
+            const WAVEFORMATEX* wanted = &exclusiveFormat.Format;
             REFERENCE_TIME minimumPeriod{};
             REFERENCE_TIME duration = static_cast<REFERENCE_TIME>(
                 (static_cast<uint64_t>(framesPerBuffer_) * 10'000'000ull + sampleRate_ - 1) / sampleRate_);
@@ -624,22 +656,26 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
                 duration = std::max(duration, minimumPeriod);
 
             constexpr DWORD exclusiveFlags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
-            hr = audioClient_->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, exclusiveFlags, duration, duration, streamFormat, nullptr);
+            hr = audioClient_->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, exclusiveFlags, duration, duration, wanted, nullptr);
             if (hr == AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
                 UINT32 alignedFrames{};
                 if (SUCCEEDED(audioClient_->GetBufferSize(&alignedFrames)) && alignedFrames > 0) {
                     const REFERENCE_TIME alignedDuration = static_cast<REFERENCE_TIME>(
-                        (static_cast<uint64_t>(alignedFrames) * 10'000'000ull + streamFormat->nSamplesPerSec / 2) /
-                        streamFormat->nSamplesPerSec);
+                        (static_cast<uint64_t>(alignedFrames) * 10'000'000ull + wanted->nSamplesPerSec / 2) /
+                        wanted->nSamplesPerSec);
                     audioClient_->Release(); audioClient_ = nullptr;
                     hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&audioClient_));
                     if (SUCCEEDED(hr))
                         hr = audioClient_->Initialize(AUDCLNT_SHAREMODE_EXCLUSIVE, exclusiveFlags,
-                            alignedDuration, alignedDuration, streamFormat, nullptr);
+                            alignedDuration, alignedDuration, wanted, nullptr);
                 }
             }
             initialized = SUCCEEDED(hr);
-            if (initialized) exclusiveModeActive_ = true;
+            if (initialized) {
+                exclusiveModeActive_ = true;
+                outputSample_ = exclusiveSample;
+                outputChannels_ = exclusiveFormat.Format.nChannels;
+            }
         }
     }
     if (!initialized) {
@@ -661,7 +697,6 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
         }
         if (!initialized) hr = audioClient_->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, streamFormat, nullptr);
     }
-    if (deviceFormat) CoTaskMemFree(deviceFormat);
     if (!initialized && FAILED(hr)) { error = L"WASAPI 오디오 버퍼를 준비하지 못했습니다."; stop(); return false; }
     audioEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     stopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -695,6 +730,7 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     transportStartFrame_ = static_cast<uint64_t>(startSeconds * sampleRate_);
     lastRawPositionSeconds_ = lastPositionSeconds_ = static_cast<double>(transportStartFrame_) / sampleRate_;
     useWallClock_ = false;
+    playedBeforeResetSeconds_ = 0;
     nextFrame_ = static_cast<uint64_t>(std::llround(transportStartFrame_ / playbackRate_)); nextBgm_ = 0; voices_.clear();
     musicFadeStartFrame_ = nextFrame_.load(std::memory_order_relaxed);
     const uint64_t fadeFrames = musicFadeDurationFrames_.load(std::memory_order_relaxed);
@@ -799,7 +835,8 @@ double AudioEngine::positionSeconds() const {
     if (audioClock_ && clockFrequency_ && SUCCEEDED(audioClock_->GetPosition(&position, &qpcPosition))) {
         // Use the stream clock for the sample currently reaching the output device;
         // wall time alone can run ahead of buffered audio and make BGA lead the song.
-        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds + static_cast<double>(position) / clockFrequency_ * playbackRate_);
+        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds +
+            (playedBeforeResetSeconds_ + static_cast<double>(position) / clockFrequency_) * playbackRate_);
         double audioPositionSeconds = lastRawPositionSeconds_;
 
         // GetPosition returns a QPC timestamp paired with its stream position.
@@ -852,17 +889,14 @@ bool AudioEngine::renderAvailable() {
     if (FAILED(renderClient_->GetBuffer(available, &output))) return false;
     for (uint32_t offset = 0; offset < available;) {
         const uint32_t frames = std::min(framesPerBuffer_, available - offset);
-        if (outputFloat_) {
+        if (outputSample_ == OutputSample::Int16 && outputChannels_ == channels_) {
+            fillBuffer(reinterpret_cast<int16_t*>(output) + static_cast<size_t>(offset) * channels_, frames);
+        } else {
             fillBuffer(nullptr, frames);
-            auto* destination = reinterpret_cast<float*>(output) + static_cast<size_t>(offset) * outputChannels_;
-            std::fill_n(destination, static_cast<size_t>(frames) * outputChannels_, 0.0f);
-            for (uint32_t i = 0; i < frames; ++i) {
-                const float left = std::clamp(mixBuffer_[i * 2] / 32768.0f, -1.0f, 1.0f);
-                const float right = std::clamp(mixBuffer_[i * 2 + 1] / 32768.0f, -1.0f, 1.0f);
-                destination[i * outputChannels_] = outputChannels_ == 1 ? (left + right) * 0.5f : left;
-                if (outputChannels_ > 1) destination[i * outputChannels_ + 1] = right;
-            }
-        } else fillBuffer(reinterpret_cast<int16_t*>(output) + static_cast<size_t>(offset) * channels_, frames);
+            writeOutputFrames(mixBuffer_.data(), frames,
+                output + static_cast<size_t>(offset) * outputChannels_ * outputSampleBytes(outputSample_),
+                outputChannels_, outputSample_);
+        }
         offset += frames;
     }
     return SUCCEEDED(renderClient_->ReleaseBuffer(available, 0));

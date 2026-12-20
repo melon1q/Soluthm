@@ -196,6 +196,9 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         if (value < 0 || value > 1) { error = L"지원하지 않는 WASAPI 출력 모드입니다."; return false; }
         gAudioOutputMode = value;
         gAudio.setWasapiExclusiveEnabled(value == 1);
+        gAudioModeNotice.clear();
+        if (value == 1 && !AudioEngine::exclusiveFormatAvailable())
+            gAudioModeNotice = L"이 출력 장치는 WASAPI 독점 모드를 지원하지 않아 공유 모드로 재생합니다.";
         if (!gPlaying && !gLoading && !gShowingResult) {
             gSongPreview.reset();
             gBrowseAudioKey.clear();

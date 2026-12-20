@@ -1426,8 +1426,10 @@ void rebuildPartialLoadSummary() {
 }
 
 void syncRmlSettingsState(const std::wstring& status);
+// Kept while exclusive output is chosen but unavailable, so clearing the settings status does not hide it.
+std::wstring gAudioModeNotice;
 void setBindingStatus(const std::wstring& text) {
-    setText(gSettingsWindow ? gSettingsStatus : gStatus, text);
+    setText(gSettingsWindow ? gSettingsStatus : gStatus, text.empty() ? gAudioModeNotice : text);
     if (gRmlSettingsPageActive) syncRmlSettingsState(text);
 }
 
@@ -1844,7 +1846,16 @@ bool handleSettingsCaptureMessage(UINT message, WPARAM key, LPARAM data) {
 }
 
 // An empty POOR shows POOR but keeps the combo, as LR2 and beatoraja's 7-key rule do.
-void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false) {
+void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false);
+// Exclusive output was asked for and the device refused: say so instead of playing shared in silence.
+void reportAudioFallback() {
+    if (!gAudio.fellBackFromWasapiExclusive()) return;
+    gAudioModeNotice = L"WASAPI 독점 모드를 열지 못해 공유 모드로 재생했습니다.";
+    soluthm::crash::log(gAudioModeNotice);
+    setStatus(gAudioModeNotice);
+    setJudgement(L"SHARED AUDIO", RGB(255,190,64));
+}
+void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor) {
     gTimingHint=0;
     gBeatorajaEmptyPoor=false;
     gSkinJudgementGrade=text==L"MINE"?5:-1;gSkinJudgementAt=std::chrono::steady_clock::now();
