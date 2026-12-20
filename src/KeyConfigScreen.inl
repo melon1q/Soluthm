@@ -299,8 +299,8 @@ LRESULT CALLBACK keyConfigWindowProc(HWND window, UINT message, WPARAM wParam, L
         gKeyConfigWindow = nullptr;
         gKeyConfigListening = -1;
         gController.reconnect(gWindow); // back to the game window, which owns the device in play
-        SetTimer(gWindow, ID_CONTROLLER_POLL, gController.config.enabled ? 4 : 1000, nullptr);
         gControllerConfiguring = false;
+        restartControllerPolling();
         if (IsWindow(gWindow)) { SetForegroundWindow(gWindow); SetFocus(gList ? gList : gWindow); }
         return 0;
     }
@@ -519,8 +519,8 @@ void dropLr2KeyConfig() {
     gBeatorajaKeyConfigSource.clear();
     gKeyConfigListening = -1;
     gController.reconnect(gWindow);
-    SetTimer(gWindow, ID_CONTROLLER_POLL, gController.config.enabled ? 4 : 1000, nullptr);
     gControllerConfiguring = false;
+    restartControllerPolling();
     InvalidateRect(gWindow, nullptr, FALSE);
 }
 // What both skin screens do once their skin is loaded.

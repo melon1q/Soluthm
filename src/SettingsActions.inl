@@ -16,6 +16,7 @@ int readSettingValue(int id) {
     case ID_GAUGE_SHIFT_BOTTOM: return gGaugeShiftBottom;
     case ID_SELECT_FPS: return gSelectFrameClock.setting();
     case ID_SELECT_POWER_SAVING: return gSelectPowerSaving;
+    case ID_DISCORD_PRESENCE: return gDiscordPresenceEnabled;
     case ID_TOP_MENU_BAR: return static_cast<int>(gTopMenuBarMode);
     case ID_SELECT_POWER_DELAY: return gSelectPowerDelay;
     case ID_SELECT_POWER_FPS: return gSelectPowerFps;
@@ -39,6 +40,9 @@ int readSettingValue(int id) {
     case ID_NOTE_HEIGHT: return kFixedNoteHeight;
     case ID_GROOVE_GAUGE: return int(gGrooveGaugeMode);
     case ID_INTRO_ENABLE: return gIntroEnabled;
+    case ID_CONTROLLER_POLL_RATE: return gControllerPollingRate;
+    case ID_READY_BPM_BEEP: return gReadyBpmBeep;
+    case ID_RECORD_SCREENSHOT: return gRecordScreenshot;
     case ID_START_WAIT: return gStartWaitEnabled;
     case ID_AUTO_SCRATCH: return gAutoScratch;
     case ID_AUTO_SCRATCH_2P: return gAutoScratch2P;
@@ -107,6 +111,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_GAUGE_SHIFT_BOTTOM: gGaugeShiftBottom = value; break;
     case ID_SELECT_FPS: gSelectFrameClock.setFps(value); gSelectMonitorCheck = {}; break;
     case ID_SELECT_POWER_SAVING: gSelectPowerSaving = value != 0; break;
+    case ID_DISCORD_PRESENCE: gDiscordPresenceEnabled = value != 0; break;
     case ID_TOP_MENU_BAR:
         gTopMenuBarMode = soluthm::topMenuBarModeFromInt(value);
         gTopMenuBarRevealed = false;
@@ -124,6 +129,9 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_JUDGEMENT_PROFILE: gJudgementProfile = JudgementProfile::Normal; break;
     case ID_GROOVE_GAUGE: gGrooveGaugeMode = static_cast<GrooveGaugeMode>(value); break;
     case ID_INTRO_ENABLE:gIntroEnabled=value;break;
+    case ID_CONTROLLER_POLL_RATE: gControllerPollingRate = value; restartControllerPolling(); break;
+    case ID_READY_BPM_BEEP: gReadyBpmBeep = value != 0; break;
+    case ID_RECORD_SCREENSHOT: gRecordScreenshot = value != 0; break;
     case ID_START_WAIT:gStartWaitEnabled=value;break;
     case ID_AUTO_SCRATCH:gAutoScratch=value!=0;break;
     case ID_AUTO_SCRATCH_2P:gAutoScratch2P=value!=0;break;
@@ -266,7 +274,7 @@ HWND settingControl(int id) {
     case ID_JUDGE_POSITION: return gJudgePosition; case ID_LANE_TRANSPARENCY: return gLaneTransparencySlider;
     case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
     case ID_SELECT_POWER_SAVING: case ID_SELECT_POWER_DELAY: case ID_SELECT_POWER_FPS:
-    case ID_TOP_MENU_BAR:
+    case ID_TOP_MENU_BAR: case ID_DISCORD_PRESENCE:
         return GetDlgItem(gSettingsBody, id);
     case ID_BGA_DARKNESS: return gBgaDarknessChoice; case ID_LANE_COVER: return gLaneCoverSlider;
     case ID_SCREEN_MODE: return gScreenModeChoice; case ID_GEAR_POSITION: return gGearChoice;

@@ -193,6 +193,45 @@ void keyboardLaneUp(int lane, WPARAM key, LPARAM detail) {
     if(!gControllerPressed[lane])releaseLaneInput(lane);
 }
 
+// Manual reset keeps the wake pending while the player is waiting on other handles.
+class ControllerPollTimer {
+public:
+    ControllerPollTimer() {
+        timer_ = CreateWaitableTimerExW(nullptr, nullptr,
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION | CREATE_WAITABLE_TIMER_MANUAL_RESET, TIMER_ALL_ACCESS);
+        if (!timer_) timer_ = CreateWaitableTimerW(nullptr, TRUE, nullptr);
+    }
+    ~ControllerPollTimer() { if (timer_) CloseHandle(timer_); }
+    HANDLE handle() const { return armed_ ? timer_ : nullptr; }
+    bool arm(int hz) {
+        LARGE_INTEGER due{};
+        due.QuadPart = -10'000'000LL / hz;
+        armed_ = timer_ && SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE);
+        return armed_;
+    }
+    void stop() {
+        if (timer_) CancelWaitableTimer(timer_);
+        armed_ = false;
+    }
+private:
+    HANDLE timer_{};
+    bool armed_{};
+} gControllerPollTimer;
+
+HANDLE controllerPollWaitHandle() {
+    return gControllerConfiguring ? nullptr : gControllerPollTimer.handle();
+}
+
+void restartControllerPolling() {
+    if (!gWindow) return;
+    KillTimer(gWindow, ID_CONTROLLER_POLL);
+    if (!gController.config.enabled) {
+        gControllerPollTimer.stop();
+    } else if (!gControllerPollTimer.arm(gControllerPollingRate)) {
+        SetTimer(gWindow, ID_CONTROLLER_POLL, 1000 / gControllerPollingRate, nullptr);
+    }
+}
+
 void pollControllerInput() {
     if(gControllerConfiguring)return;
     const bool wasEnabled=gController.config.enabled;
@@ -224,7 +263,7 @@ void pollControllerInput() {
     });
     if(wasEnabled&&!gController.config.enabled){
         WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
-        SetTimer(gWindow,ID_CONTROLLER_POLL,1000,nullptr);
+        restartControllerPolling();
     }
 }
 void openControllerSettings() {
@@ -233,6 +272,6 @@ void openControllerSettings() {
     for(int lane=0;lane<16;++lane){gControllerPressed[lane]=false;if(!gKeyboardPressed[lane])releaseLaneInput(lane);}
     bms::controller::SettingsDialog dialog(gController,gSettingsWindow?gSettingsWindow:gWindow,gSettingsFile.wstring());
     dialog.show(gWindow);
-    SetTimer(gWindow,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);
     gControllerConfiguring=false;
+    restartControllerPolling();
 }

@@ -98,17 +98,33 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
         // An LR2 play scene on screen starts the song from its own timeline: READY after
         // LOADSTART+LOADEND (or the load, if later), then the song PLAYSTART later.
         bool lr2LeadIn=false,lr2Due=false;
+        double readyAgeMs = PlaybackLoadJob::elapsed(j.ready);
+        double readyDurationMs = gStartWaitEnabled ? 3000.0 : 0.0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         double lr2Scene=0,lr2Ready=0;
         if(gLr2PlayScene&&!gLr2GpuFailed&&!gLr2Play.leadInFailed&&gLr2Play.leadInAge()>=0) {
             if(gLr2Play.loadedAt<0&&gPlaybackLoad.canStart())gLr2Play.loadedAt=gLr2Play.leadInAge();
             const auto lead=soluthm::skin::lr2::playLeadIn(gLr2Play.leadInTimes,gLr2Play.leadInAge(),gLr2Play.loadedAt);
+            readyAgeMs = lead.readyAge;
+            readyDurationMs = gLr2Play.leadInTimes.playStart;
             lr2LeadIn=true;lr2Due=lead.start;lr2Scene=lead.sceneAge;lr2Ready=std::max(0.,lead.readyAge);
         }
 #endif
         const bool allowed=playStartAllowed(); // polled every time: it times the wait after START / SELECT
         // Practice has no start wait of its own: its setup screen is the wait.
         const bool due=gPlayPreview.requested||(lr2LeadIn?lr2Due:gPractice.enabled||!gStartWaitEnabled||PlaybackLoadJob::elapsed(j.ready)>=3000);
+        if (automaticStart && gReadyBpmBeep && !due && !gPractice.enabled && !gNoInputBenchmark &&
+            !gAutoplay && !replaying() && !songEntryActive() && readyAgeMs >= j.nextReadyBeepMs &&
+            readyAgeMs + 80 < readyDurationMs) {
+            const double bpm = gCharts[gActiveChartIndex].initialBpm * playbackTimingScale();
+            const double beatMs = 60000.0 / bpm;
+            // Skip elapsed beats after a stalled frame instead of playing them in a burst.
+            if (std::isfinite(beatMs) && beatMs >= 80 && beatMs < readyDurationMs) {
+                if (j.nextReadyBeepMs == 0) startUiEffects();
+                gAudio.triggerEffect(L"ready-bpm");
+                j.nextReadyBeepMs = (std::floor(readyAgeMs / beatMs) + 1) * beatMs;
+            }
+        }
         if(automaticStart&&allowed&&!songEntryActive()&&gPlaybackLoad.canStart()&&due){
             const bool started=startPreparedChart(notifyFailure);if(started)j.playing=PlaybackLoadJob::Clock::now();
 #ifdef BMS_ENABLE_SKIN_BINDINGS

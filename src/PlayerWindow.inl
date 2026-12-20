@@ -38,7 +38,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         irSignIn();
         gController.initialize(window);gController.load(gSettingsFile.wstring());
         if(gController.disableIfUnavailable())WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
-        SetTimer(window,ID_CONTROLLER_POLL,gController.config.enabled?4:1000,nullptr);
+        restartControllerPolling();
         if (gCpuPerformanceMode && !applyCpuPerformanceMode()) gCpuPerformanceMode = false;
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
         gFont = CreateFontW(-20, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -468,6 +468,33 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_TIMER:
+        if (wParam == ID_RECORD_SCREENSHOT_TIMER) {
+            KillTimer(window, ID_RECORD_SCREENSHOT_TIMER);
+            if (gRecordScreenshot && gShowingResult && gPlaybackGeneration == gRecordScreenshotGeneration &&
+                GetForegroundWindow() == window && !IsIconic(window)) {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+                if (gLr2ResultScene) {
+                    if (gLr2ResultExitStart != std::chrono::steady_clock::time_point{}) return 0;
+                    const double elapsed = PlaybackLoadJob::elapsed(gLr2ResultStart);
+                    if (gLr2ResultStart == std::chrono::steady_clock::time_point{} ||
+                        soluthm::skin::lr2::resultUpdateAge(gLr2ResultScene->resultInput(), elapsed, gLr2ResultKeyAt) < 0) {
+                        SetTimer(window, ID_RECORD_SCREENSHOT_TIMER, 50, nullptr);
+                        return 0;
+                    }
+                }
+#endif
+                if (gResultFade.active()) {
+                    SetTimer(window, ID_RECORD_SCREENSHOT_TIMER, 50, nullptr);
+                    return 0;
+                }
+                InvalidateRect(window, nullptr, FALSE);
+                UpdateWindow(window);
+                SYSTEMTIME now{};
+                GetLocalTime(&now);
+                gScreenshot.request(window, screenshotDestination(now), WM_SCREENSHOT_DONE, true);
+            }
+            return 0;
+        }
         if (wParam == ID_DROP_IMPORT_NOTICE) { finishDropImport(window); return 0; }
         if(wParam==ID_CONTROLLER_POLL){pollControllerInput();return 0;}
         if(wParam==ID_RESULT_SOUND) {

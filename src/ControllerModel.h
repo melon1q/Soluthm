@@ -5,6 +5,12 @@
 #include <cstdlib>
 
 namespace bms::controller {
+inline constexpr std::array pollingRates{125, 250, 500, 1000};
+inline constexpr int defaultPollingRate = 250;
+inline constexpr bool validPollingRate(int hz) {
+    return std::ranges::find(pollingRates, hz) != pollingRates.end();
+}
+
 struct Config {
     bool enabled=false;
     std::array<int,7> keys{0,1,2,3,4,5,6};

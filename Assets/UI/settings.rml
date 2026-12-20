@@ -107,6 +107,10 @@
 <div class="row"><label>연출 사용</label><div class="ctl"><select id="intro-enabled" style="display:none"></select><div class="seg"><button id="intro-enabled:0">끔</button><button id="intro-enabled:1">켬</button></div></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-start-wait">시작 전 3초 대기 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="start-wait" style="display:none"></select><div class="seg"><button id="start-wait:0">끔</button><button id="start-wait:1">켬</button></div></div></div>
 <div class="description" id="help-text-start-wait">끄면 로딩과 곡 진입 연출이 끝나는 대로 시작합니다. 끈 상태에서는 시작 전에 배속·레인 커버를 맞출 시간이 없을 수 있습니다. LR2 플레이 스킨은 스킨에 정해진 시작 시간을 따릅니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-ready-bpm-beep">준비 단계 BPM 비프음 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="ready-bpm-beep" style="display:none"></select><div class="seg"><button id="ready-bpm-beep:0">끔</button><button id="ready-bpm-beep:1">켬</button></div></div></div>
+<div class="description" id="help-text-ready-bpm-beep">플레이를 시작하기 전 대기 시간 동안 채보의 시작 BPM을 비프음으로 들려줍니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-record-screenshot">기록 갱신 시 스크린샷 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="record-screenshot" style="display:none"></select><div class="seg"><button id="record-screenshot:0">끔</button><button id="record-screenshot:1">켬</button></div></div></div>
+<div class="description" id="help-text-record-screenshot">로컬 최고 EX 점수나 클리어 램프를 갱신하면 결과 화면을 screenshot 폴더에 PNG로 저장합니다.</div>
 <div class="actions"><button id="game-preview">플레이 화면 미리보기 켜기</button></div>
 </div>
 
@@ -174,6 +178,8 @@
 <div class="row"><label for="key-mode">키 모드</label><div class="ctl"><select id="key-mode"></select></div></div>
 <div class="row"><div class="name">현재 키</div><div id="key-summary" class="ctl"></div></div>
 <div class="actions"><button id="bind-keys">키 순서대로 지정</button><button id="cancel-keys">지정 취소</button><button id="reset-keys">기본 키로 복원</button><button id="settings-help">사용법</button></div>
+<div class="row"><button class="help-toggle" id="help-toggle-controller-poll-rate">컨트롤러 폴링레이트 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="controller-poll-rate"></select></div></div>
+<div class="description" id="help-text-controller-poll-rate">게임이 컨트롤러 상태를 읽는 주기입니다. 실제 입력 빈도는 장치와 시스템의 영향을 받습니다.</div>
 <div class="actions"><button id="controller-settings">컨트롤러 입력 설정...</button></div>
 </div>
 
@@ -209,6 +215,7 @@
 </div>
 
 <div id="page-other" style="display:none">
+<div class="actions"><button id="show-welcome">안내창 다시 보기</button></div>
 <h3>곡 라이브러리</h3>
 <div class="row"><button class="help-toggle" id="help-toggle-library-sources">등록된 폴더 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="description" id="help-text-library-sources">폴더를 등록 해제해도 원본 파일은 그대로입니다. 선곡 화면에 폴더를 끌어 놓아 등록할 수도 있습니다.</div>
@@ -222,6 +229,8 @@
 <div id="table-status" class="hint"></div>
 <h3>일반</h3>
 <div class="row"><label for="settings-language">언어</label><div class="ctl"><select id="settings-language"></select></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-discord-presence">Discord Rich Presence <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="discord-presence" type="checkbox" /></div></div>
+<div class="description" id="help-text-discord-presence">Discord 활동에 화면 상태와 곡 제목을 표시합니다.</div>
 <div class="row"><button class="help-toggle" id="help-toggle-resource-usage">시스템 자원 표시 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="resource-usage" type="checkbox" /></div></div>
 <div class="description" id="help-text-resource-usage">CPU · 메모리 · GPU 사용량과 플레이 화면의 FPS · BPM · 배속을 함께 표시합니다.</div>
 <h3>업데이트</h3>

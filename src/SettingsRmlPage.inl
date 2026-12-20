@@ -61,6 +61,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_BGA_VIDEO_RESOLUTION) { for (const auto& [value, label] : bms::bgaVideoScaleOptions) add(value, label); }
     else if (id == ID_BGA_SHARPENING) { for (int i = 0; i <= bms::bgaSharpeningMax; ++i) add(i, bms::bgaSharpeningLabels[i]); }
     else if (id == ID_BGA_VIDEO_FPS) { for (int fps : bms::bgaVideoFpsOptions) add(fps, fps ? std::to_wstring(fps)+L" FPS" : L"원본"); }
+    else if (id == ID_CONTROLLER_POLL_RATE) for (int hz : bms::controller::pollingRates) add(hz, std::to_wstring(hz) + L" Hz");
     else if (id == ID_TOP_MENU_BAR) { add(0,L"자동 숨김"); add(1,L"고정"); add(2,L"숨기기"); }
     else if (id == ID_SELECT_POWER_SAVING) { add(0,L"끔"); add(1,L"켬"); }
     else if (id == ID_SELECT_POWER_DELAY) {
@@ -79,7 +80,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_GAUGE_SHIFT_BOTTOM) { for (int i=0; i<gaugeShiftBottomCount; ++i) add(i, grooveGaugeModeName(grooveModeFor(static_cast<soluthm::independent_gauge::Kind>(i)))); }
     else if (id == ID_DP_OPTION) { for (int i=0; i<bms::dpOptionCount; ++i) add(i, bms::dpOptionName(bms::dpOptionFromInt(i))); }
     else if (id == ID_LANE_OPTION || id == ID_LANE_OPTION_2P) { for (int i=0; i<bms::laneOptionCount; ++i) add(i, bms::laneOptionName(bms::laneOptionFromInt(i))); }
-    else if(id==ID_INTRO_ENABLE||id==ID_START_WAIT||id==ID_AUTO_SCRATCH||id==ID_AUTO_SCRATCH_2P||id==ID_BGA_AUTO_ONLY||id==ID_BPM_GUIDE||id==ID_HIDDEN_NOTE||id==ID_PROCESSED_NOTE){add(0,L"Off");add(1,L"On");}
+    else if(id==ID_INTRO_ENABLE||id==ID_START_WAIT||id==ID_READY_BPM_BEEP||id==ID_RECORD_SCREENSHOT||id==ID_AUTO_SCRATCH||id==ID_AUTO_SCRATCH_2P||id==ID_BGA_AUTO_ONLY||id==ID_BPM_GUIDE||id==ID_HIDDEN_NOTE||id==ID_PROCESSED_NOTE){add(0,L"Off");add(1,L"On");}
     else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}
     else if(id==ID_TIMING_HINT){add(3,L"없음");add(0,L"PGREAT 미만");add(1,L"GREAT 미만");add(2,L"GOOD 미만");}
     else if (id == ID_ACCURACY_LIMIT) { for(int i=0;i<int(accuracyLimitLabels.size());++i)add(i,accuracyLimitLabels[i]); }
@@ -113,7 +114,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
         if(binding.kind==RmlSettingBinding::Check) gRmlSettingsPage.setChecked(binding.element,value!=0);
         else gRmlSettingsPage.setValue(binding.element,std::to_string(value));
         if(binding.kind==RmlSettingBinding::Select)
-            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","auto-scratch","auto-scratch-2p","bga-auto-only","bpm-guide","hidden-note","processed-note","low-latency","gear-position","auto-judge-mode"})
+            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","ready-bpm-beep","record-screenshot","auto-scratch","auto-scratch-2p","bga-auto-only","bpm-guide","hidden-note","processed-note","low-latency","gear-position","auto-judge-mode"})
                 if(std::string(segment)==binding.element)
                     for(int option=0;option<grooveGaugeModeCount;++option)gRmlSettingsPage.setClass(std::string(segment)+":"+std::to_string(option),"on",option==value);
         if(binding.kind==RmlSettingBinding::Range) {
@@ -236,7 +237,7 @@ bool showRmlSettingsPage() {
                         {"system-bgm-pick",RML_ACTION_PICK_BGM_FOLDER},{"system-bgm-clear",RML_ACTION_CLEAR_BGM_FOLDER}})
                     if(id==name){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return;}
                 if (id == "controller-settings") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_CONTROLLER_SETTINGS, 0); return; }
-                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1},{"settings-help",ID_HELP}})
+                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1},{"settings-help",ID_HELP},{"show-welcome",ID_SHOW_WELCOME}})
                     if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)

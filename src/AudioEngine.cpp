@@ -262,6 +262,19 @@ void AudioEngine::loadDiagnosticBeep() {
     effects_[L"fps-drop"]=std::move(tone);
 }
 
+void AudioEngine::loadReadyBpmBeep() {
+    if (worker_.joinable() || running_) return;
+    auto tone = std::make_shared<AudioData>();
+    const size_t frames = static_cast<size_t>(sampleRate_ * .04);
+    tone->pcm.resize(frames * 2);
+    for (size_t i = 0; i < frames; ++i) {
+        const double envelope = std::min({1.0, i / (sampleRate_ * .004), (frames - 1 - i) / (sampleRate_ * .008)});
+        const auto sample = static_cast<int16_t>(std::sin(i * 1040 * 6.283185307179586 / sampleRate_) * 3200 * envelope);
+        tone->pcm[i * 2] = tone->pcm[i * 2 + 1] = sample;
+    }
+    effects_[L"ready-bpm"] = std::move(tone);
+}
+
 std::unique_ptr<AudioEngine> AudioEngine::makeSongLoader() {
     configureDecodeRate();
     auto loader = std::make_unique<AudioEngine>();

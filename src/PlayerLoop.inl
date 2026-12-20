@@ -48,10 +48,14 @@ bool selectSceneAnimating() {
         ;
 }
 
-int runPlayerLoop() {
+int runPlayerLoop(bool welcomePending) {
     MSG message{};
     bool running = true;
     std::optional<POINT> lastPointerPosition;
+    soluthm::DiscordPresence discordPresence;
+    std::string_view previousDiscordScene;
+    int previousDiscordChart = -1;
+    std::uint64_t previousDiscordGeneration{};
     while (running) {
         auto& latencyControl = gCompositionPresenter.lowLatency();
         bool latencyFrame = false;
@@ -65,7 +69,8 @@ int runPlayerLoop() {
         gLatencyInputPump = latencyFrame;
         {HUD_SCOPE_IF(InputPump,latencyFrame);
         // Bound message processing so continuous input cannot starve a due frame.
-        for (int processed = 0; processed < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
+        for (int processed = 0; processed < 64 && !(welcomePending && !gStartupSplash) &&
+            PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
             if (message.message == WM_QUIT) { running = false; break; }
             if (gSelectPowerSaving && !gPlaying && !gShowingResult && !gLoading) {
                 if (message.message == WM_MOUSEMOVE || message.message == WM_NCMOUSEMOVE) {
@@ -168,9 +173,50 @@ int runPlayerLoop() {
         }
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
+        if (welcomePending && !gStartupSplash) {
+            welcomePending = false;
+            // Paint the ready selection screen before the Welcome dialog takes focus.
+            UpdateWindow(gWindow);
+            showFirstRunWelcome(gWindow);
+            continue;
+        }
+        if (const HANDLE controller = controllerPollWaitHandle();
+            controller && WaitForSingleObject(controller, 0) == WAIT_OBJECT_0) {
+            if (!gControllerPollTimer.arm(gControllerPollingRate)) restartControllerPolling();
+            pollControllerInput();
+        }
         tickControls();
         syncSongMemoWindow();
         if(gQueueRunning||!gDirectSong.empty())tickDirectPlay();
+        if (gDiscordPresenceEnabled && !gNoInputBenchmark) {
+            std::string_view scene = "Selecting a song";
+            int chart = -1;
+            if (gLoading && gLoadResult.playback) {
+                scene = "Preparing to play";
+                chart = gLoadResult.index;
+            } else if (gPlaying || gShowingResult) {
+                chart = gActiveChartIndex;
+                if (gShowingResult) scene = "Viewing results";
+                else if (gPaused) scene = "Paused";
+                else if (gPracticeStandby) scene = "Setting up practice";
+                else if (gPractice.enabled) scene = "Practicing";
+                else if (replaying()) scene = "Watching a replay";
+                else if (gAutoplay) scene = "Watching autoplay";
+                else scene = "Playing a chart";
+            }
+            if (scene != previousDiscordScene || chart != previousDiscordChart ||
+                (chart >= 0 && gPlaybackGeneration != previousDiscordGeneration)) {
+                const std::wstring_view title = chart >= 0 && chart < static_cast<int>(gCharts.size()) ?
+                    std::wstring_view(gCharts[chart].title) : std::wstring_view{};
+                discordPresence.publish(scene, title);
+                previousDiscordScene = scene;
+                previousDiscordChart = chart;
+                previousDiscordGeneration = gPlaybackGeneration;
+            }
+        } else if (!previousDiscordScene.empty()) {
+            discordPresence.publish();
+            previousDiscordScene = {};
+        }
         if (!gPlaying || gPaused) latencyControl.endFrame();
         if (gOutputWakeReady) {
             gOutputWakeReady = false;
@@ -237,12 +283,12 @@ int runPlayerLoop() {
         } else if (gLoading && gLoadResult.playback) {
             pollPreparingPlayback();
             tickTransitionFrame();
-            MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         } else if (gShowingResult && gLr2ResultScene) {
             // The LR2 result's timer keeps handling its exit; its frames follow the monitor here.
             tickTransitionFrame();
-            MsgWaitForMultipleObjectsEx(0,nullptr,transitionWaitMilliseconds(),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
 #endif
         } else {
             const bool hasFrameDrivenBrowseWork = browsing && (selectSceneAnimating() || listMoving);
@@ -261,8 +307,11 @@ int runPlayerLoop() {
             const bool rejected = selectSkinOnScreen() && gCompositionPresenter.presentationRejected();
             if (rejected) waitMs = std::min<DWORD>(waitMs, 1);
             const HANDLE output = pendingSelectOutputHandle();
-            const DWORD waitResult = MsgWaitForMultipleObjectsEx(output ? 1 : 0, output ? &output : nullptr, waitMs,
-                QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            std::array<HANDLE, 2> handles{};
+            DWORD count = 0;
+            if (output) handles[count++] = output;
+            if (const HANDLE controller = controllerPollWaitHandle()) handles[count++] = controller;
+            const DWORD waitResult = MsgWaitForMultipleObjectsEx(count, handles.data(), waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             if (output && waitResult == WAIT_OBJECT_0 && gCompositionPresenter.acceptPresentationWake(output)) {
                 InvalidateRect(gWindow, nullptr, FALSE);
                 UpdateWindow(gWindow);

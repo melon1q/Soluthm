@@ -68,15 +68,18 @@ class ScreenshotWriter {
 public:
     ~ScreenshotWriter() { wait(); }
     // Posts doneMessage (wParam: 1 saved, 0 failed) to the window. False while one is still being written.
-    bool request(HWND window, std::filesystem::path path, UINT doneMessage) {
+    bool request(HWND window, std::filesystem::path path, UINT doneMessage, bool foregroundOnly = false) {
         if (busy_) return false;
         wait();
         path_ = std::move(path);
         busy_ = true;
         try {
-            worker_ = std::thread([this, window, doneMessage, target = path_] {
+            worker_ = std::thread([this, window, doneMessage, foregroundOnly, target = path_] {
                 bool saved = false;
-                try { saved = captureWindowToPng(window, target); } catch (...) {}
+                try {
+                    if (!foregroundOnly || (GetForegroundWindow() == window && !IsIconic(window)))
+                        saved = captureWindowToPng(window, target);
+                } catch (...) {}
                 busy_ = false;
                 PostMessageW(window, doneMessage, saved ? 1 : 0, 0);
             });
