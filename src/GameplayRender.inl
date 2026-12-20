@@ -714,10 +714,11 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             drawGhost(static_cast<size_t>(it - chart.notes.begin()));
         }
         if (!fullScan) // long notes whose head has passed, as above
-            for (const auto& entry : gLongNoteIndex.entries) {
-                if (entry.index >= static_cast<size_t>(firstNote - chart.notes.begin())) break;
-                const auto& note = chart.notes[entry.index];
-                if (playScrollPosition(chart, note.timeSeconds + note.lengthSeconds) >= firstVisiblePosition) drawGhost(entry.index);
+            for (auto entry = std::lower_bound(gLongNoteIndex.entries.begin(), gLongNoteIndex.entries.end(), firstVisiblePosition,
+                     [&](const auto& item, double position) { return playScrollPosition(chart, item.latestTail) < position; });
+                 entry != gLongNoteIndex.entries.end() && entry->index < static_cast<size_t>(firstNote - chart.notes.begin()); ++entry) {
+                const auto& note = chart.notes[entry->index];
+                if (playScrollPosition(chart, note.timeSeconds + note.lengthSeconds) >= firstVisiblePosition) drawGhost(entry->index);
             }
     }
     auto firstMine = chart.mines.begin(), lastMine = chart.mines.end();

@@ -72,6 +72,15 @@ bool prepareSelectedChartData(bool deferred=false) {
     }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     loadLr2PlaySkin(playingChart); // after the lane options are decided: the skin's buttons show them
+    // Only the battle screen shows a ghost: without it the play would go unrecorded for nothing.
+    if (gGhost && !gLr2PlayScene) {
+        const auto screen = lr2PlayScreen(playingChart.mode, true);
+        if (screen && soluthm::skin::lr2::isBattleScreen(static_cast<int>(*screen))) { // one is assigned, and failed
+            gReplayNotice = L"G-BATTLE: 배틀 스킨을 불러오지 못했습니다. 스킨을 바꾸거나 DP 옵션을 끄고 플레이하세요.";
+            setStatus(gReplayNotice);
+            return false;
+        }
+    }
 #endif
     if (gPractice.enabled) {
         // The chart stays whole until a run starts: the section, FLIP and lane options are applied then.
