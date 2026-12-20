@@ -222,6 +222,8 @@
 <div id="table-status" class="hint"></div>
 <h3>일반</h3>
 <div class="row"><label for="settings-language">언어</label><div class="ctl"><select id="settings-language"></select></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-discord-presence">Discord Rich Presence <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="discord-presence" type="checkbox" /></div></div>
+<div class="description" id="help-text-discord-presence">Discord 활동에 화면 상태와 곡 제목을 표시합니다.</div>
 <div class="row"><button class="help-toggle" id="help-toggle-resource-usage">시스템 자원 표시 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="resource-usage" type="checkbox" /></div></div>
 <div class="description" id="help-text-resource-usage">CPU · 메모리 · GPU 사용량과 플레이 화면의 FPS · BPM · 배속을 함께 표시합니다.</div>
 <h3>업데이트</h3>

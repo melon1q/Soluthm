@@ -153,6 +153,7 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"지금 업데이트 확인", "Check for Updates Now", "今すぐアップデートを確認"},
     {"자동이면 게임을 시작할 때 새 버전을 확인합니다.", "When set to Auto, new versions are checked when the game starts.", "自動にするとゲーム起動時に新しいバージョンを確認します。"},
     {"설치 프로그램으로 설치한 경우에만 업데이트를 확인할 수 있습니다.", "Updates can only be checked in a copy installed with the installer.", "インストーラーでインストールした場合のみアップデートを確認できます。"},
+    {"Discord 활동에 화면 상태와 곡 제목을 표시합니다.", "Show the current screen and song title in your Discord activity.", "Discordのアクティビティに現在の画面と曲名を表示します。"},
     {"업데이트 확인을 시작하지 못했습니다.", "Could not start the update check.", "アップデートの確認を開始できませんでした。"},
     {"업데이트를 확인하고 있습니다. 새 버전을 설치하면 Soluthm이 닫히고 설치가 끝난 뒤 다시 열립니다.", "Checking for updates. If you install a new version, Soluthm closes and opens again when it is done.", "アップデートを確認しています。新しいバージョンをインストールするとSoluthmが終了し、完了後に再び起動します。"},
     {"이미 등록된 폴더입니다.", "That folder is already registered.", "既に登録されているフォルダーです。"},

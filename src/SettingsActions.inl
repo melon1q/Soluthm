@@ -16,6 +16,7 @@ int readSettingValue(int id) {
     case ID_GAUGE_SHIFT_BOTTOM: return gGaugeShiftBottom;
     case ID_SELECT_FPS: return gSelectFrameClock.setting();
     case ID_SELECT_POWER_SAVING: return gSelectPowerSaving;
+    case ID_DISCORD_PRESENCE: return gDiscordPresenceEnabled;
     case ID_TOP_MENU_BAR: return static_cast<int>(gTopMenuBarMode);
     case ID_SELECT_POWER_DELAY: return gSelectPowerDelay;
     case ID_SELECT_POWER_FPS: return gSelectPowerFps;
@@ -107,6 +108,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_GAUGE_SHIFT_BOTTOM: gGaugeShiftBottom = value; break;
     case ID_SELECT_FPS: gSelectFrameClock.setFps(value); gSelectMonitorCheck = {}; break;
     case ID_SELECT_POWER_SAVING: gSelectPowerSaving = value != 0; break;
+    case ID_DISCORD_PRESENCE: gDiscordPresenceEnabled = value != 0; break;
     case ID_TOP_MENU_BAR:
         gTopMenuBarMode = soluthm::topMenuBarModeFromInt(value);
         gTopMenuBarRevealed = false;
@@ -266,7 +268,7 @@ HWND settingControl(int id) {
     case ID_JUDGE_POSITION: return gJudgePosition; case ID_LANE_TRANSPARENCY: return gLaneTransparencySlider;
     case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
     case ID_SELECT_POWER_SAVING: case ID_SELECT_POWER_DELAY: case ID_SELECT_POWER_FPS:
-    case ID_TOP_MENU_BAR:
+    case ID_TOP_MENU_BAR: case ID_DISCORD_PRESENCE:
         return GetDlgItem(gSettingsBody, id);
     case ID_BGA_DARKNESS: return gBgaDarknessChoice; case ID_LANE_COVER: return gLaneCoverSlider;
     case ID_SCREEN_MODE: return gScreenModeChoice; case ID_GEAR_POSITION: return gGearChoice;

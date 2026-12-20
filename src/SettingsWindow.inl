@@ -495,6 +495,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SendMessageW(gPitchChoice, BM_SETCHECK, gPitch.on ? BST_CHECKED : BST_UNCHECKED, 0);
         gCreatingSettingsCategory = 3;
         heading(L"기타", 24, 96, 710);
+        settingsControl(window, L"BUTTON", L"Discord 활동에 화면 상태와 곡 제목 표시", WS_TABSTOP | BS_AUTOCHECKBOX,
+            ID_DISCORD_PRESENCE, 24, 134, 690, 32);
         heading(L"시스템 자원 사용량", 24, 520, 710);
         gResourceUsageChoice = settingsControl(window, L"BUTTON", L"시스템 자원 사용량 보기", WS_TABSTOP | BS_AUTOCHECKBOX,
             ID_RESOURCE_USAGE, 24, 556, 420, 32);
@@ -646,7 +648,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
         if (id == ID_SONG_PREVIEW || id == ID_EQUALIZER || id == ID_EFFECTOR || id == ID_PITCH || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
-            id == ID_COMPOSITION || id == ID_RESOURCE_USAGE || id == ID_CPU_PERFORMANCE || (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7)) {
+            id == ID_COMPOSITION || id == ID_DISCORD_PRESENCE || id == ID_RESOURCE_USAGE || id == ID_CPU_PERFORMANCE ||
+            (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7)) {
             const int value = SendMessageW(settingControl(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (id == ID_COMPOSITION || id == ID_DIRECT_COMPOSITION) postSetting(id, value);
             else if (applyNativeSetting(id, value) && id == ID_CPU_PERFORMANCE)

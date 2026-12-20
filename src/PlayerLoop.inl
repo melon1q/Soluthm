@@ -52,6 +52,10 @@ int runPlayerLoop() {
     MSG message{};
     bool running = true;
     std::optional<POINT> lastPointerPosition;
+    soluthm::DiscordPresence discordPresence;
+    std::string_view previousDiscordScene;
+    int previousDiscordChart = -1;
+    std::uint64_t previousDiscordGeneration{};
     while (running) {
         auto& latencyControl = gCompositionPresenter.lowLatency();
         bool latencyFrame = false;
@@ -171,6 +175,35 @@ int runPlayerLoop() {
         tickControls();
         syncSongMemoWindow();
         if(gQueueRunning||!gDirectSong.empty())tickDirectPlay();
+        if (gDiscordPresenceEnabled && !gNoInputBenchmark) {
+            std::string_view scene = "Selecting a song";
+            int chart = -1;
+            if (gLoading && gLoadResult.playback) {
+                scene = "Preparing to play";
+                chart = gLoadResult.index;
+            } else if (gPlaying || gShowingResult) {
+                chart = gActiveChartIndex;
+                if (gShowingResult) scene = "Viewing results";
+                else if (gPaused) scene = "Paused";
+                else if (gPracticeStandby) scene = "Setting up practice";
+                else if (gPractice.enabled) scene = "Practicing";
+                else if (replaying()) scene = "Watching a replay";
+                else if (gAutoplay) scene = "Watching autoplay";
+                else scene = "Playing a chart";
+            }
+            if (scene != previousDiscordScene || chart != previousDiscordChart ||
+                (chart >= 0 && gPlaybackGeneration != previousDiscordGeneration)) {
+                const std::wstring_view title = chart >= 0 && chart < static_cast<int>(gCharts.size()) ?
+                    std::wstring_view(gCharts[chart].title) : std::wstring_view{};
+                discordPresence.publish(scene, title);
+                previousDiscordScene = scene;
+                previousDiscordChart = chart;
+                previousDiscordGeneration = gPlaybackGeneration;
+            }
+        } else if (!previousDiscordScene.empty()) {
+            discordPresence.publish();
+            previousDiscordScene = {};
+        }
         if (!gPlaying || gPaused) latencyControl.endFrame();
         if (gOutputWakeReady) {
             gOutputWakeReady = false;

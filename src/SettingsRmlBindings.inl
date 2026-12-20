@@ -51,6 +51,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"note-antialias",ID_NOTE_ANTIALIAS,RmlSettingBinding::Check},
         {"gpu-limit",ID_GPU_LIMIT,RmlSettingBinding::Range},
         {"resource-usage",ID_RESOURCE_USAGE,RmlSettingBinding::Check},
+        {"discord-presence",ID_DISCORD_PRESENCE,RmlSettingBinding::Check},
         {"summary-fps",ID_SUMMARY_FPS,RmlSettingBinding::Select},
         {"summary-speed",ID_SUMMARY_SPEED,RmlSettingBinding::Select},
         {"summary-brightness",ID_SUMMARY_BGA,RmlSettingBinding::Select},

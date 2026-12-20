@@ -52,6 +52,10 @@ To change key bindings or audio levels, use **SETTINGS > KEY & INPUT** or **SETT
 
 Under **SETTINGS > GAMEPLAY**, **BPM Guide** marks upcoming BPM changes and STOPs. Practice always shows the guide, and courses disable it. On charts with BPM changes, using the guide excludes the run from records and replays. **Show Hidden Notes** and **Mark Processed Notes** let you see hidden keysound notes and already judged tap notes before they reach the judgment line.
 
+## Discord Rich Presence
+
+**F1 → 시스템(System) → Discord Rich Presence**에서 켜면 Discord 데스크톱 앱의 활동에 선곡·플레이·결과 등의 화면 상태와 플레이 중인 곡 제목이 표시됩니다. 기본값은 꺼짐입니다. Discord의 활동 공유 설정이 켜져 있어야 다른 사람에게 표시됩니다.
+
 ## Internet Ranking
 
 Soluthm IR is self-hosted, and no server address is built into the download: you need one from an operator. Press **F11**, enter the HTTPS address and create an account or sign in (the password needs at least 15 characters). Use **F11** on song select to look up a chart, or on the result screen to submit your score; scores are never submitted automatically. Submitting a chart the server does not know sends the chart file to it for registration. See the [server and player guide (Korean)](tools/ir/cloudflare/README.md).
