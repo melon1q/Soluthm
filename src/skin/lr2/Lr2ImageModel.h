@@ -231,7 +231,8 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
     std::array<std::optional<std::size_t>,12> currentJudges{},currentCombos{}; // 1P 0-5, 2P 6-11
     // Double play reads the 2P judgement, combo and lines; the other play types keep 1P only.
     const bool doublePlay=document.header.type==static_cast<int>(ScreenType::Play14Key)||
-                          document.header.type==static_cast<int>(ScreenType::Play10Key);
+                          document.header.type==static_cast<int>(ScreenType::Play10Key)||
+                          isBattleScreen(document.header.type);
     const auto commandSide=[](const Command& c){return c.name.ends_with("_2P")?1:0;};
     std::array<std::array<std::optional<std::size_t>,10>,3> currentBarParts{};
     const bool select=isSelectScreen(document.header.type);
@@ -326,7 +327,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             if(kind&&(*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
             if(kind&&(*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&commandSide(c)) {
-                if(!doublePlay) {warn(c,"2P judgement is only drawn by 14KEY and 10KEY skins");continue;}
+                if(!doublePlay) {warn(c,"2P judgement is only drawn by 14KEY, 10KEY and BATTLE skins");continue;}
                 id+=6;
             }
             if(!note)currentLayer(*kind,id).reset();
@@ -377,7 +378,7 @@ inline std::optional<ImageModel> imageModel(const Document& document,std::vector
             if((*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&
                (!read(c,1,id)||id<0||id>5)) {warn(c,"Invalid LR2 judgement index");continue;}
             if((*kind==LayerKind::Judge||*kind==LayerKind::Combo)&&commandSide(c)) {
-                if(!doublePlay) {warn(c,"2P judgement is only drawn by 14KEY and 10KEY skins");continue;}
+                if(!doublePlay) {warn(c,"2P judgement is only drawn by 14KEY, 10KEY and BATTLE skins");continue;}
                 id+=6;
             }
             if(*kind==LayerKind::JudgeLine||*kind==LayerKind::MeasureLine) {

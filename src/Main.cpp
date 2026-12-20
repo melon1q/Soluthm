@@ -134,6 +134,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "PlaybackGauge.h"
 #include "GaugeTrialOptions.h"
 #include "ResultScore.h"
+#include "BattleTally.h"
 #include "PlayRecordStore.h"
 #include "InternetRanking.h"
 #include "InternetRankingAccount.h"
@@ -520,6 +521,7 @@ CompositionPresenter gCompositionPresenter;
 std::filesystem::path gLr2PlayFile;
 std::filesystem::path gLr2Play5File; // 5KEY charts; gLr2PlayFile is for 7KEY.
 std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
+std::filesystem::path gLr2Play7BattleFile,gLr2Play5BattleFile; // DP option BATTLE; without one the 14/10KEY skin plays it.
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
 std::filesystem::path gLr2CourseResultFile;
@@ -532,6 +534,7 @@ bool beatorajaSkinFile(const std::filesystem::path& file) {
 bool lr2SlotActive(const std::filesystem::path& file) {return !file.empty()&&!beatorajaSkinFile(file);}
 // Key mode whose play slot decides the Beatoraja play skin: the last chart started, 7KEY before any.
 bms::ChartMode gBeatorajaPlayMode=bms::ChartMode::SevenKey;
+bool gBeatorajaPlayBattle{}; // That chart was started with BATTLE.
 // Beatoraja play type of a chart (0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY), -1 for others.
 int beatorajaKeyMode(bms::ChartMode mode) {
     switch(mode){
@@ -631,6 +634,7 @@ struct Lr2PlayState {
     // The 2P side of a double play skin; judgeSide is the side of the lane being judged.
     double judgeAt2P=-1;
     int judge2P=-1,judgeSide{},type{};
+    std::array<double,2> sideFullComboAt{-1,-1}; // Battle skins: each side's own full combo.
     // FAST/SLOW of each side's latest judgement (0 neither, 1 early, 2 late) and how often each happened.
     std::array<int,2> fastSlow{};
     int fastCount{},slowCount{};
@@ -670,6 +674,7 @@ struct Lr2PlayState {
     void resetTimers(double time) {
         keyOn.fill(-1);keyOff.fill(-1);bomb.fill(-1);counts.fill(0);
         judge=judge2P=-1;judgeSide=0;fastSlow={};fastCount=slowCount=0;judgeAt=judgeAt2P=gaugeUpAt=gaugeFullAt=previousGauge=fullComboAt=-1;start=time;
+        sideFullComboAt={-1,-1};
         gaugeSamples=0;endingAt={};endingMilliseconds=0;endingFailed=endingClockPending=false;
         // A restart begins at the song itself: timers 0, 40 and 41 start together again.
         sceneLead=readyLead=0;
@@ -1028,6 +1033,9 @@ void drawResultFade(HDC dc,ResultFade::Clock::time_point now=ResultFade::Clock::
 }
 
 ResultScore gResultScore;
+// A battle skin's two panels, and the side (0 = lanes 0-7) of the lane being judged.
+BattleTally gBattleTally;
+int gJudgedSide{};
 bool gCapturingBindings = false;
 bool gCaptureAwaitRelease = false;
 bool gTimerResolutionRequested = false;
@@ -1941,7 +1949,7 @@ void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false
     if (poor && !emptyPoor) emitSoluthmSkinEvent("combo.break");
 #endif
     const bool bad = text.find(L"BAD") != std::wstring::npos;
-    if ((poor && !emptyPoor) || bad) gFeedback.miss();
+    if ((poor && !emptyPoor) || bad) {gFeedback.miss();gBattleTally.breakCombo(gJudgedSide);}
     // No-input benchmark: every note misses; keep the normal BGA layers (closer to real play).
     // beatoraja shows the miss layer while the combo is 0, so an empty POOR does only then.
     if (poor && (!emptyPoor || !gFeedback.combo()) && !gNoInputBenchmark) {gMissBgaUntil=gPlayhead+2.5;gPoorBgaStart=gPlayhead;}
@@ -2071,6 +2079,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     if((judgement==TimingJudgement::Good && (gChartOptions.crazy.contains(L"good2bad") || gChartOptions.crazy.contains(L"great2bad"))) ||
        (judgement==TimingJudgement::Great && gChartOptions.crazy.contains(L"great2bad")))gaugeJudgement=TimingJudgement::Bad;
     if(scoreUnits>0) {gGrooveGauge.apply(gaugeJudgement);gResultScore.apply(judgement,scoreUnits);
+        gBattleTally.judge(gJudgedSide,judgement,scoreUnits);
         countBeatorajaBucket(gBeatorajaJudgeBuckets,gPlayhead,static_cast<std::size_t>(judgement));}
     switch (judgement) {
     case TimingJudgement::PGreat: setJudgement(L"GREAT", RGB(255, 214, 20)); gJudgementRainbow = true; break;
@@ -2105,6 +2114,7 @@ void showEmptyPoor(double signedOffset) {
     const bool early=signedOffset<0;
     gGrooveGauge.applyEmptyPoor();
     gResultScore.addEmptyPoor(early);
+    gBattleTally.emptyPoor(gJudgedSide,early);
     setJudgement(L"POOR", RGB(248, 113, 113), true);
     gSkinJudgementGrade=static_cast<int>(TimingJudgement::Poor);gBeatorajaEmptyPoor=true;
     gTimingHint=gTimingHintCondition==3 ? 0 : early ? -1 : 1;
@@ -2141,13 +2151,13 @@ void setSeparatedTimingHint(int lane) {
 }
 
 void lr2JudgeLane(std::size_t lane) {
+    gJudgedSide=lane>=8?1:0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gBeatorajaJudgementLane=static_cast<int>(lane);
     gLr2Play.judgeSide=soluthm::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
-#else
-    (void)lane;
 #endif
 }
+void addPlayCombo(unsigned count) {gFeedback.addCombo(count);gBattleTally.addCombo(gJudgedSide,count);}
 void resolveHold(size_t lane,HoldResult result) {
     if(result==HoldResult::None || gActiveChartIndex<0)return;
     lr2JudgeLane(lane);
@@ -2160,7 +2170,7 @@ void resolveHold(size_t lane,HoldResult result) {
         const bool lr2 = playUsesLr2Judgement();
         const auto grade = result == HoldResult::PGreat ? gHolds[lane].headJudgement()
             : lr2 ? TimingJudgement::Bad : TimingJudgement::Poor;
-        if (lr2 && grade <= TimingJudgement::Good) gFeedback.addCombo(1);
+        if (lr2 && grade <= TimingJudgement::Good) addPlayCombo(1);
         showTimingJudgement(grade, 2);
     }
     else if((note.mode==bms::LongNoteMode::CN || gHolds[lane].bss()) && result==HoldResult::PGreat) {
@@ -2169,13 +2179,13 @@ void resolveHold(size_t lane,HoldResult result) {
         // Autoplay releases on the tail itself.
         const auto grade=autoPlayedLane(static_cast<int>(lane))?TimingJudgement::PGreat:
             bms::judgeOffset((judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),currentJudgementWindows());
-        if(grade<=TimingJudgement::Good)gFeedback.addCombo(1);
+        if(grade<=TimingJudgement::Good)addPlayCombo(1);
         showTimingJudgement(grade,2);
-    } else {if(result==HoldResult::PGreat)gFeedback.addCombo(1);showHoldJudgement(result,2);}
+    } else {if(result==HoldResult::PGreat)addPlayCombo(1);showHoldJudgement(result,2);}
 }
 void showHoldCombo(unsigned ticks) {
     if (!ticks) return;
-    gFeedback.addCombo(ticks);
+    addPlayCombo(ticks);
     // Body ticks keep the combined HUD alive; scoring and gauge changes belong
     // only to the existing head/release judgements.
     setJudgement(L"GREAT", RGB(255, 214, 20));
@@ -3756,9 +3766,15 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
 #include "PlaybackLoadWorker.inl"
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-// The LR2 play screen for a chart's key mode, or nothing (battle and other modes have none).
-std::optional<soluthm::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode) {
+bool lr2BattleChart(const bms::Chart& chart) {return bms::dpOptionBattle(bms::dpOptionFromInt(chart.dpOption));}
+// The LR2 play screen for a chart's play mode, or nothing (other modes have none). A BATTLE play has its
+// own screen only while a skin is assigned to it.
+std::optional<soluthm::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode,bool battle) {
     using soluthm::skin::lr2::ScreenType;
+    if(battle) {
+        if(mode==bms::ChartMode::FourteenKey&&lr2SlotActive(gLr2Play7BattleFile))return ScreenType::Play7Battle;
+        if(mode==bms::ChartMode::TenKey&&lr2SlotActive(gLr2Play5BattleFile))return ScreenType::Play5Battle;
+    }
     switch(mode) {
         case bms::ChartMode::SevenKey: return ScreenType::Play7Key;
         case bms::ChartMode::FiveKey: return ScreenType::Play5Key;
@@ -3775,6 +3791,8 @@ std::filesystem::path& lr2PlayFile(soluthm::skin::lr2::ScreenType screen) {
         case ScreenType::Play14Key: return gLr2Play14File;
         case ScreenType::Play10Key: return gLr2Play10File;
         case ScreenType::Play9Key: return gLr2Play9File;
+        case ScreenType::Play7Battle: return gLr2Play7BattleFile;
+        case ScreenType::Play5Battle: return gLr2Play5BattleFile;
         default: return gLr2PlayFile;
     }
 }
@@ -3785,11 +3803,12 @@ void syncBeatorajaSkinSlots(); // SkinApplicationHost.inl
 void loadLr2PlaySkin(const bms::Chart& chart) {
     using namespace soluthm::skin::lr2;
     // A Beatoraja skin in this key mode's play slot replaces the play skin before loading starts.
-    if(beatorajaKeyMode(chart.mode)>=0){gBeatorajaPlayMode=chart.mode;syncBeatorajaSkinSlots();} // also on the first song: startup may restore the main skin before the LR2 slots are read
+    const bool battle=lr2BattleChart(chart);
+    if(beatorajaKeyMode(chart.mode)>=0){gBeatorajaPlayMode=chart.mode;gBeatorajaPlayBattle=battle;syncBeatorajaSkinSlots();} // also on the first song: startup may restore the main skin before the LR2 slots are read
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
-    const auto screen=lr2PlayScreen(chart.mode);
+    const auto screen=lr2PlayScreen(chart.mode,battle);
     if(!screen)return;
     const auto& skinFile=lr2PlayFile(*screen);
     if(!lr2SlotActive(skinFile))return;
@@ -3802,6 +3821,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         options.screen=*screen;
         PlayFrame initial;
         initial.keys=playKeys(static_cast<int>(*screen));
+        initial.battle=isBattleScreen(static_cast<int>(*screen));
         initial.bgaEnabled=bgaShownBrightness()>0;
         initial.hardGauge=survivalGauge(playGaugeMode());
         initial.replay=replaying();

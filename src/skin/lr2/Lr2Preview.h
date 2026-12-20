@@ -13,7 +13,19 @@ struct ID2D1Bitmap;
 namespace soluthm::skin::lr2 {
 struct PlayLane { int left{}, right{}, noteBottom{}, noteHeight{}; };
 struct NoteSprite { ID2D1Bitmap* bitmap{}; float x{}, y{}, width{}, height{}; };
+// One side of a BATTLE screen: what the 1P or the 2P copy of the chart scored so far.
+struct BattleSide {
+    std::array<int,5> judgementCounts{};
+    int emptyPoors{},combo{},maxCombo{},points{},exScore{},noteCount{},judgedNotes{};
+    double fullComboAge=-1; // timers 48 / 49
+};
 struct PlayFrame {
+    // A battle play screen (types 12, 13): numbers 100-114 and 120-134, the combos, ranks and score bars answer
+    // for each side; the gauge is one, so the 2P side repeats it. A result screen keeps its usual values.
+    bool battle{};
+    std::array<BattleSide,2> sides{};
+    bool versus() const noexcept {return battle&&!result;}
+    int comboOf(int side) const noexcept {return versus()?sides[side?1:0].combo:combo;}
     // Indexed by LR2 lane (0-9 1P, 10-19 2P), matching timers 50-69, 70-89, 100-119 and 120-139.
     std::array<double,maxPlayLanes> keyOn{}, keyOff{}, hold{}, bomb{};
     std::array<int,5> judgementCounts{};

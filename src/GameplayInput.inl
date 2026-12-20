@@ -67,7 +67,10 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         const auto grade=automatic ? TimingJudgement::PGreat
             : lr2 ? lr2Press.grade : *bms::judgeLaneOffset(chart,judgeT,lane,(judgeT-note.timeSeconds)/scale,playJudgementProfile());
         const bool deferLn = lr2 && note.longNote() && note.mode == bms::LongNoteMode::LN;
-        if (!lr2 || grade <= TimingJudgement::Good) gFeedback.hit(lane, gPlayhead, !deferLn);
+        if (!lr2 || grade <= TimingJudgement::Good) {
+            gFeedback.hit(lane, gPlayhead, !deferLn);
+            if (!deferLn) gBattleTally.addCombo(gJudgedSide, 1);
+        }
         gComboPop.start();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(gLr2PlayScene&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;

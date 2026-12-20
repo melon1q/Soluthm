@@ -102,6 +102,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
+    gBattleTally.reset(static_cast<int>(bms::judgementNoteCount(gCharts[index])));
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();

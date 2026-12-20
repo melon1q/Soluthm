@@ -38,6 +38,7 @@ Options representativeOptions(ScreenType screen, const SkinChoices& choices) {
         options.condition = [screen](int id) -> std::optional<bool> {
             PlayFrame state;
             state.keys = playKeys(static_cast<int>(screen));
+            state.battle = isBattleScreen(static_cast<int>(screen));
             if (const auto enabled = state.option(std::abs(id))) return *enabled == (id > 0);
             return std::nullopt;
         };
@@ -145,6 +146,9 @@ PlayFrame samplePlay(ScreenType screen) {
     frame.gauge = 80; frame.combo = 321; frame.judge = 5; // PGREAT (LR2 counts judgements down from 5)
     frame.judgementAge = 100; frame.readyAge = 4000; frame.playAge = 3000;
     frame.judgedNotes = 400; frame.exScore = 720; frame.elapsed = 60; frame.remaining = 60; frame.hiSpeed = 3;
+    frame.battle = isBattleScreen(static_cast<int>(screen));
+    if (frame.battle) // the sample shows the same play on both sides
+        for (auto& side : frame.sides) { side.combo = 321; side.judgedNotes = 200; side.exScore = 360; side.noteCount = 250; }
     frame.keyOn.fill(-1); frame.keyOff.fill(-1); frame.hold.fill(-1); frame.bomb.fill(-1);
     return frame;
 }

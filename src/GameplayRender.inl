@@ -299,6 +299,22 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         frame.hasLongNotes=state.hasLongNotes;
         frame.difficulty=chart.difficulty;
         frame.keys=soluthm::skin::lr2::playKeys(state.type);
+        frame.battle=soluthm::skin::lr2::isBattleScreen(state.type);
+        if(frame.battle)
+            for(int index=0;index<2;++index) {
+                const auto& tally=gBattleTally.side(index);
+                auto& side=frame.sides[static_cast<std::size_t>(index)];
+                auto& fullComboAt=state.sideFullComboAt[static_cast<std::size_t>(index)];
+                if(fullComboAt<0&&tally.fullCombo())fullComboAt=gPlayhead;
+                side.judgementCounts=tally.score.judgementCounts();
+                side.emptyPoors=tally.score.emptyPoorCount();
+                side.combo=tally.combo;side.maxCombo=tally.maxCombo;
+                side.points=tally.score.value()/5;
+                side.exScore=tally.score.exScore();
+                side.noteCount=tally.score.noteCount();
+                side.judgedNotes=tally.judgedNotes();
+                side.fullComboAge=age(fullComboAt);
+            }
         frame.hasBga=gPractice.enabled||!chart.bga.empty()||!chart.fallbackVideo.empty(); // the practice setup uses the box
         frame.bgaEnabled=(gPractice.enabled||bgaShownBrightness()>0)&&!gLr2PlayScene->disablesBga();
         frame.bgaButton=gBgaBrightness<=0?0:gBgaAutoOnly?2:1;

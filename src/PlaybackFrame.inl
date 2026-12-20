@@ -17,7 +17,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         if (!gPlaying||gAccuracyRestartPending) return changed;
         if (gPressed[lane] && (!lr2 || !gHolds[lane].isLn())) {
             const unsigned combo=gHolds[lane].takeComboTicks(judgeT);
-            if(combo)changed=true;
+            if(combo){changed=true;lr2JudgeLane(lane);}
             showHoldCombo(combo);
         }
     }

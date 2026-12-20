@@ -524,12 +524,12 @@ void openSkinSelectPopup() {
 }
 // ---- the same choices inside a select skin's panel (LR2's skin select numbers) -----------------------
 // The screen slot a tab button stands for, -1 for none. LR2's order: 170-177 are 7KEY, 5KEY, 14KEY, 10KEY,
-// 9KEY, select, decide and result; 180 is the sound set and 185 the course result.
+// 9KEY, select, decide and result; 180 is the sound set, 182 / 183 the 7KEY / 5KEY battle and 185 the course result.
 int lr2PanelSlot(int tab) {
     constexpr std::array<int, 8> screens{2, 3, 4, 5, 6, 0, 1, 7};
     if (tab >= 170 && tab <= 177) return screens[static_cast<std::size_t>(tab - 170)];
     // Tabs are 170 + the screen type: 178 key config and 179 skin select come from beatoraja's screen.
-    return tab == 178 ? 11 : tab == 179 ? 10 : tab == 180 ? 8 : tab == 185 ? 9 : -1;
+    return tab == 178 ? 11 : tab == 179 ? 10 : tab == 180 ? 8 : tab == 185 ? 9 : tab == 182 ? 12 : tab == 183 ? 13 : -1;
 }
 int gLr2PanelTab = 175; // select
 int gLr2PanelScroll{}, gLr2PanelVisibleRows{};

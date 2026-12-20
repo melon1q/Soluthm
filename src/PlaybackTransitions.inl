@@ -16,7 +16,8 @@ bool lr2PlayEnding() {
 soluthm::skin::lr2::ScreenType currentLr2PlayScreen() {
     using soluthm::skin::lr2::ScreenType;
     if(gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return ScreenType::Play7Key;
-    return lr2PlayScreen(gCharts[gActiveChartIndex].mode).value_or(ScreenType::Play7Key);
+    const auto& chart=gCharts[gActiveChartIndex];
+    return lr2PlayScreen(chart.mode,lr2BattleChart(chart)).value_or(ScreenType::Play7Key);
 }
 
 void reportLr2PlayGpuFailure(std::wstring_view stage) {
@@ -365,6 +366,7 @@ void resetPlayState(const bms::Chart& chart) {
     gHit.assign(chart.notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
     gResultScore.reset(static_cast<int>(bms::judgementNoteCount(chart)));
+    gBattleTally.reset(static_cast<int>(bms::judgementNoteCount(chart)));
     gFeedback.reset();
     gPlayAbandoned=false;
     resetFailureEnding();

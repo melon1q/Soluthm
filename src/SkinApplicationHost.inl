@@ -229,7 +229,7 @@ bool sameSkinPath(const std::filesystem::path& a,const std::filesystem::path& b)
 void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem::path& source,const std::filesystem::path& file,
         soluthm::skin::ScreenKind screen,const char* tag);
 void syncBeatorajaSkinSlots() {
-    const auto screen=lr2PlayScreen(gBeatorajaPlayMode);
+    const auto screen=lr2PlayScreen(gBeatorajaPlayMode,gBeatorajaPlayBattle);
     const auto& playFile=screen?lr2PlayFile(*screen):gLr2PlayFile;
     if(beatorajaSkinFile(playFile)) {
         if(!gBeatorajaPlayFromSlot||!sameSkinPath(gSkinSource,playFile))gBeatorajaPlayFromSlot=applySkinFile(playFile,false);
