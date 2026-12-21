@@ -133,7 +133,8 @@ void finishPlayback() {
     irSkinInvalidate(); // A new result asks again, so the rank before this play is known.
     gIrResultSubmitted = false;
     const bool playAbandoned = gPlayAbandoned; // cleared below, before the history row is written
-    if (ruleSuffix().empty() && !gCourse.active() && playSavesRecord() && !gPlayAbandoned && !gAutoJudgeUsedThisPlay && gChartOptions.rate == 1.0 &&
+    // A play whose judge offset was moved by realtime auto-adjust stays eligible for the IR.
+    if (ruleSuffix().empty() && !gCourse.active() && playSavesRecord() && !gPlayAbandoned && gChartOptions.rate == 1.0 &&
         playJudgementProfile() == JudgementProfile::Normal) {
         auto attempt = bms::ir::newAttempt();
         if (!attempt.empty()) {
