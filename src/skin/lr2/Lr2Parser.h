@@ -10,8 +10,14 @@
 
 namespace soluthm::skin::lr2 {
 enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7, KeyConfig=8, SkinSelect=9, SoundSet=10, Play7Battle=12, Play5Battle=13, CourseResult=15,
-    // Not an LR2 screen: beatoraja's 24KEY play skin type, so a slot can name it. Only beatoraja skins fit.
-    Play24Key=16 };
+    // Not LR2 screens: beatoraja's 24KEY play skin type and BMZ's 4KEYS, 6KEYS and 8KEYS, so a slot can name them.
+    Play24Key=16, Play4Key=22, Play6Key=23, Play8Key=24 };
+inline constexpr std::size_t screenTypeCount=25;
+// Whether only beatoraja skins fit the screen.
+constexpr bool beatorajaOnlyScreen(ScreenType type) noexcept {return int(type)>=int(ScreenType::Play24Key);}
+// The skin types of a beatoraja file that has a screen of its own here: 0-4 play (7/5/14/10/9KEY), 5 select,
+// 6 decide, 7 result, 8 key config, 9 skin select, 15 course result, 16 24KEY play, 22-24 4/6/8KEY play (BMZ).
+constexpr bool beatorajaScreenType(int type) noexcept {return (type>=0&&type<=9)||type==15||type==16||(type>=22&&type<=24);}
 // A song's result and a whole course's result read the same commands and answer the same values.
 constexpr bool isResultScreen(int type) noexcept {return type==7||type==15;}
 // The skin select screen is a select screen without song bars: the same buttons, texts, sliders and cursor.

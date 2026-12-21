@@ -7,15 +7,15 @@
 #include <windows.h>
 namespace bms {
 struct KeyProfiles {
-    inline static constexpr int modes[]{5,7,9,10,14,24};
-    inline static constexpr int counts[]{6,8,9,12,16,26};
-    inline static constexpr int profileCount=6;
+    inline static constexpr int modes[]{5,7,9,10,14,24,4,6,8};
+    inline static constexpr int counts[]{6,8,9,12,16,26,4,6,8};
+    inline static constexpr int profileCount=9;
     std::array<std::array<UINT,26>,profileCount> keys{};
     // The scratch's second key (beatoraja's scratch B), per profile and side; 0 where there is no second key.
     std::array<std::array<UINT,2>,profileCount> scratchB{};
     // The lane slot of a side's scratch, or -1 if that side has none in the profile.
     static int scratchSlot(int mode,int side){
-        if(mode==2||mode==5)return -1;
+        if(mode==2||mode>=5)return -1;
         if(side==0)return 0;
         return mode==3?6:mode==4?8:-1;
     }
@@ -33,7 +33,11 @@ struct KeyProfiles {
         // The second octave has no free row of its own, so it runs along the row right of Q and W.
         keys[5]={'Z','S','X','D','C','V','G','B','H','N','J','M',
             'E','R','T','Y','U','I','O','P',VK_OEM_4,VK_OEM_6,VK_OEM_5,VK_OEM_7,VK_LSHIFT,VK_LCONTROL};
-        scratchB={{{VK_LCONTROL,0},{VK_LCONTROL,0},{0,0},{VK_LCONTROL,VK_RCONTROL},{VK_LCONTROL,VK_RCONTROL},{0,0}}};
+        // 4K and 6K: the 7KEY keys without the middle one. 8K: 7KEY's keys and the next one.
+        keys[6]={'Z','S','D','C'};
+        keys[7]={'Z','S','X','C','F','V'};
+        keys[8]={'Z','S','X','D','C','F','V','G'};
+        scratchB={{{VK_LCONTROL,0},{VK_LCONTROL,0},{0,0},{VK_LCONTROL,VK_RCONTROL},{VK_LCONTROL,VK_RCONTROL}}};
     }
     void warn(const std::wstring& text){warnings.push_back(text);OutputDebugStringW((text+L"\n").c_str());}
     // Keys the screens themselves use: Enter, Esc, the arrows, the function keys, the number row and

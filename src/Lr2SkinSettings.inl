@@ -8,7 +8,7 @@ struct Lr2ScreenSlot {
     soluthm::skin::lr2::ScreenType type;
     std::filesystem::path* file;
 };
-constexpr std::size_t lr2ScreenSlotCount=15;
+constexpr std::size_t lr2ScreenSlotCount=18;
 std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
     using soluthm::skin::lr2::ScreenType;
     return {{{"lr2-select",L"Select",L"선곡",ScreenType::Select,&gLr2SelectFile},
@@ -25,7 +25,10 @@ std::array<Lr2ScreenSlot,lr2ScreenSlotCount> lr2ScreenSlots() {
              {"lr2-keyconfig",L"KeyConfig",L"키 설정",ScreenType::KeyConfig,&gLr2KeyConfigFile},
              {"lr2-play7battle",L"Play7Battle",L"7KEY BATTLE 플레이",ScreenType::Play7Battle,&gLr2Play7BattleFile},
              {"lr2-play5battle",L"Play5Battle",L"5KEY BATTLE 플레이",ScreenType::Play5Battle,&gLr2Play5BattleFile},
-             {"lr2-play24",L"Play24",L"24KEY 플레이",ScreenType::Play24Key,&gLr2Play24File}}};
+             {"lr2-play24",L"Play24",L"24KEY 플레이",ScreenType::Play24Key,&gLr2Play24File},
+             {"lr2-play4",L"Play4",L"4KEY 플레이",ScreenType::Play4Key,&gLr2Play4File},
+             {"lr2-play6",L"Play6",L"6KEY 플레이",ScreenType::Play6Key,&gLr2Play6File},
+             {"lr2-play8",L"Play8",L"8KEY 플레이",ScreenType::Play8Key,&gLr2Play8File}}};
 }
 std::filesystem::path gLr2SkinRoot;
 std::filesystem::path gLr2LegacySkinRoot;
@@ -105,7 +108,7 @@ std::wstring lr2SkinLoadError(const Lr2ScreenSlot& slot) {
         const auto converted=soluthm::skin::beatoraja::convert(*slot.file,{},target);
         return converted.loaded?std::wstring{}:skinWide(converted.loaded.error->message);
     }
-    if(slot.type==ScreenType::Play24Key)return L"24KEY 플레이에는 beatoraja 스킨만 쓸 수 있습니다";
+    if(beatorajaOnlyScreen(slot.type))return slot.label+std::wstring(L"에는 beatoraja 스킨만 쓸 수 있습니다");
     try {
         Options options;
         options.screen=slot.type;
@@ -234,9 +237,7 @@ void ensureLr2SkinsScanned() {
             std::error_code status;
             if(!beatorajaSkinFile(path)||!it->is_regular_file(status))continue;
             const auto header=soluthm::skin::beatoraja::readHeader(path);
-            // Beatoraja and LR2 share these type numbers: 0-4 play (7/5/14/10/9KEY), 5 select, 6 decide, 7 result,
-            // 8 key config, 9 skin select, 15 course result. 16 (24KEY play) is beatoraja's alone.
-            if(!header||!((header->type>=0&&header->type<=9)||header->type==15||header->type==16))continue;
+            if(!header||!soluthm::skin::lr2::beatorajaScreenType(header->type))continue;
             soluthm::skin::lr2::SkinEntry entry{path,{}};
             entry.header.type=header->type;
             entry.header.name="[beatoraja] "+header->name;
@@ -359,7 +360,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         }
     }
     // List assigned screens in page order (5/7/9/10/14/24 keys ascending, then BATTLE); option values stay slot indices.
-    constexpr std::array<int,lr2ScreenSlotCount> slotDisplayRank{0,1,3,2,6,5,4,10,13,11,14,15,9,8,7};
+    constexpr std::array<int,lr2ScreenSlotCount> slotDisplayRank{0,1,5,3,9,8,7,13,16,14,17,18,12,11,10,2,4,6};
     std::stable_sort(assigned.begin(),assigned.end(),[&](const auto& a,const auto& b){
         const auto rank=[&](const std::string& value){return slotDisplayRank[static_cast<std::size_t>(std::stoi(value))];};
         return rank(a.first)<rank(b.first);

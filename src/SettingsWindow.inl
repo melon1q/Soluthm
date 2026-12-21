@@ -444,7 +444,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gCreatingSettingsCategory=6;
         heading(L"키 배치", 24, 96, 710);
         auto keyMode=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,1299,24,132,300,160);
-        for(auto label:{L"5키",L"7키",L"9키",L"10키",L"14키",L"24키"})SendMessageW(keyMode,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));SendMessageW(keyMode,CB_SETCURSEL,gBindingMode,0);
+        for(auto label:{L"5키",L"7키",L"9키",L"10키",L"14키",L"24키",L"4키",L"6키",L"8키"})SendMessageW(keyMode,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));SendMessageW(keyMode,CB_SETCURSEL,gBindingMode,0);
         gBind = settingsControl(window, L"BUTTON", L"키 배치 변경", WS_TABSTOP | BS_PUSHBUTTON, ID_BIND, 24, 190, 160, 40);
         settingsControl(window, L"BUTTON", L"기본 키로 복원", WS_TABSTOP | BS_PUSHBUTTON, ID_RESET_KEYS, 208, 190, 160, 40);
         gHelp = settingsControl(window, L"BUTTON", L"사용법", WS_TABSTOP | BS_PUSHBUTTON, ID_HELP, 392, 190, 130, 40);

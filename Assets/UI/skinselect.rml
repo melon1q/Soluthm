@@ -20,6 +20,9 @@
 <div class="screen" id="screen-5">10KEY</div>
 <div class="screen" id="screen-6">9KEY</div>
 <div class="screen unsupported">9KEY BATTLE</div>
+<div class="screen" id="screen-15">4KEY</div>
+<div class="screen" id="screen-16">6KEY</div>
+<div class="screen" id="screen-17">8KEY</div>
 <div class="screen" id="screen-14">24KEY</div>
 <div class="screen unsupported">24KEY BATTLE</div>
 <div class="screen unsupported">24K-DP</div>

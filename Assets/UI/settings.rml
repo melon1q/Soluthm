@@ -196,6 +196,9 @@
 <div class="row"><label for="lr2-play5battle">5KEY BATTLE 플레이</label><div class="ctl"><select id="lr2-play5battle" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-play10">10KEY 플레이</label><div class="ctl"><select id="lr2-play10" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-play14">14KEY 플레이</label><div class="ctl"><select id="lr2-play14" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-play4">4KEY 플레이</label><div class="ctl"><select id="lr2-play4" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-play6">6KEY 플레이</label><div class="ctl"><select id="lr2-play6" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="lr2-play8">8KEY 플레이</label><div class="ctl"><select id="lr2-play8" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-play24">24KEY 플레이</label><div class="ctl"><select id="lr2-play24" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-result">결과</label><div class="ctl"><select id="lr2-result" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-courseresult">코스 결과</label><div class="ctl"><select id="lr2-courseresult" style="white-space: nowrap; overflow: hidden;"></select></div></div>

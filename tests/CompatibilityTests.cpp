@@ -95,6 +95,22 @@ int wmain(int argc,wchar_t** argv){
         require(keyboard.chart.playable && keyboard.chart.mode==bms::ChartMode::Keyboard24 && keyboard.chart.notes.size()==4,"24KEY BMSON was not read");
         require(keyboard.chart.notes[0].lane==0 && keyboard.chart.notes[1].lane==23 && keyboard.chart.notes[2].lane==24 &&
             keyboard.chart.notes[3].lane==25,"24KEY BMSON lanes");
+        // BMZ's #4K / #6K / #8K: which channels are which keys, wherever the line stands. The last one counts.
+        const auto smallLanes=[](const bms::Chart& chart){std::vector<int> lanes;auto notes=chart.notes;
+            std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b){return a.timeSeconds<b.timeSeconds;});
+            for(const auto& note:notes)lanes.push_back(note.lane);return lanes;};
+        const auto four=parse("small-4k","#00011:01\n#00112:01\n#00214:01\n#00315:01\n#00418:01\n#4K\n");
+        require(four.chart.mode==bms::ChartMode::FourKey && smallLanes(four.chart)==std::vector<int>{0,1,2,3},"4K lanes");
+        require(four.chart.bgm.size()==1,"the sound of a key 4K has not is lost");
+        const auto six=parse("small-6k","#4K\n#6k\n#00011:01\n#00112:01\n#00213:01\n#00315:01\n#00418:01\n#00519:01\n");
+        require(six.chart.mode==bms::ChartMode::SixKey && smallLanes(six.chart)==std::vector<int>{0,1,2,3,4,5},"6K lanes");
+        const auto eight=parse("small-8k","#8K\n#00016:01\n#00111:01\n#00212:01\n#00313:01\n#00414:01\n#00515:01\n#00618:01\n#00759:0101\n");
+        require(eight.chart.mode==bms::ChartMode::EightKey && smallLanes(eight.chart)==std::vector<int>{0,1,2,3,4,5,6,7} &&
+            eight.chart.notes.back().longNote(),"8K lanes");
+        const auto shared=parse("small-shared","#4K\n#00013:01\n#00014:02\n");
+        require(shared.chart.notes.size()==1 && shared.chart.notes[0].lane==2 && shared.chart.notes[0].sampleId==L"02","4K channels 13 and 14 are one key");
+        write(root/L"small.pms",prefix+"#4K\n#00011:01\n#00122:01\n");
+        require(bms::BmsParser(false,123,false).parse(root/L"small.pms").chart.mode==bms::ChartMode::PopnNine,"#4K must not change a PMS file");
         GrooveGauge trialGauge;trialGauge.setCompatibilityEnabled(true);
         trialGauge.setCompatibilityTrialOptions(soluthm::independent_gauge::Kind::Normal,soluthm::independent_gauge::Mode::None,
             soluthm::independent_gauge::Kind::AssistEasy,soluthm::independent_gauge::Profile::LR2oraja);

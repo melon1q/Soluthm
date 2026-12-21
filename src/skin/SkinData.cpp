@@ -21,6 +21,13 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=220&&option<=227)value=state.playRank==option-220;
     else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
     else if(option>=1988&&option<=1990)value=state.ruleMode==option-1988;
+    // BMZ key mode options: 1905-1912 one mode each (4K 5K 6K 7K 8K 9K 10K 14K), 1913 no scratch, 1914 single
+    // play, 1915 double play, 20500 / 20501 24K and 48K (which Soluthm has not).
+    else if(option>=1905&&option<=1912){constexpr int modes[]{22,1,23,0,24,4,3,2};value=state.keyMode==modes[option-1905];}
+    else if(option==1913)value=state.keyMode==4||(state.keyMode>=22&&state.keyMode<=24);
+    else if(option==1914)value=state.keyMode==0||state.keyMode==1||state.keyMode==16;
+    else if(option==1915)value=state.keyMode==2||state.keyMode==3;
+    else if(option==20500||option==20501)value=option==20500&&state.keyMode==16;
     else if(option==1921)value=state.selectHeld;
     else if(option==1901)value=state.floating;
     else if(option>=1002&&option<=1017)value=(state.courseOptions>>(option-1002))&1;
@@ -398,6 +405,7 @@ int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept {
     if(beatorajaKeyJudgeRef(ref))return !play?-1:ref<1000?22+ref-500:71+ref-1510;
     if(ref>=1930&&ref<=1941)return select?42+ref-1930:-1;
     if(ref==1942)return select?69:-1;
+    if(ref==19250)return select?88:-1;
     if(ref==372||ref==373)return play||result?54+ref-372:-1;
     if(!result)return -1;
     if(ref>=350&&ref<=354)return 56+ref-350;

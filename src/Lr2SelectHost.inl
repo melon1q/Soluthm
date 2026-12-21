@@ -362,7 +362,7 @@ soluthm::skin::lr2::SelectFrame captureLr2Select(const soluthm::skin::lr2::Previ
         frame.panelOn[panel]=age(gLr2PanelOpened[panel]);
         frame.panelOff[panel]=age(gLr2PanelClosed[panel]);
     }
-    constexpr std::array<int,6> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter.
+    constexpr std::array<int,bms::keyModeFilterCount> keyCells{2,1,4,3,5,0}; // Same order as KeyModeFilter; the modes LR2 lacks show ALL.
     frame.keyMode=keyCells[static_cast<std::size_t>(gKeyModeFilter)];
     frame.difficultyFilter=gDifficultyFilter;
     frame.sortMode=static_cast<int>(gSongSort)<5?static_cast<int>(gSongSort):2;
@@ -796,7 +796,9 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     state.hidden=gLaneHiddenPercent;
     state.lift=std::min(0,gJudgeLineOffset);
     state.floating=gGreenTarget>0;
-    constexpr std::array keyModes{2,1,4,3,5,0}; // Beatoraja filter cells, in Soluthm KeyModeFilter order.
+    constexpr std::array<int,bms::keyModeFilterCount> keyModes{2,1,4,3,5,0}; // Beatoraja filter cells, in Soluthm KeyModeFilter order; the rest are ALL.
+    constexpr std::array<int,bms::keyModeFilterCount> bmzKeyModes{2,1,4,3,5,0,10,11,12,6}; // BMZ 19250 tells them apart.
+    data.setBeatorajaHostNumber(19250,bmzKeyModes[static_cast<std::size_t>(gKeyModeFilter)]);
     constexpr std::array sortModes{0,4,0,5,6,1,2,3,7}; // Directory uses the title cell when the skin has no directory sort.
     for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
         std::pair{12,sortModes[static_cast<std::size_t>(gSongSort)]},std::pair{40,state.gaugeType},
@@ -839,7 +841,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     data.setBeatorajaSelectText(30,gSongSearch);
     state.lnForce=gLnChoice>=3; // FORCE LN / CN / HCN
     {
-        constexpr std::array names{L"7KEYS",L"5KEYS",L"14KEYS",L"10KEYS",L"9KEYS",L"ALL"}; // KeyModeFilter order
+        constexpr std::array names{L"7KEYS",L"5KEYS",L"14KEYS",L"10KEYS",L"9KEYS",L"ALL",L"4KEYS",L"6KEYS",L"8KEYS",L"24KEYS"}; // KeyModeFilter order
         data.setBeatorajaSelectText(soluthm::skin::beatorajaBmzSelectModeText,names[static_cast<std::size_t>(gKeyModeFilter)]);
     }
     data.setBeatorajaSelectText(1000,gSongFolders.isRoot()?L"ROOT":gSongFolders.location().filename().wstring());

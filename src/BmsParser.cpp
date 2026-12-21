@@ -14,6 +14,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <tuple>
 #include <set>
 #include <sstream>
 #include <stack>
@@ -212,6 +213,9 @@ std::wstring BmsParser::modeLabel(ChartMode mode) {
     case ChartMode::FourteenKey: return L"14키";
     case ChartMode::PopnNine: return L"PMS 9키";
     case ChartMode::Keyboard24: return L"24키";
+    case ChartMode::FourKey: return L"4키";
+    case ChartMode::SixKey: return L"6키";
+    case ChartMode::EightKey: return L"8키";
     case ChartMode::Other: return L"기타";
     default: return L"판별 불가";
     }
@@ -321,6 +325,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     bool hasLnObj = false, unsupportedLn = false, malformed = false;
 
     int lineNumber = 0;
+    ChartMode declaredMode = ChartMode::Unknown;
 
     // BASE is a global header, including when declared after indexed assets.
     {
@@ -338,6 +343,12 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
         ++lineNumber;
         const auto line = trim(rawLine);
         if (line.empty() || line[0] == L';') continue;
+        // #4K, #6K and #8K name the key mode, wherever they stand; the last one counts.
+        if (line.size() == 3 && line[0] == L'#' && (line[2] == L'K' || line[2] == L'k')) {
+            if (line[1] == L'4') declaredMode = ChartMode::FourKey;
+            else if (line[1] == L'6') declaredMode = ChartMode::SixKey;
+            else if (line[1] == L'8') declaredMode = ChartMode::EightKey;
+        }
 
         int measure = 0, channel = 0;
         std::wstring data;
@@ -525,6 +536,22 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     chart.playLevel = headers.contains(L"playlevel") ? headers[L"playlevel"] : L"";
     chart.initialBpm = baseBpm > 0 ? baseBpm : 120;
     chart.mode = determineMode(path, player, channels);
+    if (declaredMode != ChartMode::Unknown && chart.mode != ChartMode::PopnNine) {
+        chart.mode = declaredMode;
+        for (auto& [id, animation] : chart.switchAnimations) animation.lane = smallModeLane(chart.mode, animation.lane);
+        // A note on a key the mode does not have can not be played: only its sound stays.
+        // 4K and 6K read two channels as one key: of two notes there at once the later one is the note, as in BMZ.
+        std::map<std::tuple<int, int, double>, RawObject*> placed; // key, measure, position
+        for (auto& o : objects) {
+            int lane = -1; bool isLong = false;
+            if (o.channel < 11 || o.channel > 29 || !mapLane(o.channel, lane, isLong)) continue;
+            lane = smallModeLane(chart.mode, lane);
+            if (lane < 0) { o.channel = 1; continue; }
+            auto& note = placed[{lane, o.measure, o.position}];
+            if (note && note->channel != o.channel) note->channel = 1;
+            note = &o;
+        }
+    }
 
     const bool hasLongChannel = std::any_of(objects.begin(),objects.end(),[](const RawObject& o){return o.channel>=51 && o.channel<=69;});
     std::wstring modeError;
@@ -540,6 +567,9 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
                 if(c>=11 && c<=15) lane=c-11;
                 else if(c>=22 && c<=25) lane=c-17;
                 else continue;
+            } else if(smallModeKeys(chart.mode)) {
+                lane=smallModeLane(chart.mode,lane);
+                if(lane<0)continue;
             }
             laneObjects.push_back({o,lane,isLong});
         }

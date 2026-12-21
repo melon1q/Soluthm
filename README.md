@@ -1,6 +1,6 @@
 # Soluthm
 
-**Soluthm** is a high-performance BMS player for Windows 10 and 11 (64-bit), currently in active development. It supports 5-key, 7-key, 10-key DP, 14-key DP, 9-key PMS, and 24-key keyboard (bmson) charts.
+**Soluthm** is a high-performance BMS player for Windows 10 and 11 (64-bit), currently in active development. It supports 5-key, 7-key, 10-key DP, 14-key DP, 9-key PMS, 4-key, 6-key, 8-key (`#4K` / `#6K` / `#8K`), and 24-key keyboard (bmson) charts.
 
 Import your BMS library, preview songs, and browse charts individually or use the **RANDOM** entry in a song folder to play a random chart. Adjust scroll speed, timing difficulty, and gauge settings to suit your play style. Use Practice or Auto Play to get familiar with a chart, and replay your highest EX score, latest play, fewest misses, or longest combo.
 

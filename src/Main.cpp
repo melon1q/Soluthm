@@ -533,6 +533,7 @@ std::filesystem::path gLr2PlayFile;
 std::filesystem::path gLr2Play5File; // 5KEY charts; gLr2PlayFile is for 7KEY.
 std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
 std::filesystem::path gLr2Play24File; // a beatoraja 24KEY play skin (type 16); LR2 has none
+std::filesystem::path gLr2Play4File,gLr2Play6File,gLr2Play8File; // BMZ's 4KEYS, 6KEYS and 8KEYS (types 22-24)
 std::filesystem::path gLr2Play7BattleFile,gLr2Play5BattleFile; // DP option BATTLE; without one the 14/10KEY skin plays it.
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
@@ -547,7 +548,7 @@ bool lr2SlotActive(const std::filesystem::path& file) {return !file.empty()&&!be
 // Key mode whose play slot decides the Beatoraja play skin: the last chart started, 7KEY before any.
 bms::ChartMode gBeatorajaPlayMode=bms::ChartMode::SevenKey;
 bool gBeatorajaPlayBattle{}; // That chart was started with BATTLE.
-// Beatoraja play type of a chart (0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY, 16 24KEY), -1 for others.
+// Beatoraja play type of a chart (0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY, 16 24KEY, BMZ 22 4KEY, 23 6KEY, 24 8KEY), -1 for others.
 int beatorajaKeyMode(bms::ChartMode mode) {
     switch(mode){
     case bms::ChartMode::SevenKey:return 0;
@@ -556,6 +557,9 @@ int beatorajaKeyMode(bms::ChartMode mode) {
     case bms::ChartMode::TenKey:return 3;
     case bms::ChartMode::PopnNine:return 4;
     case bms::ChartMode::Keyboard24:return 16;
+    case bms::ChartMode::FourKey:return 22;
+    case bms::ChartMode::SixKey:return 23;
+    case bms::ChartMode::EightKey:return 24;
     default:return -1;
     }
 }
@@ -565,6 +569,7 @@ int beatorajaTimerSlot(int lane) {
     if(gBeatorajaPlayMode==bms::ChartMode::Keyboard24)return lane>=0&&lane<26?lane+1:-1;
     if(lane<0||lane>=16)return -1;
     if(gBeatorajaPlayMode==bms::ChartMode::PopnNine)return lane<9?lane+1:-1;
+    if(const int keys=bms::smallModeKeys(gBeatorajaPlayMode))return lane<keys?lane+1:-1;
     return lane<8?lane:10+(lane-8);
 }
 // The timer of a slot, by the 1P base id (bomb 50, hold 70, key on 100, key off 120, HCN 250/270). The 24KEY keys
@@ -592,7 +597,7 @@ std::shared_ptr<const bms::ReplayData> gLr2SelectFadeReplay;
 extern bool gLr2SelectActive;
 void loadLr2Result();
 bool lr2DecideShowing();
-std::array<std::wstring,17> gLr2RuntimeErrors; // by screen type
+std::array<std::wstring,soluthm::skin::lr2::screenTypeCount> gLr2RuntimeErrors; // by screen type
 // The LR2 picture that fills the gap while the GPU output is rebuilt between LR2 screens.
 soluthm::Lr2FrameHold gLr2FrameHold;
 struct Lr2SceneLoad {
@@ -2150,7 +2155,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // A press sets its own side right after this; a note left to pass is late.
     setBeatorajaKeyJudge(gBeatorajaJudgementLane,static_cast<int>(judgement),false);
-    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0&&gBeatorajaPlayMode!=bms::ChartMode::Keyboard24?243:240,true,true);
+    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0&&bms::hasScratch(gBeatorajaPlayMode)?243:240,true,true);
     if(judgement<=TimingJudgement::Good)setBeatorajaSkinTimer(446,true,true);
 #endif
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2180,7 +2185,7 @@ void showEmptyPoor(double signedOffset) {
     gTimingHint=gTimingHintCondition==3 ? 0 : early ? -1 : 1;
     gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0&&gBeatorajaPlayMode!=bms::ChartMode::Keyboard24?243:240,true,true);
+    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0&&bms::hasScratch(gBeatorajaPlayMode)?243:240,true,true);
     if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile)) {
         (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=0;
         gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=early?1:2;
@@ -3362,10 +3367,12 @@ void toggleSongSort() {
 void cycleKeyModeFilter(bool forward = true) {
     if (gPlaying || gShowingResult || gLoading) return;
     const int previous = gSongSelection.selectedGroupIndex();
-    auto next = bms::nextKeyModeFilter(gKeyModeFilter);
-    if (!forward) {
-        while (bms::nextKeyModeFilter(next) != gKeyModeFilter) next = bms::nextKeyModeFilter(next);
-    }
+    // The modes the cycle stops at, starting after the current one.
+    std::vector<bms::KeyModeFilter> order;
+    for (auto next = bms::nextKeyModeFilter(gKeyModeFilter); next != gKeyModeFilter; next = bms::nextKeyModeFilter(next))
+        if (!bms::keyModeFilterOptional(next) || std::any_of(gCharts.begin(), gCharts.end(),
+            [&](const bms::Chart& chart) { return bms::keyModeFilterMatches(next, chart.mode); })) order.push_back(next);
+    const auto next = forward ? order.front() : order.back();
     gKeyModeFilter = next;
     gBrowseSelections.fill(-1);
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
@@ -3875,6 +3882,9 @@ std::optional<soluthm::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode,
         case bms::ChartMode::TenKey: return ScreenType::Play10Key;
         case bms::ChartMode::PopnNine: return ScreenType::Play9Key;
         case bms::ChartMode::Keyboard24: return ScreenType::Play24Key;
+        case bms::ChartMode::FourKey: return ScreenType::Play4Key;
+        case bms::ChartMode::SixKey: return ScreenType::Play6Key;
+        case bms::ChartMode::EightKey: return ScreenType::Play8Key;
         default: return std::nullopt;
     }
 }
@@ -3886,6 +3896,9 @@ std::filesystem::path& lr2PlayFile(soluthm::skin::lr2::ScreenType screen) {
         case ScreenType::Play10Key: return gLr2Play10File;
         case ScreenType::Play9Key: return gLr2Play9File;
         case ScreenType::Play24Key: return gLr2Play24File;
+        case ScreenType::Play4Key: return gLr2Play4File;
+        case ScreenType::Play6Key: return gLr2Play6File;
+        case ScreenType::Play8Key: return gLr2Play8File;
         case ScreenType::Play7Battle: return gLr2Play7BattleFile;
         case ScreenType::Play5Battle: return gLr2Play5BattleFile;
         default: return gLr2PlayFile;
@@ -3904,7 +3917,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
     const auto screen=lr2PlayScreen(chart.mode,battle);
-    if(!screen||*screen==ScreenType::Play24Key)return; // only beatoraja skins have a 24KEY play screen
+    if(!screen||beatorajaOnlyScreen(*screen))return; // 24KEY, 4KEY, 6KEY and 8KEY
     const auto& skinFile=lr2PlayFile(*screen);
     if(!lr2SlotActive(skinFile))return;
     if(!gCompositionEnabled) {

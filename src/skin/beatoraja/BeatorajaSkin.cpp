@@ -1110,8 +1110,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             if (type != 5 && type != 8 && type != 9) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja select skin (type 5, 8 or 9)");
         } else if (target == ScreenKind::SongIntro) {
             if (type != 6) detail::fail(ErrorCode::UnsupportedVersion, "type", "Expected a beatoraja decide skin (type 6)");
-        } else if (target != ScreenKind::Play || !((type >= 0 && type <= 4) || type == 16 || type == 17))
-            detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17) are supported");
+        } else if (target != ScreenKind::Play || !((type >= 0 && type <= 4) || type == 16 || type == 17 || (type >= 22 && type <= 24)))
+            detail::fail(ErrorCode::UnsupportedVersion, "type", "Only beatoraja play skins (type 0-4, 16, 17, 22-24) are supported");
         const double width = root[L"w"].num(1280), height = root[L"h"].num(720);
         if (!(width >= 1 && width <= 16384 && height >= 1 && height <= 16384)) detail::fail(ErrorCode::InvalidManifest, "w/h", "Invalid skin resolution");
         const auto base = file.parent_path();
@@ -1321,9 +1321,11 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 {1,2,3,4,5,0,9,10,11,12,13,8},              // 10KEY
                 {0,1,2,3,4,5,6,7,8}}};                      // 9KEY: buttons 1-9
             static constexpr std::array<std::size_t,5> laneCount{8,6,16,12,9};
-            // 24KEY (16) lanes are already in engine order: keys 1-24, wheel up, wheel down.
+            // 24KEY (16) lanes are already in engine order: keys 1-24, wheel up, wheel down. So are BMZ's 4KEYS (22),
+            // 6KEYS (23) and 8KEYS (24): keys 1-N.
+            const bool ordered = type == 16 || type >= 22;
             const std::size_t expected = type == 16 ? std::tuple_size_v<decltype(PlayfieldDesign::lanes)> :
-                type >= 0 && type <= 4 ? laneCount[static_cast<std::size_t>(type)] : 0;
+                type >= 22 && type <= 24 ? static_cast<std::size_t>(type - 20) * 2 : type >= 0 && type <= 4 ? laneCount[static_cast<std::size_t>(type)] : 0;
             if (!expected || rects.size() != expected)
                 return fail("note dst count "+std::to_string(rects.size())+" does not match the play type");
             const double y = rects.front()[L"y"].num(-1), h = rects.front()[L"h"].num(0);
@@ -1342,7 +1344,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 modernHcn?L"hcnbodyMiss":L"hcnreactive",modernHcn?L"hcnbodyReactive":L"hcndamage",
                 L"processed",L"hidden"};
             for (std::size_t index = 0; index < rects.size(); ++index) {
-                auto& lane = field.lanes[static_cast<std::size_t>(type==16?int(index):engineLane[static_cast<std::size_t>(type)][index])];
+                auto& lane = field.lanes[static_cast<std::size_t>(ordered?int(index):engineLane[static_cast<std::size_t>(type)][index])];
                 lane.x = rects[index][L"x"].num(-1);
                 lane.width = rects[index][L"w"].num(0);
                 if (lane.x < 0 || lane.width <= 0 || lane.x + lane.width > width)

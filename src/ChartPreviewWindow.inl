@@ -88,9 +88,11 @@ ChartPreview gatherChartPreview(const std::filesystem::path& path, std::vector<i
     const bool doubles = chart.mode == bms::ChartMode::TenKey || chart.mode == bms::ChartMode::FourteenKey;
     const int keys = chart.mode == bms::ChartMode::FiveKey || chart.mode == bms::ChartMode::TenKey ? 5 : 7;
     const bool piano = chart.mode == bms::ChartMode::Keyboard24;
+    const int smallKeys = bms::smallModeKeys(chart.mode);
+    const auto layout = bms::chartLayout(chart, 0, 34, 52);
     std::vector<int> order;
     if (piano) order = {24, 25};
-    for (int lane = 0; lane < (piano ? 24 : popn ? 9 : keys + 1); ++lane) order.push_back(lane);
+    for (int lane = 0; lane < (piano ? 24 : smallKeys ? smallKeys : popn ? 9 : keys + 1); ++lane) order.push_back(lane);
     if (doubles) {
         for (int lane = 9; lane <= 8 + keys; ++lane) order.push_back(lane);
         order.push_back(8);
@@ -99,8 +101,8 @@ ChartPreview gatherChartPreview(const std::filesystem::path& path, std::vector<i
     column.fill(-1);
     for (const int lane : order) {
         if (doubles && lane == 9) out.lanesWidth += 12; // between the two players
-        const bool scratch = piano ? lane >= 24 : !popn && lane % 8 == 0;
-        const bool odd = piano ? !LaneLayout::blackKey(lane) : (popn ? lane + 1 : lane % 8) % 2 == 1;
+        const bool scratch = piano ? lane >= 24 : !popn && !smallKeys && lane % 8 == 0;
+        const bool odd = piano ? !LaneLayout::blackKey(lane) : smallKeys ? !layout.smallBlackKey(lane) : (popn ? lane + 1 : lane % 8) % 2 == 1;
         column[static_cast<std::size_t>(lane)] = static_cast<int>(out.lanes.size());
         out.lanes.push_back({out.lanesWidth, piano ? 22 : scratch ? 52 : 34,
             scratch ? RGB(235, 60, 60) : odd ? RGB(240, 240, 240) : RGB(70, 135, 255),

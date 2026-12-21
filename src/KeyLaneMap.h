@@ -4,7 +4,7 @@
 
 namespace bms {
 
-// Index into KeyProfiles for a chart mode (5K, 7K, PMS 9K, 10K, 14K, 24K).
+// Index into KeyProfiles for a chart mode (5K, 7K, PMS 9K, 10K, 14K, 24K, 4K, 6K, 8K).
 inline int keyProfileIndex(ChartMode mode) {
     switch (mode) {
     case ChartMode::FiveKey: return 0;
@@ -12,6 +12,9 @@ inline int keyProfileIndex(ChartMode mode) {
     case ChartMode::TenKey: return 3;
     case ChartMode::FourteenKey: return 4;
     case ChartMode::Keyboard24: return 5;
+    case ChartMode::FourKey: return 6;
+    case ChartMode::SixKey: return 7;
+    case ChartMode::EightKey: return 8;
     default: return 1;
     }
 }
@@ -70,18 +73,22 @@ inline std::wstring keyProfileSlotName(int profile, int slot) {
     const int local = dual ? slot % (profile == 4 ? 8 : 6) : slot;
     const std::wstring prefix = dual ? (side == 0 ? L"1P " : L"2P ") : L"";
     if (profile == 2) return std::to_wstring(slot + 1) + L"번 버튼";
+    if (profile >= 6) return std::to_wstring(slot + 1) + L"번 건반";
     return prefix + (local == 0 ? std::wstring(L"스크래치") : std::to_wstring(local) + L"번 건반");
 }
 
 // Gear mode index used by skins (see skin/GearMode.h): 0 = 7K, 1 = 5K, 2 = 10K, 3 = 14K, 4 = PMS.
-// 24KEY is 5, past gearModeCount: no skin has a gear for it.
+// 24KEY, 4K, 6K and 8K are 5, past gearModeCount: no skin has a gear for them.
 inline int gearModeIndex(ChartMode mode) {
     switch (mode) {
     case ChartMode::FiveKey: return 1;
     case ChartMode::TenKey: return 2;
     case ChartMode::FourteenKey: return 3;
     case ChartMode::PopnNine: return 4;
-    case ChartMode::Keyboard24: return 5;
+    case ChartMode::Keyboard24:
+    case ChartMode::FourKey:
+    case ChartMode::SixKey:
+    case ChartMode::EightKey: return 5;
     default: return 0;
     }
 }
@@ -96,6 +103,8 @@ inline int controllerSlotLane(ChartMode mode, int slot) {
         if (slot == 9 || slot == 10) return slot - 2;
         return -1;
     }
+    // 4K and 6K use the 7KEY buttons their channels come from; 8K counts the scratch as its first key.
+    if (smallModeKeys(mode)) return (mode == ChartMode::FourKey && slot == 3) || (mode == ChartMode::SixKey && slot == 4) ? -1 : smallModeLane(mode, slot);
     return keyProfileSlot(mode, slot) < 0 ? -1 : slot;
 }
 

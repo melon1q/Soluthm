@@ -75,6 +75,8 @@ inline std::vector<int> laneOptionKeys(const Chart& chart, int side = 0) {
     std::vector<int> lanes;
     if (chart.mode == ChartMode::Keyboard24) { // the wheel's two lanes never move
         if (side == 0) for (int lane = 0; lane < 24; ++lane) lanes.push_back(lane);
+    } else if (const int keys = smallModeKeys(chart.mode)) {
+        if (side == 0) for (int lane = 0; lane < keys; ++lane) lanes.push_back(lane);
     } else if (side == 0) {
         const int first = chart.mode == ChartMode::PopnNine ? 0 : 1;
         const int last = chart.mode == ChartMode::PopnNine ? 8 :
@@ -86,9 +88,9 @@ inline std::vector<int> laneOptionKeys(const Chart& chart, int side = 0) {
     }
     return lanes;
 }
-// The scratch lane of that side, or -1 when it has none (PMS, 24K, the 2P side of a single-play chart).
+// The scratch lane of that side, or -1 when it has none (PMS, 4K, 6K, 8K, 24K, the 2P side of a single-play chart).
 inline int laneOptionScratch(const Chart& chart, int side = 0) {
-    if (chart.mode == ChartMode::PopnNine || chart.mode == ChartMode::Keyboard24 || chart.mode == ChartMode::Unknown || chart.mode == ChartMode::Other) return -1;
+    if (!hasScratch(chart.mode) || chart.mode == ChartMode::Unknown || chart.mode == ChartMode::Other) return -1;
     if (side == 0) return 0;
     return chart.mode == ChartMode::TenKey || chart.mode == ChartMode::FourteenKey ? 8 : -1;
 }

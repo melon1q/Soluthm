@@ -13,7 +13,7 @@ constexpr UINT_PTR keyConfigPollTimer = 1;
 bool gLr2KeyConfigOpen{};          // the chosen key config skin (screen type 8) covers the select screen
 bms::ui::RmlSettingsHost gKeyConfigPage;
 HWND gKeyConfigWindow{};
-int gKeyConfigMode = 1;        // KeyProfiles index: 0 5K, 1 7K, 2 9K, 3 10K, 4 14K, 5 24K
+int gKeyConfigMode = 1;        // KeyProfiles index: 0 5K, 1 7K, 2 9K, 3 10K, 4 14K, 5 24K, 6 4K, 7 6K, 8 8K
 int gKeyConfigRow = 0;         // focused row (screen order)
 int gKeyConfigListening = -1;  // row waiting for a key or button, or -1
 bool gKeyConfigAwaitRelease = false;
@@ -34,6 +34,11 @@ int keyConfigControllerSlot(int mode, int slot) {
     if (mode == 5) return -1; // 24KEY is keyboard only
     if (mode == 2) return slot < 7 ? slot + 1 : slot < 9 ? slot + 2 : -1; // PMS: 1P keys 1-7, then 2P keys 1-2
     if (mode == 3) return slot < 6 ? slot : slot < 12 ? slot + 2 : -1;    // 10K: 2P starts at controller slot 8
+    if (mode >= 6) { // 4K, 6K, 8K
+        const auto chart = mode == 6 ? bms::ChartMode::FourKey : mode == 7 ? bms::ChartMode::SixKey : bms::ChartMode::EightKey;
+        for (int at = 0; at < 8; ++at) if (bms::controllerSlotLane(chart, at) == slot) return at;
+        return -1;
+    }
     return slot < bms::KeyProfiles::counts[mode] ? slot : -1;
 }
 int* keyConfigControllerField(bms::controller::Config& config, int controllerSlot) {
@@ -262,7 +267,7 @@ void keyConfigChanged(const std::string& id, const std::string&) {
     }
 }
 
-constexpr std::array<int, bms::KeyProfiles::profileCount> keyConfigModeOrder{1, 4, 0, 3, 2, 5}; // the order the modes are listed in
+constexpr std::array<int, bms::KeyProfiles::profileCount> keyConfigModeOrder{1, 4, 0, 3, 2, 6, 7, 8, 5}; // the order the modes are listed in
 
 // Keys the page forwards (not listening): ↑↓ move, Enter maps, PageUp/PageDown change the mode.
 void keyConfigNavigate(WPARAM key) {
@@ -411,7 +416,7 @@ bool keyConfigRevert() {
     std::array<UINT, 8> seven{};
     std::copy_n(gKeyProfiles.keys[1].begin(), 8, seven.begin());
     const bool saved = applyLaneKeys(seven);
-    for (const int mode : {0, 2, 3, 4, 5}) gKeyProfiles.save(gSettingsFile, mode);
+    for (int mode = 0; mode < bms::KeyProfiles::profileCount; ++mode) if (mode != 1) gKeyProfiles.save(gSettingsFile, mode);
     gController.config = gLr2KeyConfigSnapshot.controller;
     return gController.save(gSettingsFile.wstring()) && saved;
 }
@@ -594,8 +599,9 @@ KeyConfigFit keyConfigFit(D2D1_SIZE_F size) {
     return {scale, (size.width - 1280.f * scale) / 2, (size.height - 720.f * scale) / 2};
 }
 D2D1_RECT_F keyConfigTabRect(int at) {
-    const float left = 220.f + 141.f * static_cast<float>(at);
-    return {left, 62, left + 135, 94};
+    constexpr float pitch = 846.f / bms::KeyProfiles::profileCount;
+    const float left = 220.f + pitch * static_cast<float>(at);
+    return {left, 62, left + pitch - 6, 94};
 }
 D2D1_RECT_F keyConfigRowRect(int row) { // at most 20 rows (14K), and 28 closer ones in 24K
     const float pitch = gKeyConfigMode == 5 ? 17.8f : 25.f;
@@ -642,7 +648,7 @@ void drawBeatorajaKeyConfig(ID2D1RenderTarget* target, D2D1_SIZE_F size) {
     };
     fill({200, 16, 1080, 704}, 0x000000, 0.82f);
     text(L"KEY CONFIG", {220, 24, 1060, 56}, 0xFFFFFF);
-    constexpr std::array<const wchar_t*, bms::KeyProfiles::profileCount> modeNames{L"5KEY", L"7KEY", L"9KEY", L"10KEY", L"14KEY", L"24KEY"};
+    constexpr std::array<const wchar_t*, bms::KeyProfiles::profileCount> modeNames{L"5KEY", L"7KEY", L"9KEY", L"10KEY", L"14KEY", L"24KEY", L"4KEY", L"6KEY", L"8KEY"};
     for (int i = 0; i < bms::KeyProfiles::profileCount; ++i) {
         const int mode = keyConfigModeOrder[static_cast<std::size_t>(i)];
         fill(keyConfigTabRect(i), mode == gKeyConfigMode ? 0x3A4A6A : 0x1C1C1C);

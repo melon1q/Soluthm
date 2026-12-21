@@ -54,6 +54,9 @@ public:
             return (100000LL*perfect+100000LL*great+50000LL*good)/notes;
         case bms::ChartMode::SevenKey:
         case bms::ChartMode::FourteenKey:
+        case bms::ChartMode::FourKey: // these follow the 7KEY rules
+        case bms::ChartMode::SixKey:
+        case bms::ChartMode::EightKey:
             return (150000LL*perfect+100000LL*great+20000LL*good)/notes+50000LL*maxCombo/notes;
         case bms::ChartMode::PopnNine:
             return (100000LL*perfect+70000LL*great+40000LL*good)/notes;

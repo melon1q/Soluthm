@@ -814,11 +814,14 @@ return H
         if(name.empty()&&vm.hostNumberRef(idArg(l))){
             lua_pushinteger(l,vm.snapshot_->beatorajaHostNumber(idArg(l)).value_or(0));return 1;
         }
-        // BMZ 20208: keys of the selected chart's mode (7, 5, 14, 10, 9, 24), 0 without one.
-        if(name.empty()&&idArg(l)==20208){
+        // BMZ 20208 and 1903: keys of the chart's mode (7, 5, 14, 10, 9, 24, 4, 6, 8), 0 without one; 1904 its lanes.
+        if(name.empty()&&(idArg(l)==20208||idArg(l)==1903||idArg(l)==1904)){
             constexpr int keys[]{7,5,14,10,9};
             const int mode=vm.snapshot_?vm.snapshot_->beatorajaPlay().keyMode:-1;
-            lua_pushinteger(l,mode==16?24:mode>=0&&mode<5?keys[mode]:0);return 1;
+            const int count=mode==16?24:mode>=22&&mode<=24?(mode-20)*2:mode>=0&&mode<5?keys[mode]:0;
+            // The scratches, and the wheel's two lanes in 24KEY.
+            const int extra=idArg(l)!=1904?0:mode==0||mode==1?1:mode==2||mode==3||mode==16?2:0;
+            lua_pushinteger(l,count+extra);return 1;
         }
         const auto& value=vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name);
         if(const auto* v=std::get_if<std::int64_t>(&value))lua_pushinteger(l,*v);

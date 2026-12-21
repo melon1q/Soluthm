@@ -8,9 +8,9 @@
 class KeyBeams {
     struct State { double from{}, target{}, changedAt{}; };
     std::array<State, LaneLayout::maxLanes> states_{};
-    int keys_=7,players_=1;bool popn_{},keyboard_{};
+    int keys_=7,players_=1;bool popn_{},keyboard_{},scratchless_{};
 public:
-    void configure(const LaneLayout& layout){keys_=layout.keys;players_=layout.players;popn_=layout.popn;keyboard_=layout.keyboard;}
+    void configure(const LaneLayout& layout){keys_=layout.keys;players_=layout.players;popn_=layout.popn;keyboard_=layout.keyboard;scratchless_=layout.scratchless;}
     void reset() { states_ = {}; }
     double widthFraction(int lane, double time) const {
         if (lane < 0 || lane >= LaneLayout::maxLanes) return 0;
@@ -32,7 +32,7 @@ public:
         if (!pixels || width <= 0 || height <= 0 || laneWidth <= 0 || judgeY <= 0) return drawn;
         const int beamHeight = std::max(1, judgeY / 2);
         const int beamTop = judgeY - beamHeight;
-        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth,keys_,players_,popn_,keyboard_ };
+        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth,keys_,players_,popn_,keyboard_,scratchless_ };
         for (int lane = 0; lane < layout.laneCount(); ++lane) {
             const double fraction = widthFraction(lane, time);
             const int beamWidth = static_cast<int>(std::lround(layout.width(lane) * fraction));

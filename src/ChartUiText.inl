@@ -47,7 +47,8 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"플레이", L"Plays", L"プレイ回数"}, {L"기록", L"Record", L"記録"}, {L"기록 없음", L"No record", L"記録なし"},
     {L"경로", L"Path", L"パス"},
     {L"5키", L"5 Keys", L"5鍵"}, {L"7+1키", L"7 Keys", L"7鍵"}, {L"10키", L"10 Keys", L"10鍵"},
-    {L"14키", L"14 Keys", L"14鍵"}, {L"24키", L"24 Keys", L"24鍵"}, {L"PMS 9키", L"PMS 9 Keys", L"PMS 9鍵"},
+    {L"14키", L"14 Keys", L"14鍵"}, {L"24키", L"24 Keys", L"24鍵"},
+    {L"4키", L"4 Keys", L"4鍵"}, {L"6키", L"6 Keys", L"6鍵"}, {L"8키", L"8 Keys", L"8鍵"}, {L"PMS 9키", L"PMS 9 Keys", L"PMS 9鍵"},
     {L"기타", L"Other", L"その他"}, {L"판별 불가", L"Unknown", L"判別不可"},
     // Chart preview
     {L"레인에서 마디를 드래그하세요", L"Drag across bars on the lanes", L"レーン上で小節をドラッグ"},

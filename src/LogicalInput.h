@@ -69,6 +69,9 @@ public:
     }
     // 9K's keys 8 and 9 move the cover like the scratch does.
     void setNineKeys(bool nine) { nineKeys_ = nine; }
+    // Which keys raise the hi-speed with START held (bit n = key n): the black keys. The others lower it.
+    static constexpr unsigned evenKeys = 0x154;
+    void setFasterKeys(unsigned keys) { fasterKeys_ = keys; }
 
     // Buttons still down are carried to the new screen: they count as held (and as modifiers) but start
     // nothing - no press, no long hold, no double press, no repeat.
@@ -229,7 +232,7 @@ private:
             if (b == Button::Up || b == Button::Down) repeating(b, {Action::Cover, b == Button::Down ? 1 : -1}, now, out);
             else if (start && turns(b)) repeating(b, {Action::Cover, b == Button::ScratchA ? 1 : -1}, now, out);
             else if (start && nineKeys_ && (key == 8 || key == 9)) repeating(b, {Action::Cover, key == 8 ? 1 : -1}, now, out);
-            else if (start && !select && key) out.push_back({Action::HiSpeed, key % 2 ? -1 : 1});
+            else if (start && !select && key) out.push_back({Action::HiSpeed, (fasterKeys_ >> key) & 1u ? 1 : -1});
             break;
         case Screen::Decide:
             if (key == 1 || key == 3 || key == 5 || key == 7) out.push_back({Action::DecideSkip});
@@ -253,6 +256,7 @@ private:
     std::array<State, buttonCount> buttons_{};
     Screen screen_{Screen::Other};
     bool nineKeys_{};
+    unsigned fasterKeys_{evenKeys};
     std::int64_t stopAt_{}, lastStartPress_{}; // 0: none
 };
 

@@ -7,6 +7,9 @@
 <div class="mode" id="mode-0">5KEY</div>
 <div class="mode" id="mode-3">10KEY</div>
 <div class="mode" id="mode-2">9KEY</div>
+<div class="mode" id="mode-6">4KEY</div>
+<div class="mode" id="mode-7">6KEY</div>
+<div class="mode" id="mode-8">8KEY</div>
 <div class="mode" id="mode-5">24KEY</div>
 </div>
 <div id="main">

@@ -126,6 +126,7 @@ flowchart LR
 - [BMS 호환성 구현·검증 결과](BMS-Compatibility-Implementation-2026-10-23.md) — 구현 이후의 범위와 테스트 기록
 - [BMS 호환성 감사](BMS-Compatibility-Audit-2026-10-23.md) — 구현 전 상태 보존. 현재 상태로 오해하지 않는다.
 - [24KEY 지원](Keyboard24Mode.md) — bmson 24KEY의 레인, 기본 키, 스킨 번호와 미구현 항목
+- [4K·6K·8K 지원](KeyModes4K6K8K.md) — BMZ 키 모드의 채널, 기본 키, 스킨 슬롯과 미구현 항목
 - [키 모드 지원 현황](KeyModeSupport-2026-11-09.md) — 5K/7K/10K/14K/PMS의 입력·표시 현황과 알려진 한계
 - [BMS Command Memo 및 beatoraja 비교 참고] — 위 두 문서의 출처·한계 절을 참조한다.
 

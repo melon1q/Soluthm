@@ -19,14 +19,36 @@ inline bool readableAssetExists(const std::filesystem::path& path) {
 enum class LongNoteMode { LN = 1, CN = 2, HCN = 3 };
 
 // Numeric values are persisted in the song metadata cache and passed to the Rust
-// song-selection model; never renumber them; add new modes after Other.
-enum class ChartMode { Unknown = 0, FiveKey = 1, SevenKey = 2, TenKey = 3, FourteenKey = 4, PopnNine = 5, Other = 6, Keyboard24 = 7 };
+// song-selection model; never renumber them; add new modes at the end.
+enum class ChartMode { Unknown = 0, FiveKey = 1, SevenKey = 2, TenKey = 3, FourteenKey = 4, PopnNine = 5, Other = 6, Keyboard24 = 7,
+    FourKey = 8, SixKey = 9, EightKey = 10 }; // BMS files with a #4K, #6K or #8K line (BMZ, Qwilight)
+inline constexpr ChartMode lastChartMode = ChartMode::EightKey;
+// Keys of 4K, 6K and 8K, whose lanes are 0..keys-1 without a scratch; 0 for the other modes.
+constexpr int smallModeKeys(ChartMode mode) noexcept {
+    return mode == ChartMode::FourKey ? 4 : mode == ChartMode::SixKey ? 6 : mode == ChartMode::EightKey ? 8 : 0;
+}
+// Whether lane 0 is a scratch (and lane 8 in double play).
+constexpr bool hasScratch(ChartMode mode) noexcept {
+    return mode != ChartMode::PopnNine && mode != ChartMode::Keyboard24 && !smallModeKeys(mode);
+}
+// The 4K / 6K / 8K lane of a 7KEY channel's lane (0 scratch, 1-7 keys), or -1. As in BMZ, 4K and 6K skip the
+// middle key (4K: keys 1 2 4 5, 6K: 1 2 3 5 6 7) and 8K counts the scratch as its first key.
+constexpr int smallModeLane(ChartMode mode, int lane) noexcept {
+    if (lane < 0 || lane > 7) return -1;
+    switch (mode) {
+    case ChartMode::FourKey: return lane < 1 || lane > 5 ? -1 : lane < 4 ? lane - 1 : lane - 2;
+    case ChartMode::SixKey: return lane < 1 ? -1 : lane < 5 ? lane - 1 : lane - 2;
+    case ChartMode::EightKey: return lane;
+    default: return -1;
+    }
+}
 // Lanes of the widest mode. Every per-lane array of a play has this size, whatever the mode.
 inline constexpr int maxLanes = 26;
 
 struct Note {
     // 5K/7K/14K/10K: x%8==0 is scratch, x%8 in 1..7 are keys, x/8 is the player side (0..1).
     // PMS 9K: 0..8 are all keys (no scratch).
+    // 4K, 6K, 8K: 0..keys-1 are all keys (no scratch).
     // 24K (bmson keyboard-24k): 0..23 are the keys, 24 is wheel up and 25 wheel down (no scratch).
     int lane{};
     double timeSeconds{};

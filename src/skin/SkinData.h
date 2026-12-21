@@ -67,7 +67,7 @@ enum class BindingId : std::uint8_t {
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
 struct BeatorajaPlayState {
-    // keyMode is the beatoraja play type: 0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY, 16 24KEY.
+    // keyMode is the beatoraja play type: 0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY, 16 24KEY, BMZ 22 4KEY, 23 6KEY, 24 8KEY.
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
     // BMZ FAST / SLOW SEPARATION: the last scratch and key judgement's timing (-1 FAST, +1 SLOW, 0 none).
     int timingScratch{},timingKeys{};
@@ -119,7 +119,7 @@ inline constexpr int beatorajaBmzSelectModeText=20900;
 int beatorajaSelectTextSlot(int ref) noexcept;
 // Numbers and texts the host fills by ref, each only on the screens that define it; -1 elsewhere.
 // A number is unset (blank, 0 in Lua) until the host has a value. See docs/BMZ-Skin-Extensions.md.
-inline constexpr int beatorajaHostNumbers=88,beatorajaHostTexts=25;
+inline constexpr int beatorajaHostNumbers=89,beatorajaHostTexts=25;
 int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept;
 int beatorajaHostTextSlot(int ref,ScreenKind screen) noexcept;
 // The last judgement of a key (500-519, 24KEY also 1510-1526) picks an image; a set without a cell for it shows its first one.

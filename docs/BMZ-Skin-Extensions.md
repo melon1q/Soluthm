@@ -8,6 +8,7 @@
 |---|---|---|
 | 플레이 7·5·14·10·9키 (0~4) | 연결 | 제공 |
 | 24KEY (16) | 연결. [24KEY 지원](Keyboard24Mode.md) | 제공 |
+| 4KEYS·6KEYS·8KEYS (22·23·24) | 연결. [4K·6K·8K 지원](KeyModes4K6K8K.md) | 제공 |
 | 24KEY DOUBLE (17) | 로더만 통과. 모드와 적용 슬롯이 없다 | 제공 |
 | 배틀 플레이 (12·13) | 지원하지 않음. 배틀 화면은 [LR2 배틀 스킨](Lr2SkinCompatibility.md)만 쓴다 | 쓰이지 않음 |
 | 선곡 (5) | 연결 | 제공 |
@@ -121,10 +122,13 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
   - 이전에는 `set_timer`가 없어, 설정·도움말·점수 창 버튼을 누르면 Lua 오류가 나고 창이 열리지 않았다.
 
 **BMZ 선곡 값**
-- 20208: 선택한 차트의 키 수(7/5/14/10/9/24, 없으면 0)
+- 20208: 선택한 차트의 키 수(7/5/14/10/9/24/4/6/8, 없으면 0)
+- 1903·1904(키 모드 수, 스크래치 포함 레인 수): Lua의 `number()`만 지원한다. JSON의 `ref`와 `event_index`로는 아직 읽을 수 없다.
+- 1905~1912(4K 5K 6K 7K 8K 9K 10K 14K), 1913(스크래치 없음), 1914(싱글), 1915(더블), 20500(24K) 옵션. 20501(48K)은 항상 거짓이다.
+- 19250: 선곡 키 필터 번호(0 ALL, 1 5K, 2 7K, 3 10K, 4 14K, 5 9K, 6 24K, 10 4K, 11 6K, 12 8K). `image`·`imageset`의 `ref`, 숫자, `event_index`로 읽는다. 이름 `bmz_select_mode_index`를 `value`에 쓰는 방식은 지원하지 않는다. `ref=11`은 4K·6K·8K·24K 필터에서 0(ALL)이다.
 - 19168: LN 모드가 FORCE LN/CN/HCN인지 여부
 - 20200–20203: G-BATTLE 상대 정보. Soluthm의 G-BATTLE은 LR2 배틀 스킨에만 연결돼 있어 거짓이다. 그래서 BMZ 배틀 정보 패널은 숨고 원래 패널이 보인다.
-- `bmz_select_mode` 텍스트(ref 없음): 키 모드 필터 이름(ALL, 7KEYS, 5KEYS, 14KEYS, 10KEYS, 9KEYS)
+- `bmz_select_mode` 텍스트(ref 없음): 키 모드 필터 이름(ALL, 7KEYS, 5KEYS, 14KEYS, 10KEYS, 9KEYS, 4KEYS, 6KEYS, 8KEYS, 24KEYS)
 
 **확인한 것**
 - Luxez-Flat 선곡 스킨이 요소 1,747개로 로드된다. 이전에는 `event_util`이 없어 로드되지 않았다.

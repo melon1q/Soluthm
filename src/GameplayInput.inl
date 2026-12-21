@@ -37,7 +37,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
 #endif
     lr2JudgeLane(static_cast<std::size_t>(lane));
     if(!gGhostPass)gBgaSwitch.press(chart,lane,gPlayhead);
-    if (lane == 0 && chart.mode != bms::ChartMode::Keyboard24) gScratchDisc.update(gPlayhead, true);
+    if (lane == 0 && bms::hasScratch(chart.mode)) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
     const auto& notes=chart.notes;
@@ -246,7 +246,10 @@ void pollControllerInput() {
     gController.poll(active,[&](const bms::controller::State& state){
         feedController(state);
         if(active&&gPlaybackLoad.preparing()){
-            for(int lane=0;lane<8;++lane)gPlayPreview.held[lane]=state.lanes[lane];
+            const auto previewMode=gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())?gCharts[gActiveChartIndex].mode:bms::ChartMode::SevenKey;
+            if(bms::smallModeKeys(previewMode)){
+                for(int slot=0;slot<8;++slot)if(const int lane=bms::controllerSlotLane(previewMode,slot);lane>=0)gPlayPreview.held[lane]=state.lanes[slot];
+            }else for(int lane=0;lane<8;++lane)gPlayPreview.held[lane]=state.lanes[lane];
             if(std::any_of(state.lanes.begin(),state.lanes.end(),[](bool held){return held;}))gPlayPreview.touched();
             return;
         }
@@ -258,11 +261,11 @@ void pollControllerInput() {
             if(lane<0)continue;
             const bool previous=gControllerPressed[lane],next=playing&&state.lanes[slot];
             gControllerPressed[lane]=next;
-            const int direction=(lane==0||lane==8)?state.scratch[lane/8]:0;
+            const int direction=bms::hasScratch(mode)&&(lane==0||lane==8)?state.scratch[lane/8]:0;
             if(next&&gHolds[lane].reversed(direction)){reverseScratch(lane);continue;}
             if(next&&!previous)pressLane(lane,-1,direction);
             else if(previous&&!next&&!gKeyboardPressed[lane])releaseLaneInput(lane);
-            if(lane==0&&next&&previous&&state.scratchPulse&&!gKeyboardPressed[0]&&!gHolds[0].active()){
+            if(slot==0&&next&&previous&&state.scratchPulse&&!gKeyboardPressed[0]&&!gHolds[0].active()){
                 releaseLaneInput(0);pressLane(0,-1,direction);
             }
         }

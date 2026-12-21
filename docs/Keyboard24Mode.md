@@ -29,7 +29,7 @@
 | beatoraja 24KEY 플레이 스킨(type 16) | 구현 완료 | 스킨 선택의 24KEY 슬롯(`[LR2Skin] Play24`), `BeatorajaSkin.cpp` |
 | 게이지 | 부분 구현 | ASSIST EASY·EX-HARD·HAZARD와 게이지 시프트는 beatoraja KEYBOARD 표, NORMAL·EASY·HARD는 다른 모드와 같은 LR2 규칙 |
 | 판정 폭 | 부분 구현 | 다른 모드와 같은 LR2 규칙. beatoraja의 KEYBOARD 전용 판정 폭은 쓰지 않는다 |
-| 선곡 키 필터 | 부분 구현 | 24KEY 전용 항목이 없어 ALL에서만 보인다 |
+| 선곡 키 필터 | 구현 완료 | 24K 항목. 라이브러리에 24KEY 채보가 있을 때만 나온다 |
 | MIDI 건반, 컨트롤러로 레인 입력 | 미구현 | beatoraja의 기본 입력은 MIDI다 |
 | START/SELECT를 누른 채 건반으로 하는 배속·옵션 조작 | 미구현 | 24KEY 건반에는 논리 버튼이 없다. 방향키와 마우스 휠은 그대로 쓴다 |
 | 24KEY DOUBLE(type 17), DP·BATTLE 옵션, G-BATTLE | 미구현 | |

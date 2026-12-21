@@ -11,9 +11,14 @@ struct LaneLayout {
     bool popn{};
     // 24K: two octaves of keys (lanes 0..23, C to B) with the wheel's two lanes (24, 25) on their left.
     bool keyboard{};
+    // 4K, 6K and 8K: lanes 0..keys-1 are all keys, mirrored around the middle.
+    bool scratchless{};
+    // Their black keys, as BMZ groups them: 2 3 of 4K, 2 5 of 6K, 1 3 6 8 of 8K.
+    static constexpr bool smallBlackKey(int keys,int lane) {return (lane<keys/2?lane:keys-1-lane)%2==(keys==8?0:1);}
+    bool smallBlackKey(int lane) const {return smallBlackKey(keys,lane);}
     static constexpr int maxLanes = 26; // bms::maxLanes
     static constexpr bool blackKey(int lane) {const int note=lane%12;return note==1||note==3||note==6||note==8||note==10;}
-    int laneCount() const {return keyboard?26:popn?9:players==2?16:keys+1;}
+    int laneCount() const {return keyboard?26:popn?9:scratchless?keys:players==2?16:keys+1;}
     // Lane numbers are logical (parser/judgement); position is the left-to-right screen order.
     // DP draws the second player's scratch on the right edge: SC 1-7 | 1-7 SC.
     int laneAt(int position) const {
@@ -29,6 +34,7 @@ struct LaneLayout {
     int width(int lane) const {
         if(keyboard)return lane<0||lane>=26?0:lane>=24?scratchWidth:blackKey(lane)?evenKeyWidth(keyWidth):keyWidth;
         if(popn)return keyWidth;
+        if(scratchless)return lane<0||lane>=keys?0:smallBlackKey(lane)?evenKeyWidth(keyWidth):keyWidth;
         const int key=lane%8;
         if(key>keys)return 0;
         return key==0?scratchWidth:key%2==1?keyWidth:evenKeyWidth(keyWidth);
@@ -50,6 +56,7 @@ struct LaneLayout {
     int colorSlot(int lane) const {
         if(popn){static constexpr int slots[9]{1,2,3,4,0,4,3,2,1};return lane>=0&&lane<9?slots[lane]:1;}
         if(keyboard)return lane>=24?0:blackKey(lane)?2:1;
+        if(scratchless)return smallBlackKey(lane)?2:1;
         return lane%8;
     }
 };

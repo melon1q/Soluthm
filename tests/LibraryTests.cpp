@@ -83,9 +83,15 @@ void goalFolderTests(const fs::path& root) {
         matches(loaded.catalogSummary, nullptr, false, false) == bit(Scratch), "cached scratch chart did not qualify");
     const auto entry = fs::directory_iterator(root / L".soluthm-index")->path();
     auto oldEntry = read(entry);
-    require(oldEntry.size() >= 12 && oldEntry.front() == '\x09', "unexpected chart cache layout");
+    require(oldEntry.size() >= 12 && oldEntry.front() == '\x0a', "unexpected chart cache layout");
+    oldEntry.front() = '\x09'; // the version before 4K / 6K / 8K, with the same fields
+    write(entry, oldEntry);
+    require(!cache.load(source, loaded), "the index must reparse entries from before 4K, 6K and 8K");
+    const auto previousCatalog = cache.startupSnapshot();
+    require(previousCatalog.size() == 1 && previousCatalog.front().catalogSummary.scratchNotes == 4,
+        "the startup list lost the scratch count of the previous version");
     oldEntry.front() = '\x08';
-    oldEntry.erase(oldEntry.size() - 12, 4); // the previous version ended with the two LN fields
+    oldEntry.erase(oldEntry.size() - 12, 4); // this version ended with the two LN fields
     write(entry, oldEntry);
     require(!cache.load(source, loaded), "the index must reparse entries without scratch counts");
     const auto oldCatalog = cache.startupSnapshot();

@@ -13,7 +13,8 @@ static void check(bool ok, const char* what) {
 int main() {
     // Tab order visits every filter once, then wraps.
     KeyModeFilter f = KeyModeFilter::Key7;
-    const KeyModeFilter order[]{ KeyModeFilter::Key5, KeyModeFilter::Key14, KeyModeFilter::Key10, KeyModeFilter::Pms9, KeyModeFilter::All, KeyModeFilter::Key7 };
+    const KeyModeFilter order[]{ KeyModeFilter::Key5, KeyModeFilter::Key14, KeyModeFilter::Key10, KeyModeFilter::Pms9,
+        KeyModeFilter::Key4, KeyModeFilter::Key6, KeyModeFilter::Key8, KeyModeFilter::Key24, KeyModeFilter::All, KeyModeFilter::Key7 };
     for (const auto expected : order) { f = nextKeyModeFilter(f); check(f == expected, "cycle order"); }
 
     check(keyModeFilterMatches(KeyModeFilter::Key7, ChartMode::SevenKey), "7K matches 7K");
@@ -25,6 +26,9 @@ int main() {
     check(keyModeFilterMatches(KeyModeFilter::Key5, ChartMode::FiveKey), "5K matches 5K");
     check(keyModeFilterMatches(KeyModeFilter::Pms9, ChartMode::PopnNine), "PMS matches PMS");
     check(!keyModeFilterMatches(KeyModeFilter::Pms9, ChartMode::SevenKey), "PMS hides 7K");
+    check(keyModeFilterMatches(KeyModeFilter::Key4, ChartMode::FourKey) && keyModeFilterMatches(KeyModeFilter::Key6, ChartMode::SixKey) &&
+        keyModeFilterMatches(KeyModeFilter::Key8, ChartMode::EightKey) && keyModeFilterMatches(KeyModeFilter::Key24, ChartMode::Keyboard24), "4K 6K 8K 24K match");
+    check(!keyModeFilterMatches(KeyModeFilter::Key7, ChartMode::FourKey) && !keyModeFilterMatches(KeyModeFilter::Key8, ChartMode::SevenKey), "8K and 7K differ");
     for (const auto m : { ChartMode::FiveKey, ChartMode::SevenKey, ChartMode::TenKey, ChartMode::FourteenKey, ChartMode::PopnNine, ChartMode::Other })
         check(keyModeFilterMatches(KeyModeFilter::All, m), "ALL matches everything");
 

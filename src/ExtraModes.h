@@ -38,6 +38,8 @@ inline std::vector<int> chartKeyLanes(const Chart& chart, bool scratch) {
         for (int lane = 0; lane < 24; ++lane) lanes.push_back(lane);
         return lanes;
     }
+    for (int lane = 0; lane < smallModeKeys(chart.mode); ++lane) lanes.push_back(lane);
+    if (!lanes.empty()) return lanes;
     int keys = 0, sides = 1;
     switch (chart.mode) {
     case ChartMode::FiveKey: keys = 5; break;

@@ -8,7 +8,7 @@ bool waitingForLr2Play() {
     if(!gCompositionEnabled||gLoadResult.index<0||gLoadResult.index>=static_cast<int>(gCharts.size()))return false;
     const auto mode=gCharts[gLoadResult.index].mode; // not yet transformed by the DP option
     const auto screen=lr2PlayScreen(bms::dpPlayMode(mode,gPlayDpOption),gGhost||bms::dpOptionBattle(bms::effectiveDpOption(gPlayDpOption,mode)));
-    return screen&&*screen!=soluthm::skin::lr2::ScreenType::Play24Key&&lr2SlotActive(lr2PlayFile(*screen));
+    return screen&&!soluthm::skin::lr2::beatorajaOnlyScreen(*screen)&&lr2SlotActive(lr2PlayFile(*screen));
 #else
     return false;
 #endif

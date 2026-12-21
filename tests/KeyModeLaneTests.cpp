@@ -3,6 +3,7 @@
 #include "ChartOptions.h"
 #include "ChartRules.h"
 #include "ControllerModel.h"
+#include "ExtraModes.h"
 #include "KeyLaneMap.h"
 #include "KeyProfiles.h"
 #include "LaneOption.h"
@@ -576,7 +577,8 @@ void testCaptureOrder() {
     using bms::ChartMode;
     // Binding capture follows the screen: slots form a permutation and their lanes run left to right.
     const struct { int profile; ChartMode mode; } cases[] = {{0, ChartMode::FiveKey}, {1, ChartMode::SevenKey}, {2, ChartMode::PopnNine},
-                                                             {3, ChartMode::TenKey}, {4, ChartMode::FourteenKey}};
+                                                             {3, ChartMode::TenKey}, {4, ChartMode::FourteenKey},
+                                                             {6, ChartMode::FourKey}, {7, ChartMode::SixKey}, {8, ChartMode::EightKey}};
     for (const auto& c : cases) {
         bms::Chart chart;
         chart.mode = c.mode;
@@ -597,6 +599,29 @@ void testCaptureOrder() {
     }
     check(bms::keyProfileSlotName(4, 8) == L"2P 스크래치" && bms::keyProfileSlotName(4, 9) == L"2P 1번 건반" && bms::keyProfileSlotName(1, 0) == L"스크래치" &&
           bms::keyProfileSlotName(3, 7) == L"2P 1번 건반" && bms::keyProfileSlotName(2, 8) == L"9번 버튼", "capture prompt names");
+}
+
+// 4K, 6K and 8K: every lane is a key, and the controller plays the 7KEY buttons their channels come from.
+void testSmallModes() {
+    using bms::ChartMode;
+    const struct { ChartMode mode; int keys; std::vector<int> slots; } cases[] = {{ChartMode::FourKey, 4, {1, 2, 4, 5}},
+        {ChartMode::SixKey, 6, {1, 2, 3, 5, 6, 7}}, {ChartMode::EightKey, 8, {0, 1, 2, 3, 4, 5, 6, 7}}};
+    for (const auto& c : cases) {
+        bms::Chart chart;
+        chart.mode = c.mode;
+        const auto name = std::to_string(c.keys) + "K ";
+        const auto layout = bms::chartLayout(chart, 0, 68, 104);
+        check(bms::chartLanes(chart) == c.keys && layout.laneCount() == c.keys, name + "lane count");
+        for (int lane = 0; lane < c.keys; ++lane) check(!bms::isScratchLane(chart, lane) && layout.width(lane) > 0, name + "lane is a key");
+        std::vector<int> slots(static_cast<size_t>(c.keys), -1);
+        for (int slot = 0; slot < 16; ++slot)
+            if (const int lane = bms::controllerSlotLane(c.mode, slot); lane >= 0) slots.at(static_cast<size_t>(lane)) = slot;
+        check(slots == c.slots, name + "controller slots");
+        for (int at = 0; at < c.keys; ++at) chart.notes.push_back({at, 1, 0, L"01"});
+        bms::KeyProfiles profiles;
+        check(bms::laneKeyFor(profiles, c.mode, 0) == 'Z' && bms::laneKeyFor(profiles, c.mode, c.keys) == 0, name + "keyboard keys");
+        check(static_cast<int>(bms::chartKeyLanes(chart, false).size()) == c.keys, name + "lanes of the extra options");
+    }
 }
 
 void testKeyProfiles() {
@@ -627,6 +652,7 @@ int main() {
         testKeyProfileLoad();
         testLaneGeometry();
         testCaptureOrder();
+        testSmallModes();
         testDeckWidths();
     } catch (const std::exception& e) {
         std::cerr << "exception: " << e.what() << "\n";

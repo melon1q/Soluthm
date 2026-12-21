@@ -50,16 +50,18 @@ using Lr2Screen = soluthm::skin::lr2::ScreenType;
 using SkinScreen = soluthm::skin::ScreenKind;
 struct LauncherSkinSlot { const wchar_t* key; const wchar_t* label; Lr2Screen type; std::optional<SkinScreen> kind; };
 // A beatoraja file only fits the screens it can be converted for (no kind: LR2 only).
-const std::array<LauncherSkinSlot,13> launcherSkinSlots{{
+const std::array<LauncherSkinSlot,16> launcherSkinSlots{{
     {L"Play7",L"7KEYS",Lr2Screen::Play7Key,SkinScreen::Play},{L"Play5",L"5KEYS",Lr2Screen::Play5Key,SkinScreen::Play},
     {L"Play14",L"14KEYS",Lr2Screen::Play14Key,SkinScreen::Play},{L"Play10",L"10KEYS",Lr2Screen::Play10Key,SkinScreen::Play},
     {L"Play9",L"9KEYS",Lr2Screen::Play9Key,SkinScreen::Play},{L"Select",L"MUSIC SELECT",Lr2Screen::Select,SkinScreen::Select},
     {L"Decide",L"DECIDE",Lr2Screen::Decide,SkinScreen::SongIntro},{L"Result",L"RESULT",Lr2Screen::Result,SkinScreen::Result},
     {L"CourseResult",L"COURSE RESULT",Lr2Screen::CourseResult,SkinScreen::Result},{L"SoundSet",L"SOUND SET",Lr2Screen::SoundSet,std::nullopt},
     {L"SkinSelect",L"SKIN SELECT",Lr2Screen::SkinSelect,SkinScreen::Select},{L"KeyConfig",L"KEY CONFIG",Lr2Screen::KeyConfig,std::nullopt},
-    {L"Play24",L"24KEYS",Lr2Screen::Play24Key,SkinScreen::Play}}};
+    {L"Play24",L"24KEYS",Lr2Screen::Play24Key,SkinScreen::Play},
+    {L"Play4",L"4KEYS",Lr2Screen::Play4Key,SkinScreen::Play},{L"Play6",L"6KEYS",Lr2Screen::Play6Key,SkinScreen::Play},
+    {L"Play8",L"8KEYS",Lr2Screen::Play8Key,SkinScreen::Play}}};
 struct SlotState { std::filesystem::path path; std::wstring baseline, initial; };
-std::array<SlotState,13> slotState;
+std::array<SlotState,16> slotState;
 std::wstring slotValue(size_t i){return slotState[i].path.empty()?std::wstring():skinPathEncode(slotState[i].path.wstring());}
 
 struct SkinCatalogEntry { std::filesystem::path file; std::wstring name; int type{}; };
@@ -71,7 +73,7 @@ HFONT skinPanelBold{};
 constexpr int playerPage = 0, skinPage = 2;
 constexpr int categoryId = 150, skinChoiceId = 151, skinBrowseId = 152, skinUpdateId = 153, bgmBrowseId = 154, soundBrowseId = 155, bgmClearId = 156, soundClearId = 157;
 
-// The game's own scan, repeated for the launcher: LR2 skins by header, then beatoraja skins of types 0-9, 15 and 16.
+// The game's own scan, repeated for the launcher: LR2 skins by header, then beatoraja skins that have a screen.
 void scanSkinCatalog() {
     skinCatalog.clear();
     for (const auto& root : {base / L"Assets/Skins", base / L"Theme"}) {
@@ -88,7 +90,7 @@ void scanSkinCatalog() {
             std::error_code status;
             if (!it->is_regular_file(status) || !soluthm::skin::beatoraja::isBeatorajaSkin(path)) continue;
             const auto header = soluthm::skin::beatoraja::readHeader(path);
-            if (!header || !((header->type >= 0 && header->type <= 9) || header->type == 15 || header->type == 16)) continue;
+            if (!header || !soluthm::skin::lr2::beatorajaScreenType(header->type)) continue;
             skinCatalog.push_back({path, L"[beatoraja] " + wideUtf8(header->name), header->type});
             ++found;
         }

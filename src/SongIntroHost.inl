@@ -91,7 +91,7 @@ const Lr2ChartSummary& lr2ChartSummary(size_t chartIndex);
 int lr2ChartLevel(const bms::Chart& chart);
 
 int lr2ChartKeys(bms::ChartMode mode) {
- constexpr std::array<int,8> keyCounts{0,5,7,10,14,9,0,24}; // Indexed by bms::ChartMode.
+ constexpr std::array<int,11> keyCounts{0,5,7,10,14,9,0,24,4,6,8}; // Indexed by bms::ChartMode.
  return keyCounts[std::min<std::size_t>(static_cast<std::size_t>(mode),keyCounts.size()-1)];
 }
 

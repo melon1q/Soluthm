@@ -28,6 +28,9 @@ typedef uint32_t BmsSongSelectionMode;
 #define BMS_SONG_MODE_POPN_NINE 5u
 #define BMS_SONG_MODE_OTHER 6u
 #define BMS_SONG_MODE_KEYBOARD24 7u
+#define BMS_SONG_MODE_FOUR_KEY 8u
+#define BMS_SONG_MODE_SIX_KEY 9u
+#define BMS_SONG_MODE_EIGHT_KEY 10u
 
 typedef uint32_t BmsSongSelectionTextField;
 #define BMS_SONG_TEXT_PATH 1u

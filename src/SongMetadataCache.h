@@ -16,7 +16,7 @@ class SongMetadataCache {
     std::filesystem::path sourceRoot_;
     uint64_t seed_;
     static constexpr uint64_t snapshotVersion=0x534D535441525405ull;
-    static constexpr uint64_t entryVersion=0x534D434143480009ull;
+    static constexpr uint64_t entryVersion=0x534D43414348000Aull; // A: 4K, 6K and 8K charts were stored as 5K or 7K before
     template<class T> static void io(std::iostream& f,T& v,bool write) {
         if(write)f.write(reinterpret_cast<const char*>(&v),sizeof(v));
         else f.read(reinterpret_cast<char*>(&v),sizeof(v));
@@ -42,7 +42,8 @@ class SongMetadataCache {
         const auto expectedTime=time,expectedParent=parent;auto expectedPath=c.path;
         io(f,magic,w);io(f,seed,w);io(f,size,w);io(f,time,w);io(f,parent,w);path(f,c.path,w);
         // Old snapshots can still open promptly while the index worker reparses their entries.
-        const bool oldSnapshot=!w&&!validate&&magic==entryVersion-1;
+        const bool withoutScratchCount=magic==entryVersion-2;
+        const bool oldSnapshot=!w&&!validate&&(magic==entryVersion-1||withoutScratchCount);
         if(!w&&((magic!=entryVersion&&!oldSnapshot)||seed!=expectedSeed||(validate&&(size!=expectedSize||time!=expectedTime||parent!=expectedParent||c.path!=expectedPath))))throw std::runtime_error("stale cache");
         for(auto* s:{&c.title,&c.subtitle,&c.artist,&c.genre,&c.playLevel,&c.subartist,&c.comment,&c.blockReason,&c.partialLoadReason,&c.catalogGroupKey,&c.md5,&c.sha256})text(f,*s,w);
         for(auto* p:{&c.banner,&c.titleImage,&c.previewAudio,&c.fallbackVideo,&c.finishImage})path(f,*p,w);
@@ -61,7 +62,7 @@ class SongMetadataCache {
            summary.longNoteCount>summary.judgementNotes-summary.chargeTailCount||
            summary.longNoteCount>INT_MAX-summary.judgementNotes||summary.hasLongNotes!=(summary.longNoteCount!=0))
             throw std::runtime_error("invalid cached long note counts");
-        if(oldSnapshot)summary.scratchNotes=-1;
+        if(oldSnapshot&&withoutScratchCount)summary.scratchNotes=-1;
         else io(f,summary.scratchNotes,w);
         if(summary.scratchNotes<(validate?0:-1)||summary.scratchNotes>summary.judgementNotes-summary.chargeTailCount)
             throw std::runtime_error("invalid cached scratch note count");
@@ -70,7 +71,7 @@ class SongMetadataCache {
         if(lnMode<1||lnMode>3||declared<0||declared>1)throw std::runtime_error("invalid LN mode");
         c.longNoteMode=static_cast<LongNoteMode>(lnMode);
         c.explicitLnMode=declared!=0;
-        if(!f||mode<0||mode>int(ChartMode::Keyboard24)||!std::isfinite(c.initialBpm)||!std::isfinite(c.durationSeconds)||!std::isfinite(c.previewStartSeconds)||!std::isfinite(c.previewDurationSeconds)||c.durationSeconds<0||c.previewStartSeconds<0||c.previewDurationSeconds<0||c.durationSeconds>1e9||c.previewStartSeconds>1e9||c.previewDurationSeconds>1e9||play<0||play>1||partial<0||partial>1||defined<0||defined>1)throw std::runtime_error("invalid cache");
+        if(!f||mode<0||mode>int(lastChartMode)||!std::isfinite(c.initialBpm)||!std::isfinite(c.durationSeconds)||!std::isfinite(c.previewStartSeconds)||!std::isfinite(c.previewDurationSeconds)||c.durationSeconds<0||c.previewStartSeconds<0||c.previewDurationSeconds<0||c.durationSeconds>1e9||c.previewStartSeconds>1e9||c.previewDurationSeconds>1e9||play<0||play>1||partial<0||partial>1||defined<0||defined>1)throw std::runtime_error("invalid cache");
         c.mode=static_cast<ChartMode>(mode);c.playable=play!=0;c.partialLoad=partial!=0;c.previewStartDefined=defined!=0;
     }
     // A bmson an older version could not read (24KEY charts were such) is parsed again instead of staying blocked.

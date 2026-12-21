@@ -73,7 +73,7 @@ inline bool usesOfficialJudgement(const Chart& chart) {
     return chart.extendedRank<=0 && chart.judgeRanks.empty() && !chart.halfJudgement;
 }
 inline bool isScratchLane(const Chart& chart,int lane) {
-    return chart.mode!=ChartMode::PopnNine && chart.mode!=ChartMode::Keyboard24 && (lane==0 || lane==8);
+    return hasScratch(chart.mode) && (lane==0 || lane==8);
 }
 inline bool usesOfficialLane(const Chart& chart,int lane) {
     return usesOfficialJudgement(chart) && !isScratchLane(chart,lane);
@@ -251,6 +251,7 @@ inline std::wstring textAt(const Chart& chart,double time) {
 }
 static_assert(LaneLayout::maxLanes==maxLanes);
 inline LaneLayout chartLayout(const Chart& chart,int x,int width,int scratch) {
+    if(const int keys=smallModeKeys(chart.mode))return {x,width,scratch,keys,1,false,false,true};
     return {x,width,scratch,chart.mode==ChartMode::FiveKey || chart.mode==ChartMode::TenKey?5:7,
         chart.mode==ChartMode::TenKey || chart.mode==ChartMode::FourteenKey?2:1,chart.mode==ChartMode::PopnNine,
         chart.mode==ChartMode::Keyboard24};
@@ -270,7 +271,8 @@ inline int chartLanes(const Chart& chart) {
     switch(chart.mode) {
     case ChartMode::FiveKey:return 6; case ChartMode::TenKey:return 16;
     case ChartMode::FourteenKey:return 16;case ChartMode::PopnNine:return 9;
-    case ChartMode::Keyboard24:return 26;default:return 8;
+    case ChartMode::Keyboard24:return 26;
+    case ChartMode::FourKey:return 4;case ChartMode::SixKey:return 6;default:return 8;
     }
 }
 } // namespace bms

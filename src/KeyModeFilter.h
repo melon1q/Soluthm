@@ -5,8 +5,10 @@
 #include <string>
 
 namespace bms {
-// Song-select key mode filter. Tab cycles Key7 -> Key5 -> Key14 -> Key10 -> Pms9 -> All.
-enum class KeyModeFilter { Key7, Key5, Key14, Key10, Pms9, All };
+// Song-select key mode filter. Tab cycles Key7 -> Key5 -> Key14 -> Key10 -> Pms9 -> Key4 -> Key6 -> Key8 -> Key24 -> All.
+// The values are saved in the settings file: add new ones at the end.
+enum class KeyModeFilter { Key7, Key5, Key14, Key10, Pms9, All, Key4, Key6, Key8, Key24 };
+inline constexpr int keyModeFilterCount = 10;
 
 inline KeyModeFilter nextKeyModeFilter(KeyModeFilter f) noexcept {
     switch (f) {
@@ -14,7 +16,11 @@ inline KeyModeFilter nextKeyModeFilter(KeyModeFilter f) noexcept {
     case KeyModeFilter::Key5: return KeyModeFilter::Key14;
     case KeyModeFilter::Key14: return KeyModeFilter::Key10;
     case KeyModeFilter::Key10: return KeyModeFilter::Pms9;
-    case KeyModeFilter::Pms9: return KeyModeFilter::All;
+    case KeyModeFilter::Pms9: return KeyModeFilter::Key4;
+    case KeyModeFilter::Key4: return KeyModeFilter::Key6;
+    case KeyModeFilter::Key6: return KeyModeFilter::Key8;
+    case KeyModeFilter::Key8: return KeyModeFilter::Key24;
+    case KeyModeFilter::Key24: return KeyModeFilter::All;
     default: return KeyModeFilter::Key7;
     }
 }
@@ -28,9 +34,15 @@ inline bool keyModeFilterMatches(KeyModeFilter f, ChartMode m) noexcept {
     case KeyModeFilter::Key14: return m == ChartMode::FourteenKey;
     case KeyModeFilter::Key10: return m == ChartMode::TenKey;
     case KeyModeFilter::Pms9: return m == ChartMode::PopnNine;
+    case KeyModeFilter::Key4: return m == ChartMode::FourKey;
+    case KeyModeFilter::Key6: return m == ChartMode::SixKey;
+    case KeyModeFilter::Key8: return m == ChartMode::EightKey;
+    case KeyModeFilter::Key24: return m == ChartMode::Keyboard24;
     default: return true;
     }
 }
+// Rare modes, which the cycle passes over while the library has no such chart.
+inline bool keyModeFilterOptional(KeyModeFilter f) noexcept { return f > KeyModeFilter::All; }
 
 inline const wchar_t* keyModeFilterLabel(KeyModeFilter f) noexcept {
     switch (f) {
@@ -39,6 +51,10 @@ inline const wchar_t* keyModeFilterLabel(KeyModeFilter f) noexcept {
     case KeyModeFilter::Key14: return L"14K";
     case KeyModeFilter::Key10: return L"10K";
     case KeyModeFilter::Pms9: return L"PMS";
+    case KeyModeFilter::Key4: return L"4K";
+    case KeyModeFilter::Key6: return L"6K";
+    case KeyModeFilter::Key8: return L"8K";
+    case KeyModeFilter::Key24: return L"24K";
     default: return L"ALL";
     }
 }
@@ -57,7 +73,7 @@ inline const wchar_t* difficultyFilterLabel(int f) noexcept {
 }
 
 inline KeyModeFilter keyModeFilterFromInt(int v) noexcept {
-    return v >= 0 && v <= static_cast<int>(KeyModeFilter::All) ? static_cast<KeyModeFilter>(v) : KeyModeFilter::Key7;
+    return v >= 0 && v < keyModeFilterCount ? static_cast<KeyModeFilter>(v) : KeyModeFilter::Key7;
 }
 
 // Song list sort (LR2 select button 12, string 61), in the cell order of LR2's sort button.

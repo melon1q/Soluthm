@@ -68,7 +68,7 @@ std::optional<std::pair<bms::input::Button, unsigned>> controlButton(WPARAM key,
     const int lane = keyLane(key, detail);
     // 24KEY keys are only lanes: they have no logical button (handleControlMessage sends them on).
     if (lane < 0 || controlChartMode() == bms::ChartMode::Keyboard24) return std::nullopt;
-    if (controlChartMode() == bms::ChartMode::PopnNine)
+    if (!bms::hasScratch(controlChartMode()))
         return lane < 9 ? std::optional{std::pair{bms::input::keyButton(lane + 1), 1u}} : std::nullopt;
     const unsigned side = lane >= 8 ? 2u : 1u;
     if (lane % 8 == 0) return std::pair{pressed == laneScratchBKey(lane) ? Button::ScratchB : Button::ScratchA, side};
@@ -446,7 +446,12 @@ void runControlCommands(const bms::input::Commands& commands) {
 }
 
 void syncControlScreen(bms::input::Commands& commands) {
-    gControls.setNineKeys(controlChartMode() == bms::ChartMode::PopnNine);
+    const auto mode = controlChartMode();
+    gControls.setNineKeys(mode == bms::ChartMode::PopnNine);
+    unsigned faster = 0;
+    const int smallKeys = bms::smallModeKeys(mode);
+    for (int key = 1; key <= smallKeys; ++key) if (LaneLayout::smallBlackKey(smallKeys, key - 1)) faster |= 1u << key;
+    gControls.setFasterKeys(smallKeys ? faster : bms::input::LogicalInput::evenKeys);
     gControls.setScreen(controlScreen(), commands);
 }
 
@@ -481,19 +486,20 @@ void feedController(const bms::controller::State& state) {
     const bool playing = screen == bms::input::Screen::Play || screen == bms::input::Screen::PlayAfterLastNote ||
         screen == bms::input::Screen::PlayEnding;
     const auto mode = playing ? controlChartMode() : bms::ChartMode::SevenKey;
-    const bool nine = mode == bms::ChartMode::PopnNine;
+    const bool keysOnly = !bms::hasScratch(mode);
     std::array<std::array<bool, 10>, 2> keys{};
     for (int slot = 0; slot < 16; ++slot) {
         if (!state.lanes[static_cast<std::size_t>(slot)]) continue;
         const int lane = playing ? bms::controllerSlotLane(mode, slot) : slot;
         if (lane < 0) continue;
-        if (nine) { if (lane < 9) keys[0][static_cast<std::size_t>(lane + 1)] = true; }
+        if (keysOnly) { if (lane < 9) keys[0][static_cast<std::size_t>(lane + 1)] = true; }
         else if (lane % 8) keys[lane >= 8 ? 1 : 0][static_cast<std::size_t>(lane % 8)] = true;
     }
     for (std::size_t side = 0; side < 2; ++side) {
         const unsigned source = side ? 16u : 8u;
         for (int key = 1; key <= 9; ++key) set(bms::input::keyButton(key), source, keys[side][static_cast<std::size_t>(key)]);
-        const int turn = nine ? 0 : state.scratch[side];
+        // 4K and 6K have no lane for the turntable, so with START it still moves the cover.
+        const int turn = keysOnly && !(mode == bms::ChartMode::FourKey || mode == bms::ChartMode::SixKey) ? 0 : state.scratch[side];
         set(Button::ScratchA, source, (turn & 1) != 0);
         set(Button::ScratchB, source, (turn & 2) != 0);
     }

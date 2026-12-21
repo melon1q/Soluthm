@@ -840,7 +840,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         if (gGpuFrame) gCompositionPresenter.rectangle(static_cast<float>(hiddenRect.left), static_cast<float>(hiddenRect.top),
             static_cast<float>(hiddenRect.right), static_cast<float>(hiddenRect.bottom), RGB(12, 12, 12));
     }
-    gScratchDisc.update(gPlayhead, gPressed[0] && chart.mode!=bms::ChartMode::Keyboard24);
+    gScratchDisc.update(gPlayhead, gPressed[0] && bms::hasScratch(chart.mode));
     // A beatoraja play skin draws its own key area (keyBg/keyflash), like an LR2 skin.
     if (!lr2Play && !beatorajaPlay && directRaster && !externalGearDeck && !gChartOptions.crazy.contains(L"dark2")) {
         BMS_PERF_SCOPE(deckMs);HUD_SCOPE(LegacyDeck);

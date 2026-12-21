@@ -21,9 +21,9 @@ private:
     unsigned combo_{};
     unsigned maxCombo_{};
     uint64_t spriteRevision_{};
-    int keys_=7,players_=1;bool popn_{},keyboard_{};
+    int keys_=7,players_=1;bool popn_{},keyboard_{},scratchless_{};
 public:
-    void configure(const LaneLayout& layout){keys_=layout.keys;players_=layout.players;popn_=layout.popn;keyboard_=layout.keyboard;}
+    void configure(const LaneLayout& layout){keys_=layout.keys;players_=layout.players;popn_=layout.popn;keyboard_=layout.keyboard;scratchless_=layout.scratchless;}
     PlayFeedback() { useDefaultSprites(); }
     void useDefaultSprites() {
         ++spriteRevision_;
@@ -90,7 +90,7 @@ public:
     unsigned combo() const { return combo_; }
     unsigned maxCombo() const { return maxCombo_; }
     template<class Draw> void drawSprites(int fieldX, int laneWidth, int judgeY, double time, int scratchWidth, Draw draw) const {
-        const LaneLayout layout{fieldX, laneWidth, scratchWidth,keys_,players_,popn_,keyboard_};
+        const LaneLayout layout{fieldX, laneWidth, scratchWidth,keys_,players_,popn_,keyboard_,scratchless_};
         for (const auto& splash : splashes_) {
             if (splash.born < 0) continue;
             const double age = time - splash.born, size = scale(age);
@@ -105,7 +105,7 @@ public:
     }
     void draw(uint32_t* pixels, int width, int height, int fieldX, int laneWidth, int judgeY, double time, int scratchWidth = 0) const {
         if (!pixels || width <= 0 || height <= 0) return;
-        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth,keys_,players_,popn_,keyboard_ };
+        const LaneLayout layout{ fieldX, laneWidth, scratchWidth > 0 ? scratchWidth : laneWidth,keys_,players_,popn_,keyboard_,scratchless_ };
         for (const auto& splash : splashes_) {
             if (splash.born < 0) continue;
             const double age = time - splash.born, size = scale(age);
