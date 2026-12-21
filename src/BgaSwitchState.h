@@ -13,7 +13,7 @@ public:
         if(definition!=chart.switchAnimations.end() && definition->second.lane==lane){id_=id;started_=time;}
     }
     struct Frame {std::wstring id;bms::BgaColor color;};
-    Frame frame(const bms::Chart& chart,double time,const std::array<bool,16>& pressed)const{
+    Frame frame(const bms::Chart& chart,double time,const std::array<bool,bms::maxLanes>& pressed)const{
         const auto it=chart.switchAnimations.find(id_);if(it==chart.switchAnimations.end() || started_<0)return {};
         const auto& a=it->second;const double elapsed=(time-started_)*1000;
         if(elapsed<0 || a.frames.empty() || (a.durationMilliseconds>0 && elapsed>=a.durationMilliseconds) ||

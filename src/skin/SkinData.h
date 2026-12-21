@@ -67,6 +67,7 @@ enum class BindingId : std::uint8_t {
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };
 struct BeatorajaPlayState {
+    // keyMode is the beatoraja play type: 0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY, 16 24KEY.
     int keyMode=-1,difficulty=-1,gaugeType{},judgement=-1,autoplay{},cover{},hidden{},timing{};
     // BMZ FAST / SLOW SEPARATION: the last scratch and key judgement's timing (-1 FAST, +1 SLOW, 0 none).
     int timingScratch{},timingKeys{};
@@ -118,11 +119,11 @@ inline constexpr int beatorajaBmzSelectModeText=20900;
 int beatorajaSelectTextSlot(int ref) noexcept;
 // Numbers and texts the host fills by ref, each only on the screens that define it; -1 elsewhere.
 // A number is unset (blank, 0 in Lua) until the host has a value. See docs/BMZ-Skin-Extensions.md.
-inline constexpr int beatorajaHostNumbers=71,beatorajaHostTexts=25;
+inline constexpr int beatorajaHostNumbers=88,beatorajaHostTexts=25;
 int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept;
 int beatorajaHostTextSlot(int ref,ScreenKind screen) noexcept;
-// The last judgement of a key (500-519) picks an image; a set without a cell for it shows its first one.
-constexpr bool beatorajaKeyJudgeRef(int ref) noexcept {return ref>=500&&ref<520;}
+// The last judgement of a key (500-519, 24KEY also 1510-1526) picks an image; a set without a cell for it shows its first one.
+constexpr bool beatorajaKeyJudgeRef(int ref) noexcept {return (ref>=500&&ref<520)||(ref>=1510&&ref<=1526);}
 inline constexpr std::size_t beatorajaLampCount=11;
 // Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM, 4 result gauge.
 // The renderer uploads it again only when revision changes.

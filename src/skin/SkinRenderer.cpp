@@ -1825,7 +1825,7 @@ bool SkinRenderer::hasKeyGuides() const noexcept {
 }
 bool SkinRenderer::supportsGearMode(int mode) const noexcept {
     if(mode<=0)return true;
-    if(!impl_)return false;
+    if(!impl_||mode>=gearModeCount)return false;
     for(const auto& layer:impl_->layers)if(layer.element.extensions[L"nativeGearPart"].boolean&&layer.element.extensions[L"gearModes"][gearModeName(mode)].type==bms::JsonValue::Type::Object)return true;
     return false;
 }

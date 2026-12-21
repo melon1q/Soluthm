@@ -1,13 +1,14 @@
 # BMZ 스킨 확장 호환
 
-갱신: 2026-12-20 (코드 대조). beatoraja 스킨 전반의 지원 범위는 [BeatorajaSkinSupport.md](BeatorajaSkinSupport.md)를 본다.
+갱신: 2026-12-21 (코드 대조). beatoraja 스킨 전반의 지원 범위는 [BeatorajaSkinSupport.md](BeatorajaSkinSupport.md)를 본다.
 
 ## 연결 현황
 
 | 화면 (beatoraja type) | beatoraja 스킨 | `bmz` 테이블 |
 |---|---|---|
 | 플레이 7·5·14·10·9키 (0~4) | 연결 | 제공 |
-| 24KEY (16·17) | 로더만 통과. 24KEY 모드와 적용 슬롯이 없다 | 제공 |
+| 24KEY (16) | 연결. [24KEY 지원](Keyboard24Mode.md) | 제공 |
+| 24KEY DOUBLE (17) | 로더만 통과. 모드와 적용 슬롯이 없다 | 제공 |
 | 배틀 플레이 (12·13) | 지원하지 않음. 배틀 화면은 [LR2 배틀 스킨](Lr2SkinCompatibility.md)만 쓴다 | 쓰이지 않음 |
 | 선곡 (5) | 연결 | 제공 |
 | 결정 (6) | 연결 | 제공 |
@@ -120,7 +121,7 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
   - 이전에는 `set_timer`가 없어, 설정·도움말·점수 창 버튼을 누르면 Lua 오류가 나고 창이 열리지 않았다.
 
 **BMZ 선곡 값**
-- 20208: 선택한 차트의 키 수(7/5/14/10/9, 없으면 0)
+- 20208: 선택한 차트의 키 수(7/5/14/10/9/24, 없으면 0)
 - 19168: LN 모드가 FORCE LN/CN/HCN인지 여부
 - 20200–20203: G-BATTLE 상대 정보. Soluthm의 G-BATTLE은 LR2 배틀 스킨에만 연결돼 있어 거짓이다. 그래서 BMZ 배틀 정보 패널은 숨고 원래 패널이 보인다.
 - `bmz_select_mode` 텍스트(ref 없음): 키 모드 필터 이름(ALL, 7KEYS, 5KEYS, 14KEYS, 10KEYS, 9KEYS)

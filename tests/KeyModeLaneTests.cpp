@@ -602,7 +602,7 @@ void testCaptureOrder() {
 void testKeyProfiles() {
     bms::KeyProfiles profiles;
     const std::set<UINT> reserved{VK_ESCAPE, VK_RETURN, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_F1, VK_F12, '0', '9', 'Q', 'W', VK_LWIN, VK_RWIN, VK_LMENU, VK_RMENU};
-    for (int m = 0; m < 5; ++m) {
+    for (int m = 0; m < bms::KeyProfiles::profileCount; ++m) {
         std::set<UINT> seen;
         for (int i = 0; i < bms::KeyProfiles::counts[m]; ++i) {
             const UINT key = profiles.keys[m][i];

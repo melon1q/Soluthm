@@ -220,7 +220,7 @@ class CompositionPresenter {
     // snapshot mirrors the bitmap contents so unchanged HUD pixels are not re-uploaded.
 public:
     // Everything that decides a region's pixels, as told by the code that paints them.
-    using RegionStamp = std::array<int64_t, 14>;
+    using RegionStamp = std::array<int64_t, 17>; // 10 shared values, then 7 of the region's own (26 beam widths, 16 bits each)
 private:
     struct CpuRegion { RECT rect{}; Ptr<ID2D1Bitmap> bitmap; std::vector<uint32_t> snapshot; std::optional<RegionStamp> stamp, uploaded; };
     std::vector<CpuRegion> hybridRegions_;

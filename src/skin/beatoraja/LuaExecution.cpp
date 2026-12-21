@@ -814,11 +814,11 @@ return H
         if(name.empty()&&vm.hostNumberRef(idArg(l))){
             lua_pushinteger(l,vm.snapshot_->beatorajaHostNumber(idArg(l)).value_or(0));return 1;
         }
-        // BMZ 20208: keys of the selected chart's mode (7, 5, 14, 10, 9), 0 without one.
+        // BMZ 20208: keys of the selected chart's mode (7, 5, 14, 10, 9, 24), 0 without one.
         if(name.empty()&&idArg(l)==20208){
             constexpr int keys[]{7,5,14,10,9};
             const int mode=vm.snapshot_?vm.snapshot_->beatorajaPlay().keyMode:-1;
-            lua_pushinteger(l,mode>=0&&mode<5?keys[mode]:0);return 1;
+            lua_pushinteger(l,mode==16?24:mode>=0&&mode<5?keys[mode]:0);return 1;
         }
         const auto& value=vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name);
         if(const auto* v=std::get_if<std::int64_t>(&value))lua_pushinteger(l,*v);

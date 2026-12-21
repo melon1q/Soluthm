@@ -29,7 +29,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
         gMineHit[mine]=true;changed=true;
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
         // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
-        if(n.lane>=0 && n.lane<16 && gPressed[n.lane] && !autoPlayedLane(n.lane)) {
+        if(n.lane>=0 && n.lane<bms::maxLanes && gPressed[n.lane] && !autoPlayedLane(n.lane)) {
             gGrooveGauge.damage(n.damage);playKeySound(L"00");setJudgement(L"MINE",RGB(255,64,64));
             if(gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return true;}
         }

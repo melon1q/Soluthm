@@ -140,7 +140,7 @@ int wmain(int argc,wchar_t** argv){
         const auto materialChart=bms::BmsParser(false,17,false).parse(root/L"29-material-bitmap.bme");
         pixels.assign(256*256,0);raster.reset();raster.canvas(256,256);
         check(materialChart.chart.playable && raster.draw(materialChart.chart,L"01",pixels.data()) && pixels[64]==0xff0000ff,"MATERIALSBMP did not reach decoded image");
-        BgaSwitchState animation;std::array<bool,16> keys{};keys[1]=true;animation.press(bga.chart,1,0);
+        BgaSwitchState animation;std::array<bool,bms::maxLanes> keys{};keys[1]=true;animation.press(bga.chart,1,0);
         check(animation.frame(bga.chart,.11,keys).id==L"02" && animation.frame(bga.chart,.41,keys).id.empty(),"SWBGA key animation timing wrong");
         BgaVideoLayers videos;videos.prepare(bga.chart,32,32);
         auto first=videos.frame(bga.chart,0,4,32,32,true);check(first && first->pixels.front()==0xffff0000,"alphabetic BMP video did not start on event");

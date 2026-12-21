@@ -5,7 +5,8 @@
 namespace soluthm::skin {
 // Per-key timers cover 1P (base+0..9) and 2P (base+10..19): bomb 50, hold 70, key on 100, key off 120,
 // HCN active 250 and HCN damage 270. Then fade-out 2, failed 3, 2P judge 47, full combo 48,
-// rhythm 140, end of notes 143 and start input 1 (decide screen).
+// rhythm 140, end of notes 143 and start input 1 (decide screen). 24KEY keys from the tenth on have ranges of
+// their own (base+10..26): bomb 1000, hold 1200, key on 1400, key off 1600, HCN active 1800 and damage 2000.
 inline constexpr std::array beatorajaTimerIds{40,41,46,42,44,240,243,446,
     50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,
     70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,
@@ -16,10 +17,16 @@ inline constexpr std::array beatorajaTimerIds{40,41,46,42,44,240,243,446,
     2,3,47,48,140,141,143,1,10,11,12,13,14,21,22,23,24,25,26,31,32,33,34,35,36,
     172,173,174, // internet ranking request: begun, answered, failed
     348,349,350, // play: the score reached A, AA, AAA (6/9, 7/9, 8/9 of all notes)
+    1010,1011,1012,1013,1014,1015,1016,1017,1018,1019,1020,1021,1022,1023,1024,1025,1026,
+    1210,1211,1212,1213,1214,1215,1216,1217,1218,1219,1220,1221,1222,1223,1224,1225,1226,
+    1410,1411,1412,1413,1414,1415,1416,1417,1418,1419,1420,1421,1422,1423,1424,1425,1426,
+    1610,1611,1612,1613,1614,1615,1616,1617,1618,1619,1620,1621,1622,1623,1624,1625,1626,
+    1810,1811,1812,1813,1814,1815,1816,1817,1818,1819,1820,1821,1822,1823,1824,1825,1826,
+    2010,2011,2012,2013,2014,2015,2016,2017,2018,2019,2020,2021,2022,2023,2024,2025,2026,
     19010,19011, // BMZ play: the last scratch / key judgement (FAST / SLOW SEPARATION)
     19068}; // BMZ play: a BPM CHANGE PREVIEW began (restarts for each change)
 // Timer id -> index into beatorajaTimerIds (-1 when unknown); the first occurrence wins, as std::find did.
-inline constexpr int beatorajaTimerIdLimit=447;
+inline constexpr int beatorajaTimerIdLimit=2027;
 inline constexpr auto beatorajaTimerIndices=[]{
     std::array<short,beatorajaTimerIdLimit> slots{};
     slots.fill(-1);

@@ -82,24 +82,27 @@ ChartPreview gatherChartPreview(const std::filesystem::path& path, std::vector<i
     out.branches = chart.randomBranches;
     const ChartBeats beats(chart);
 
+    // 24KEY: the two wheel lanes, then the keys in piano colours.
     // Scratch red, odd keys white, even keys blue. The second player's scratch is on the right.
     const bool popn = chart.mode == bms::ChartMode::PopnNine;
     const bool doubles = chart.mode == bms::ChartMode::TenKey || chart.mode == bms::ChartMode::FourteenKey;
     const int keys = chart.mode == bms::ChartMode::FiveKey || chart.mode == bms::ChartMode::TenKey ? 5 : 7;
+    const bool piano = chart.mode == bms::ChartMode::Keyboard24;
     std::vector<int> order;
-    for (int lane = 0; lane < (popn ? 9 : keys + 1); ++lane) order.push_back(lane);
+    if (piano) order = {24, 25};
+    for (int lane = 0; lane < (piano ? 24 : popn ? 9 : keys + 1); ++lane) order.push_back(lane);
     if (doubles) {
         for (int lane = 9; lane <= 8 + keys; ++lane) order.push_back(lane);
         order.push_back(8);
     }
-    std::array<int, 16> column;
+    std::array<int, bms::maxLanes> column;
     column.fill(-1);
     for (const int lane : order) {
         if (doubles && lane == 9) out.lanesWidth += 12; // between the two players
-        const bool scratch = !popn && lane % 8 == 0;
-        const bool odd = (popn ? lane + 1 : lane % 8) % 2 == 1;
+        const bool scratch = piano ? lane >= 24 : !popn && lane % 8 == 0;
+        const bool odd = piano ? !bms::LaneLayout::blackKey(lane) : (popn ? lane + 1 : lane % 8) % 2 == 1;
         column[static_cast<std::size_t>(lane)] = static_cast<int>(out.lanes.size());
-        out.lanes.push_back({out.lanesWidth, scratch ? 52 : 34,
+        out.lanes.push_back({out.lanesWidth, piano ? 22 : scratch ? 52 : 34,
             scratch ? RGB(235, 60, 60) : odd ? RGB(240, 240, 240) : RGB(70, 135, 255),
             scratch ? RGB(52, 24, 24) : odd ? RGB(44, 44, 44) : RGB(24, 32, 56)});
         out.lanesWidth += out.lanes.back().width;

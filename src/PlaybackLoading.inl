@@ -22,7 +22,7 @@ void indexLaneNotes(const bms::Chart& chart) {
     gLongNoteIndex = {};
     for (auto& indices : gLaneNoteIndices) indices.clear();
     for (size_t i = 0; i < chart.notes.size(); ++i)
-        if (chart.notes[i].lane >= 0 && chart.notes[i].lane < 16)
+        if (chart.notes[i].lane >= 0 && chart.notes[i].lane < bms::maxLanes)
             gLaneNoteIndices[static_cast<size_t>(chart.notes[i].lane)].push_back(i);
 }
 

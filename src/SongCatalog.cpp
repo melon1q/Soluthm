@@ -75,6 +75,7 @@ std::wstring modeName(ChartMode mode) {
     case ChartMode::TenKey: return L"TenKey";
     case ChartMode::FourteenKey: return L"FourteenKey";
     case ChartMode::PopnNine: return L"PopnNine";
+    case ChartMode::Keyboard24: return L"Keyboard24";
     case ChartMode::Other: return L"Other";
     default: return L"Unknown";
     }

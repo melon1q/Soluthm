@@ -9,18 +9,25 @@ struct LaneLayout {
     int fieldX{}, keyWidth = defaultKeyWidth, scratchWidth = defaultScratchWidth;
     int keys = 7, players = 1;
     bool popn{};
-    int laneCount() const {return popn?9:players==2?16:keys+1;}
+    // 24K: two octaves of keys (lanes 0..23, C to B) with the wheel's two lanes (24, 25) on their left.
+    bool keyboard{};
+    static constexpr int maxLanes = 26; // bms::maxLanes
+    static constexpr bool blackKey(int lane) {const int note=lane%12;return note==1||note==3||note==6||note==8||note==10;}
+    int laneCount() const {return keyboard?26:popn?9:players==2?16:keys+1;}
     // Lane numbers are logical (parser/judgement); position is the left-to-right screen order.
     // DP draws the second player's scratch on the right edge: SC 1-7 | 1-7 SC.
     int laneAt(int position) const {
+        if(keyboard)return position<0||position>=26?position:position<2?24+position:position-2;
         if(popn||players!=2||position<8||position>15)return position;
         return position==15?8:position+1;
     }
     int position(int lane) const {
+        if(keyboard)return lane<0||lane>=26?lane:lane>=24?lane-24:lane+2;
         if(popn||players!=2||lane<8||lane>15)return lane;
         return lane==8?15:lane-1;
     }
     int width(int lane) const {
+        if(keyboard)return lane<0||lane>=26?0:lane>=24?scratchWidth:blackKey(lane)?evenKeyWidth(keyWidth):keyWidth;
         if(popn)return keyWidth;
         const int key=lane%8;
         if(key>keys)return 0;
@@ -33,6 +40,7 @@ struct LaneLayout {
     // or -1 if there is none (leftmost lane, or a lane that is not shown).
     int separatorIndex(int lane) const {
         if(width(lane)<=0||position(lane)<=0)return -1;
+        if(keyboard)return lane==0||lane==12?0:-1; // the wheel's edge and the octave
         if(popn)return position(lane)-1<6?position(lane)-1:6;
         if(players==2&&lane>=8)return lane==8?0:lane-9;
         return lane-1;
@@ -41,6 +49,7 @@ struct LaneLayout {
     // PMS has no scratch: its nine buttons mirror around the center button.
     int colorSlot(int lane) const {
         if(popn){static constexpr int slots[9]{1,2,3,4,0,4,3,2,1};return lane>=0&&lane<9?slots[lane]:1;}
+        if(keyboard)return lane>=24?0:blackKey(lane)?2:1;
         return lane%8;
     }
 };

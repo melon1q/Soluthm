@@ -4,13 +4,14 @@
 
 namespace bms {
 
-// Index into KeyProfiles for a chart mode (5K, 7K, PMS 9K, 10K, 14K).
+// Index into KeyProfiles for a chart mode (5K, 7K, PMS 9K, 10K, 14K, 24K).
 inline int keyProfileIndex(ChartMode mode) {
     switch (mode) {
     case ChartMode::FiveKey: return 0;
     case ChartMode::PopnNine: return 2;
     case ChartMode::TenKey: return 3;
     case ChartMode::FourteenKey: return 4;
+    case ChartMode::Keyboard24: return 5;
     default: return 1;
     }
 }
@@ -63,6 +64,7 @@ inline int keyProfileCaptureSlot(int profile, int index) {
 }
 // Short Korean label of a profile slot for capture prompts, e.g. "2P 3번 건반", "1P 스크래치", "5번 버튼".
 inline std::wstring keyProfileSlotName(int profile, int slot) {
+    if (profile == 5) return slot < 24 ? std::to_wstring(slot + 1) + L"번 건반" : slot == 24 ? L"휠 위" : L"휠 아래";
     const bool dual = profile == 3 || profile == 4;
     const int side = dual ? slot / (profile == 4 ? 8 : 6) : 0;
     const int local = dual ? slot % (profile == 4 ? 8 : 6) : slot;
@@ -72,12 +74,14 @@ inline std::wstring keyProfileSlotName(int profile, int slot) {
 }
 
 // Gear mode index used by skins (see skin/GearMode.h): 0 = 7K, 1 = 5K, 2 = 10K, 3 = 14K, 4 = PMS.
+// 24KEY is 5, past gearModeCount: no skin has a gear for it.
 inline int gearModeIndex(ChartMode mode) {
     switch (mode) {
     case ChartMode::FiveKey: return 1;
     case ChartMode::TenKey: return 2;
     case ChartMode::FourteenKey: return 3;
     case ChartMode::PopnNine: return 4;
+    case ChartMode::Keyboard24: return 5;
     default: return 0;
     }
 }
@@ -85,7 +89,7 @@ inline int gearModeIndex(ChartMode mode) {
 // Controller slots use DP numbering (0 = 1P scratch, 1-7 = 1P keys, 8 = 2P scratch, 9-15 = 2P keys).
 // Returns the chart lane that slot drives in this mode, or -1 if the slot is unused.
 inline int controllerSlotLane(ChartMode mode, int slot) {
-    if (slot < 0 || slot > 15) return -1;
+    if (slot < 0 || slot > 15 || mode == ChartMode::Keyboard24) return -1; // 24KEY is keyboard only
     if (mode == ChartMode::PopnNine) {
         // PMS has no scratch: 1P keys 1-7 -> lanes 0-6, 2P keys 1-2 -> lanes 7-8.
         if (slot >= 1 && slot <= 7) return slot - 1;

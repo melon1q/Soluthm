@@ -34,6 +34,10 @@ inline std::vector<int> chartKeyLanes(const Chart& chart, bool scratch) {
         for (int lane = 0; lane < 9; ++lane) lanes.push_back(lane);
         return lanes;
     }
+    if (chart.mode == ChartMode::Keyboard24) { // the wheel is not a key
+        for (int lane = 0; lane < 24; ++lane) lanes.push_back(lane);
+        return lanes;
+    }
     int keys = 0, sides = 1;
     switch (chart.mode) {
     case ChartMode::FiveKey: keys = 5; break;
@@ -63,10 +67,10 @@ inline int applyExtraNotes(Chart& chart, int depth) {
     const auto lanes = chartKeyLanes(chart, false);
     if (!depth || lanes.empty() || chart.bgm.empty()) return 0;
     struct Span { double start, end; };
-    std::array<std::vector<Span>, 16> busy;
-    std::array<double, 16> longest{};
+    std::array<std::vector<Span>, maxLanes> busy;
+    std::array<double, maxLanes> longest{};
     const auto occupy = [&](int lane, double start, double end) {
-        if (lane < 0 || lane >= 16) return;
+        if (lane < 0 || lane >= maxLanes) return;
         auto& list = busy[static_cast<std::size_t>(lane)];
         const Span span{start - extraNoteGapSeconds, end + extraNoteGapSeconds};
         list.insert(std::upper_bound(list.begin(), list.end(), span.start,

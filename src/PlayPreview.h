@@ -2,8 +2,8 @@
 struct PlayPreview {
  using Clock=std::chrono::steady_clock;
  Clock::time_point epoch=Clock::now(),last=epoch;bool requested{};
- // group covers every lane a layout can have (DP: 16); held tracks only the 8 1P input lanes.
- static constexpr int kLanes=16;
+ // group covers every lane a layout can have (24K: 26); held tracks only the 8 1P input lanes.
+ static constexpr int kLanes=bms::maxLanes;
  std::array<bool,kLanes> group{};std::array<bool,8> held{};
  void extract(const bms::Chart& chart){
   group.fill(false);double first=std::numeric_limits<double>::infinity();

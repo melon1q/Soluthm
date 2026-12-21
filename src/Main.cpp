@@ -532,6 +532,7 @@ CompositionPresenter gCompositionPresenter;
 std::filesystem::path gLr2PlayFile;
 std::filesystem::path gLr2Play5File; // 5KEY charts; gLr2PlayFile is for 7KEY.
 std::filesystem::path gLr2Play14File,gLr2Play10File,gLr2Play9File;
+std::filesystem::path gLr2Play24File; // a beatoraja 24KEY play skin (type 16); LR2 has none
 std::filesystem::path gLr2Play7BattleFile,gLr2Play5BattleFile; // DP option BATTLE; without one the 14/10KEY skin plays it.
 std::filesystem::path gLr2DecideFile;
 std::filesystem::path gLr2ResultFile;
@@ -546,7 +547,7 @@ bool lr2SlotActive(const std::filesystem::path& file) {return !file.empty()&&!be
 // Key mode whose play slot decides the Beatoraja play skin: the last chart started, 7KEY before any.
 bms::ChartMode gBeatorajaPlayMode=bms::ChartMode::SevenKey;
 bool gBeatorajaPlayBattle{}; // That chart was started with BATTLE.
-// Beatoraja play type of a chart (0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY), -1 for others.
+// Beatoraja play type of a chart (0 7KEY, 1 5KEY, 2 14KEY, 3 10KEY, 4 9KEY, 16 24KEY), -1 for others.
 int beatorajaKeyMode(bms::ChartMode mode) {
     switch(mode){
     case bms::ChartMode::SevenKey:return 0;
@@ -554,15 +555,23 @@ int beatorajaKeyMode(bms::ChartMode mode) {
     case bms::ChartMode::FourteenKey:return 2;
     case bms::ChartMode::TenKey:return 3;
     case bms::ChartMode::PopnNine:return 4;
+    case bms::ChartMode::Keyboard24:return 16;
     default:return -1;
     }
 }
-// Beatoraja per-key timer slot of an engine lane: side*10 + key (0 scratch, 1..9 keys); add it to the
-// 1P base id (bomb 50, hold 70, key on 100, key off 120, HCN 250/270). -1 when the lane has no slot.
+// Beatoraja per-key timer slot of an engine lane: side*10 + key (0 scratch, 1..9 keys), or 1..26 in 24KEY;
+// beatorajaKeyTimer turns it into a timer id. -1 when the lane has no slot.
 int beatorajaTimerSlot(int lane) {
+    if(gBeatorajaPlayMode==bms::ChartMode::Keyboard24)return lane>=0&&lane<26?lane+1:-1;
     if(lane<0||lane>=16)return -1;
     if(gBeatorajaPlayMode==bms::ChartMode::PopnNine)return lane<9?lane+1:-1;
     return lane<8?lane:10+(lane-8);
+}
+// The timer of a slot, by the 1P base id (bomb 50, hold 70, key on 100, key off 120, HCN 250/270). The 24KEY keys
+// from the tenth on have a range of their own (1010-1026 bomb, then 1210, 1410, 1610, 1810, 2010).
+int beatorajaKeyTimer(int base,int slot) {
+    if(gBeatorajaPlayMode!=bms::ChartMode::Keyboard24||slot<10)return base+slot;
+    return slot+(base==50?1000:base==70?1200:base==100?1400:base==120?1600:base==250?1800:2000);
 }
 std::filesystem::path gLr2SkinSelectFile;
 std::filesystem::path gLr2KeyConfigFile;
@@ -583,7 +592,7 @@ std::shared_ptr<const bms::ReplayData> gLr2SelectFadeReplay;
 extern bool gLr2SelectActive;
 void loadLr2Result();
 bool lr2DecideShowing();
-std::array<std::wstring,16> gLr2RuntimeErrors; // by screen type
+std::array<std::wstring,17> gLr2RuntimeErrors; // by screen type
 // The LR2 picture that fills the gap while the GPU output is rebuilt between LR2 screens.
 soluthm::Lr2FrameHold gLr2FrameHold;
 struct Lr2SceneLoad {
@@ -633,7 +642,7 @@ unsigned gLr2PlayWidth{},gLr2PlayHeight{};
 std::unique_ptr<soluthm::skin::lr2::PreviewScene> gLr2PlayScene;
 struct Lr2PlayState {
     // Indexed by Soluthm lane.
-    std::array<double,16> keyOn{},keyOff{},bomb{};
+    std::array<double,bms::maxLanes> keyOn{},keyOff{},bomb{};
     std::array<int,5> counts{};
     std::vector<double> measurePositions;
     std::vector<float> visibleMeasures;
@@ -1177,7 +1186,7 @@ const wchar_t* activeGaugeModeText() {
     return grooveGaugeModeName(shownGaugeMode());
 }
 std::array<UINT, 8> gLaneKeys = DEFAULT_KEYS;
-std::array<UINT, 16> gPendingLaneKeys{};
+std::array<UINT, bms::maxLanes> gPendingLaneKeys{};
 bms::KeyProfiles gKeyProfiles;int gBindingMode=1;
 int gCaptureLane{};
 size_t gMissScanIndex{};
@@ -1195,11 +1204,11 @@ struct LongNoteIndex {
     std::vector<Entry> entries;
 };
 LongNoteIndex gLongNoteIndex;
-std::array<std::vector<size_t>, 16> gLaneNoteIndices;
+std::array<std::vector<size_t>, bms::maxLanes> gLaneNoteIndices;
 std::vector<bool> gMineHit;
-std::array<bool, 16> gPressed{};
-std::array<bool,16> gKeyboardPressed{};
-std::array<bool,16> gControllerPressed{};
+std::array<bool, bms::maxLanes> gPressed{};
+std::array<bool,bms::maxLanes> gKeyboardPressed{};
+std::array<bool,bms::maxLanes> gControllerPressed{};
 bms::controller::Device gController;
 bool gControllerConfiguring=false;
 // START / SELECT, scratch and keys of the controller go to the control layer (ControlHost.inl).
@@ -1210,7 +1219,7 @@ constexpr int ID_SHOW_WELCOME=1319;
 constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
 int gControllerPollingRate = bms::controller::defaultPollingRate;
 void restartControllerPolling();
-std::array<LongNoteHold, 16> gHolds{};
+std::array<LongNoteHold, bms::maxLanes> gHolds{};
 std::wstring gJudgementText;
 bool gJudgementRainbow = false;
 int gSkinJudgementGrade=-1;
@@ -1232,7 +1241,7 @@ template<std::size_t N> void countBeatorajaBucket(std::vector<std::array<int,N>>
 }
 int gBeatorajaJudgeOffsetMs=0;
 int gBeatorajaPerfectSide=0;                             // BMZ number 19170: the shown PGREAT was 1 FAST, 2 SLOW, 0 neither
-std::array<int,20> gBeatorajaKeyJudge{};                 // beatoraja 500-519: each key's last judgement
+std::array<int,37> gBeatorajaKeyJudge{};                 // beatoraja 500-519, then 1510-1526 (24KEY): each key's last judgement
 std::array<std::array<int,10>,2> gBeatorajaLaneMap{};    // BMZ numbers 450-469: the lane option's arrangement, 1P and 2P
 bms::TimingStats gTimingStats; // this play's timing errors, for the result line
 double gBeatorajaDurationMs=0,gBeatorajaDurationWithoutCoverMs=0;
@@ -1959,10 +1968,15 @@ bool startPlayAudio(double seconds, std::wstring& error) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 // A key's last judgement as beatoraja numbers it: 1 PGREAT, then early / late pairs from GREAT 2/3 to the empty
 // POOR 10/11 (grade 5). A press that judged nothing (grade -1) goes back to 0.
-void setBeatorajaKeyJudge(int lane,int grade,bool early) {
+// Its place in gBeatorajaKeyJudge: the slot, except that 24KEY's keys from the tenth on follow 500-519.
+int beatorajaKeyJudgeIndex(int lane) {
     const int slot=beatorajaTimerSlot(lane);
-    if(gGhostPass||slot<0||slot>=static_cast<int>(gBeatorajaKeyJudge.size()))return;
-    gBeatorajaKeyJudge[static_cast<std::size_t>(slot)]=grade<0?0:grade==0?1:grade*2+(early?0:1);
+    return gBeatorajaPlayMode==bms::ChartMode::Keyboard24&&slot>=10?slot+10:slot;
+}
+void setBeatorajaKeyJudge(int lane,int grade,bool early) {
+    const int index=beatorajaKeyJudgeIndex(lane);
+    if(gGhostPass||index<0||index>=static_cast<int>(gBeatorajaKeyJudge.size()))return;
+    gBeatorajaKeyJudge[static_cast<std::size_t>(index)]=grade<0?0:grade==0?1:grade*2+(early?0:1);
 }
 #endif
 void setJudgement(const std::wstring& text, COLORREF color, bool emptyPoor=false) {
@@ -2136,7 +2150,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // A press sets its own side right after this; a note left to pass is late.
     setBeatorajaKeyJudge(gBeatorajaJudgementLane,static_cast<int>(judgement),false);
-    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0?243:240,true,true);
+    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0&&gBeatorajaPlayMode!=bms::ChartMode::Keyboard24?243:240,true,true);
     if(judgement<=TimingJudgement::Good)setBeatorajaSkinTimer(446,true,true);
 #endif
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -2166,7 +2180,7 @@ void showEmptyPoor(double signedOffset) {
     gTimingHint=gTimingHintCondition==3 ? 0 : early ? -1 : 1;
     gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0?243:240,true,true);
+    setBeatorajaSkinTimer(gBeatorajaJudgementLane==0&&gBeatorajaPlayMode!=bms::ChartMode::Keyboard24?243:240,true,true);
     if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile)) {
         (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=0;
         gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=early?1:2;
@@ -2197,10 +2211,12 @@ void setSeparatedTimingHint(int lane) {
 }
 
 void lr2JudgeLane(std::size_t lane) {
-    gJudgedSide=lane>=8?1:0;
+    const bool keyboard=gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())&&
+        gCharts[static_cast<std::size_t>(gActiveChartIndex)].mode==bms::ChartMode::Keyboard24;
+    gJudgedSide=lane>=8&&!keyboard?1:0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gBeatorajaJudgementLane=static_cast<int>(lane);
-    gLr2Play.judgeSide=soluthm::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
+    gLr2Play.judgeSide=keyboard?0:soluthm::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
 #endif
 }
 void addPlayCombo(unsigned count) {gFeedback.addCombo(count);gBattleTally.addCombo(gJudgedSide,count);}
@@ -2231,7 +2247,7 @@ void resolveHold(size_t lane,HoldResult result) {
     } else {if(result==HoldResult::PGreat)addPlayCombo(1);showHoldJudgement(result,2);}
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // Let go too soon: the late side showTimingJudgement noted becomes the early one.
-    if(const int slot=beatorajaTimerSlot(static_cast<int>(lane));result!=HoldResult::PGreat&&beforeTail&&!gGhostPass&&slot>=0)
+    if(const int slot=beatorajaKeyJudgeIndex(static_cast<int>(lane));result!=HoldResult::PGreat&&beforeTail&&!gGhostPass&&slot>=0)
         if(auto& judged=gBeatorajaKeyJudge[static_cast<std::size_t>(slot)];judged>1)judged&=~1;
 #endif
 }
@@ -3858,6 +3874,7 @@ std::optional<soluthm::skin::lr2::ScreenType> lr2PlayScreen(bms::ChartMode mode,
         case bms::ChartMode::FourteenKey: return ScreenType::Play14Key;
         case bms::ChartMode::TenKey: return ScreenType::Play10Key;
         case bms::ChartMode::PopnNine: return ScreenType::Play9Key;
+        case bms::ChartMode::Keyboard24: return ScreenType::Play24Key;
         default: return std::nullopt;
     }
 }
@@ -3868,6 +3885,7 @@ std::filesystem::path& lr2PlayFile(soluthm::skin::lr2::ScreenType screen) {
         case ScreenType::Play14Key: return gLr2Play14File;
         case ScreenType::Play10Key: return gLr2Play10File;
         case ScreenType::Play9Key: return gLr2Play9File;
+        case ScreenType::Play24Key: return gLr2Play24File;
         case ScreenType::Play7Battle: return gLr2Play7BattleFile;
         case ScreenType::Play5Battle: return gLr2Play5BattleFile;
         default: return gLr2PlayFile;
@@ -3886,7 +3904,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;
     const auto screen=lr2PlayScreen(chart.mode,battle);
-    if(!screen)return;
+    if(!screen||*screen==ScreenType::Play24Key)return; // only beatoraja skins have a 24KEY play screen
     const auto& skinFile=lr2PlayFile(*screen);
     if(!lr2SlotActive(skinFile))return;
     if(!gCompositionEnabled) {
@@ -6400,9 +6418,8 @@ soluthm::skin::BeatorajaGraphImage bakeBeatorajaNotesGraph(const bms::Chart& cha
         if(notes.size()<=bucket)notes.resize(bucket+1);
         ++notes[bucket][kind];
     };
-    const bool popn=chart.mode==bms::ChartMode::PopnNine;
     for(const auto& note:chart.notes){
-        const std::size_t base=!popn&&note.lane%8==0?0:3;
+        const std::size_t base=bms::isScratchLane(chart,note.lane)?0:3;
         if(note.longNote()){add(note.timeSeconds,base+1);add(note.timeSeconds+note.lengthSeconds,base);}
         else add(note.timeSeconds,base+2);
     }
@@ -6517,7 +6534,7 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
             data.notes=bakeBeatorajaNotesGraph(chart,rev);
             data.bpm=bakeBeatorajaBpmGraph(chart,mainBpm,rev);
             for(const auto& note:chart.notes){
-                const bool scratch=chart.mode!=bms::ChartMode::PopnNine&&note.lane%8==0;
+                const bool scratch=bms::isScratchLane(chart,note.lane);
                 ++data.counts[static_cast<std::size_t>(scratch?note.longNote()?3:2:note.longNote()?1:0)];
             }
             data.counts[4]=static_cast<int>(chart.mines.size());
@@ -6552,9 +6569,8 @@ const std::array<int,5>& beatorajaNoteKinds(const bms::Chart& chart) {
     static std::uint64_t countedChart=0;static std::array<int,5> kinds{};
     if(const auto chartKey=beatorajaChartKey(chart);countedChart!=chartKey){countedChart=chartKey;
         kinds={};
-        const bool popn=chart.mode==bms::ChartMode::PopnNine;
         for(const auto& note:chart.notes){
-            const bool scratch=!popn&&note.lane%8==0;
+            const bool scratch=bms::isScratchLane(chart,note.lane);
             if(note.longNote())++kinds[scratch?3:1];else if(scratch)++kinds[2];else ++kinds[0];
         }
         kinds[4]=static_cast<int>(chart.mines.size());
@@ -6798,14 +6814,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         if(screen==ScreenKind::Play) {
             if(gSkinApplication.isBeatoraja()) {
                 BeatorajaPlayState state;if(gCourse.active()){state.courseStage=int(gCourse.stage());state.courseFinal=gCourse.finalStage();}
-                switch(chart.mode){
-                case bms::ChartMode::SevenKey:state.keyMode=0;break;
-                case bms::ChartMode::FiveKey:state.keyMode=1;break;
-                case bms::ChartMode::FourteenKey:state.keyMode=2;break;
-                case bms::ChartMode::TenKey:state.keyMode=3;break;
-                case bms::ChartMode::PopnNine:state.keyMode=4;break;
-                default:break;
-                }
+                state.keyMode=beatorajaKeyMode(chart.mode);
                 state.gaugeType=beatorajaGaugeType(shownGaugeMode());
                 state.difficulty=chart.difficulty;
                 state.autoplay=gAutoplay;state.paused=gPaused;state.replay=replaying();
@@ -6838,15 +6847,15 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 if(gBeatorajaLastGauge>=0&&state.gauge>gBeatorajaLastGauge)gSkinApplication.setBeatorajaTimer(42,true,true);
                 gSkinApplication.setBeatorajaTimer(44,state.gauge>=100);
                 gBeatorajaLastGauge=state.gauge;
-                for(int lane=0;lane<16;++lane){
+                for(int lane=0;lane<bms::maxLanes;++lane){
                     const int slot=beatorajaTimerSlot(lane);
                     if(slot<0)continue;
                     const auto& hold=gHolds[lane];
                     const bool held=gPlaying&&hold.active();
                     const bool hcn=held&&hold.noteIndex()<chart.notes.size()&&chart.notes[hold.noteIndex()].mode==bms::LongNoteMode::HCN;
-                    gSkinApplication.setBeatorajaTimer(70+slot,held);
-                    gSkinApplication.setBeatorajaTimer(250+slot,hcn&&gPressed[lane]);
-                    gSkinApplication.setBeatorajaTimer(270+slot,hcn&&!gPressed[lane]);
+                    gSkinApplication.setBeatorajaTimer(beatorajaKeyTimer(70,slot),held);
+                    gSkinApplication.setBeatorajaTimer(beatorajaKeyTimer(250,slot),hcn&&gPressed[lane]);
+                    gSkinApplication.setBeatorajaTimer(beatorajaKeyTimer(270,slot),hcn&&!gPressed[lane]);
                 }
                 // BMZ BPM CHANGE PREVIEW, only for a skin that asks for it: 19062 -> 19061, options 19064-19066 and
                 // timer 19068, restarted for each change that comes within the skin's lead time.
@@ -6869,7 +6878,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 captureBeatorajaAverageError(provider);
                 provider.setBeatorajaHostNumber(19170,gBeatorajaPerfectSide);
                 for(std::size_t key=0;key<gBeatorajaKeyJudge.size();++key)
-                    provider.setBeatorajaHostNumber(500+static_cast<int>(key),gBeatorajaKeyJudge[key]);
+                    provider.setBeatorajaHostNumber(static_cast<int>(key<20?500+key:1490+key),gBeatorajaKeyJudge[key]);
             }
             // Last tempo at or before the playhead (the first one if none has started yet).
             const auto after=std::upper_bound(chart.tempos.begin(),chart.tempos.end(),gPlayhead,

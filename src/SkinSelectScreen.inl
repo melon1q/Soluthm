@@ -208,7 +208,7 @@ std::vector<std::filesystem::path> skinThemeRoots() { return {gLr2SkinRoot, gLr2
 bool themeFills(soluthm::skin::lr2::ScreenType type) {
     return static_cast<int>(type) <= static_cast<int>(soluthm::skin::lr2::ScreenType::Result) ||
         type == soluthm::skin::lr2::ScreenType::CourseResult || type == soluthm::skin::lr2::ScreenType::SkinSelect ||
-        type == soluthm::skin::lr2::ScreenType::KeyConfig;
+        type == soluthm::skin::lr2::ScreenType::KeyConfig || type == soluthm::skin::lr2::ScreenType::Play24Key;
 }
 std::vector<std::wstring> skinThemes() {
     auto names = soluthm::skin::lr2::themeNames(gLr2Skins, skinThemeRoots());

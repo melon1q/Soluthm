@@ -211,6 +211,7 @@ std::wstring BmsParser::modeLabel(ChartMode mode) {
     case ChartMode::TenKey: return L"10키";
     case ChartMode::FourteenKey: return L"14키";
     case ChartMode::PopnNine: return L"PMS 9키";
+    case ChartMode::Keyboard24: return L"24키";
     case ChartMode::Other: return L"기타";
     default: return L"판별 불가";
     }

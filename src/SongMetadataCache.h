@@ -70,12 +70,14 @@ class SongMetadataCache {
         if(lnMode<1||lnMode>3||declared<0||declared>1)throw std::runtime_error("invalid LN mode");
         c.longNoteMode=static_cast<LongNoteMode>(lnMode);
         c.explicitLnMode=declared!=0;
-        if(!f||mode<0||mode>int(ChartMode::Other)||!std::isfinite(c.initialBpm)||!std::isfinite(c.durationSeconds)||!std::isfinite(c.previewStartSeconds)||!std::isfinite(c.previewDurationSeconds)||c.durationSeconds<0||c.previewStartSeconds<0||c.previewDurationSeconds<0||c.durationSeconds>1e9||c.previewStartSeconds>1e9||c.previewDurationSeconds>1e9||play<0||play>1||partial<0||partial>1||defined<0||defined>1)throw std::runtime_error("invalid cache");
+        if(!f||mode<0||mode>int(ChartMode::Keyboard24)||!std::isfinite(c.initialBpm)||!std::isfinite(c.durationSeconds)||!std::isfinite(c.previewStartSeconds)||!std::isfinite(c.previewDurationSeconds)||c.durationSeconds<0||c.previewStartSeconds<0||c.previewDurationSeconds<0||c.durationSeconds>1e9||c.previewStartSeconds>1e9||c.previewDurationSeconds>1e9||play<0||play>1||partial<0||partial>1||defined<0||defined>1)throw std::runtime_error("invalid cache");
         c.mode=static_cast<ChartMode>(mode);c.playable=play!=0;c.partialLoad=partial!=0;c.previewStartDefined=defined!=0;
     }
+    // A bmson an older version could not read (24KEY charts were such) is parsed again instead of staying blocked.
+    static bool unreadableBmson(const Chart& c){return !c.playable&&toLower(c.path.extension().wstring())==L".bmson";}
 public:
     SongMetadataCache(const std::filesystem::path& root,uint64_t seed,const std::filesystem::path& storage={}):directory_(storage.empty()?root/L".soluthm-index":storage),sourceRoot_(root),seed_(seed){std::error_code ec;std::filesystem::create_directories(directory_,ec);}
-    bool load(const std::filesystem::path& p,Chart& out){try{Chart c;c.path=p;std::fstream f(entry(p),std::ios::binary|std::ios::in);if(!f)return false;transfer(f,c,false);c.catalogOnly=true;out=std::move(c);return true;}catch(...){return false;}}
+    bool load(const std::filesystem::path& p,Chart& out){try{Chart c;c.path=p;std::fstream f(entry(p),std::ios::binary|std::ios::in);if(!f)return false;transfer(f,c,false);if(unreadableBmson(c))return false;c.catalogOnly=true;out=std::move(c);return true;}catch(...){return false;}}
     std::vector<Chart> snapshot(const std::atomic_bool* cancel=nullptr){
         std::vector<Chart> out;std::error_code ec;
         for(std::filesystem::directory_iterator it(directory_,ec),end;!ec&&it!=end;it.increment(ec)){

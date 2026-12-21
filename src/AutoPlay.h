@@ -23,7 +23,7 @@ inline constexpr double autoPlayTapSeconds = 0.08;
 inline constexpr double autoPlayMineMarginSeconds = 0.002;
 
 inline std::vector<AutoPlayEvent> buildAutoPlayEvents(const Chart& chart, double tapSeconds = autoPlayTapSeconds) {
-    constexpr int lanes = 16;
+    constexpr int lanes = maxLanes;
     std::vector<std::vector<std::size_t>> laneNotes(lanes);
     std::vector<std::vector<double>> laneMines(lanes);
     for (std::size_t i = 0; i < chart.notes.size(); ++i) {

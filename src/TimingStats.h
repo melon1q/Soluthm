@@ -4,13 +4,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include "BmsParser.h"
 #include <string>
 
 namespace bms {
 struct TimingStats {
     static constexpr int binMs=5, bins=41;   // -100 .. +100 ms, the outer bins collect the rest
     std::array<int,bins> histogram{};
-    std::array<std::array<int,2>,16> lanes{}; // [lane][0 FAST, 1 SLOW]
+    std::array<std::array<int,2>,maxLanes> lanes{}; // [lane][0 FAST, 1 SLOW]
     double sum{}, sumSquares{}, sumAbsolute{};
     int count{};
     void reset(){*this={};}
@@ -19,7 +20,7 @@ struct TimingStats {
         ++count;sum+=errorMs;sumSquares+=errorMs*errorMs;sumAbsolute+=std::abs(errorMs);
         const int bin=std::clamp(int(std::lround(errorMs/binMs))+bins/2,0,bins-1);
         ++histogram[size_t(bin)];
-        if(lane>=0&&lane<16&&errorMs!=0)++lanes[size_t(lane)][errorMs<0?0:1];
+        if(lane>=0&&lane<maxLanes&&errorMs!=0)++lanes[size_t(lane)][errorMs<0?0:1];
     }
     double mean() const { return count?sum/count:0; }
     double meanAbsolute() const { return count?sumAbsolute/count:0; }
@@ -27,7 +28,7 @@ struct TimingStats {
     // The lane whose FAST/SLOW split leans furthest, with at least `minimum` timed notes; -1 if none.
     int mostUneven(int minimum=20) const {
         int best=-1;double lean=0;
-        for(int i=0;i<16;++i){
+        for(int i=0;i<maxLanes;++i){
             const int n=lanes[size_t(i)][0]+lanes[size_t(i)][1];
             if(n<minimum)continue;
             const double l=std::abs(lanes[size_t(i)][0]-lanes[size_t(i)][1])/double(n);

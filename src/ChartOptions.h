@@ -145,7 +145,8 @@ inline void applyStaticOptions(Chart& chart,uint64_t seed,std::vector<std::wstri
             for(auto& n:chart.notes)n.mode=chart.longNoteMode;
         }
     }
-    if(notes==L"double" || notes==L"dblcopy") {
+    const bool keyboard=chart.mode==ChartMode::Keyboard24; // no scratch at x%8==0, and its wheel is never shuffled
+    if((notes==L"double" || notes==L"dblcopy") && !keyboard) {
         const auto original=chart.notes;
         const int keys=chart.mode==ChartMode::FiveKey || chart.mode==ChartMode::TenKey?5:7;
         for(auto n:original)if(n.lane%8!=0) {n.lane=(n.lane/8)*8+(n.lane%keys)+1;chart.notes.push_back(std::move(n));}
@@ -155,12 +156,12 @@ inline void applyStaticOptions(Chart& chart,uint64_t seed,std::vector<std::wstri
         for(auto n:original){n.lane=n.lane==0?8:8+keys+1-n.lane;chart.notes.push_back(std::move(n));}
         chart.mode=keys==5?ChartMode::TenKey:ChartMode::FourteenKey;
     }
-    std::array<int,16> map{};std::iota(map.begin(),map.end(),0);
+    std::array<int,maxLanes> map{};std::iota(map.begin(),map.end(),0);
     const auto layout=chartLayout(chart,0,68,104);
     const bool across=random==L"all" || random==L"all+";
     for(int side=0;side<(across?1:layout.players);++side) {
         std::vector<int> keys;
-        for(int lane=0;lane<layout.laneCount();++lane)if(layout.width(lane)>0 && (across || layout.popn || lane/8==side) &&
+        for(int lane=0;lane<layout.laneCount();++lane)if(keyboard?lane<24:layout.width(lane)>0 && (across || layout.popn || lane/8==side) &&
             (layout.popn || lane%8!=0 || random==L"all+" || random==L"random+"))keys.push_back(lane);
         auto shuffled=keys;if(random==L"mirror")std::reverse(shuffled.begin(),shuffled.end());
         else if(random!=L"off")std::shuffle(shuffled.begin(),shuffled.end(),rng);

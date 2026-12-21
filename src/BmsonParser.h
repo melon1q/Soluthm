@@ -31,6 +31,7 @@ inline ParseResult parseBmson(const std::filesystem::path& path,const std::wstri
         const auto hint=info[L"mode_hint"].str(L"beat-7k");
         if(hint==L"beat-5k")c.mode=ChartMode::FiveKey;else if(hint==L"beat-10k")c.mode=ChartMode::TenKey;
         else if(hint==L"beat-14k")c.mode=ChartMode::FourteenKey;else if(hint==L"popn-9k")c.mode=ChartMode::PopnNine;
+        else if(hint==L"keyboard-24k")c.mode=ChartMode::Keyboard24;
         else if(hint==L"beat-7k" || hint.empty())c.mode=ChartMode::SevenKey;else throw std::runtime_error("unsupported bmson mode");
         int lnmode=static_cast<int>(info[L"ln_type"].num(1));c.explicitLnMode=info[L"ln_type"].num(0)>0;c.longNoteMode=static_cast<LongNoteMode>(std::clamp(lnmode,1,3));
         const auto asset=[&](const std::wstring& name) {
@@ -73,6 +74,7 @@ inline ParseResult parseBmson(const std::filesystem::path& path,const std::wstri
         const auto lane=[&](int x){
             if(x<=0)return -1;
             if(c.mode==ChartMode::PopnNine)return x<=9?x-1:-1;
+            if(c.mode==ChartMode::Keyboard24)return x<=maxLanes?x-1:-1; // keys 1-24, wheel up 25, wheel down 26
             const int keys=c.mode==ChartMode::FiveKey || c.mode==ChartMode::TenKey?5:7;
             const int side=(x-1)/(keys+1),local=(x-1)%(keys+1)+1;
             if(side>=(c.mode==ChartMode::TenKey || c.mode==ChartMode::FourteenKey?2:1))return -1;

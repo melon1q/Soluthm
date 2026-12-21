@@ -8,8 +8,8 @@
 namespace soluthm::independent_gauge {
 
 // SevenKeys, FiveKeys and Pms are beatoraja's GaugeProperty SEVENKEYS, FIVEKEYS and PMS (beatoraja chooses FIVEKEYS for
-// 5K and 10K, SEVENKEYS for 7K and 14K, PMS for 9K); BeatorajaLR2 and LR2oraja are the LR2 rules.
-enum class Profile { SevenKeys, BeatorajaLR2, LR2oraja, FiveKeys, Pms };
+// 5K and 10K, SEVENKEYS for 7K and 14K, PMS for 9K, KEYBOARD for 24K); BeatorajaLR2 and LR2oraja are the LR2 rules.
+enum class Profile { SevenKeys, BeatorajaLR2, LR2oraja, FiveKeys, Pms, Keyboard };
 enum class Kind {
     AssistEasy, Easy, Normal, Hard, ExHard, Hazard, Class, ExClass, ExHardClass
 };
@@ -21,7 +21,7 @@ public:
     bool configure(Profile profile, double total, std::size_t notes) noexcept {
         values_.fill(0.0f);
         ready_ = false;
-        if (static_cast<int>(profile) < 0 || static_cast<int>(profile) > static_cast<int>(Profile::Pms) ||
+        if (static_cast<int>(profile) < 0 || static_cast<int>(profile) > static_cast<int>(Profile::Keyboard) ||
             !std::isfinite(total) || total <= 0.0 || notes == 0) {
             return false;
         }
@@ -44,7 +44,7 @@ public:
         const auto e = static_cast<std::size_t>(event);
         if (!ready_ || e >= eventCount || !std::isfinite(rate) || rate < 0.0f) return;
         const auto& table = profile_ == Profile::SevenKeys ? sevenKeys : profile_ == Profile::FiveKeys ? fiveKeys :
-            profile_ == Profile::Pms ? pms : lr2;
+            profile_ == Profile::Pms ? pms : profile_ == Profile::Keyboard ? keyboard : lr2;
         for (std::size_t i = 0; i < count; ++i) {
             if (values_[i] <= 0.0f) continue;
             double delta = static_cast<double>(table[i][e]) * rate;
@@ -82,6 +82,7 @@ public:
         if (i >= 3) return 0.0f;
         if (profile_ == Profile::FiveKeys) return i == 0 ? 50.0f : 75.0f;
         if (profile_ == Profile::Pms) return i == 0 ? 65.0f : 85.0f;
+        if (profile_ == Profile::Keyboard) return i == 0 ? 50.0f : 70.0f;
         return i == 0 ? 60.0f : 80.0f;
     }
 
@@ -150,10 +151,21 @@ private:
         {{.15f, .12f, .03f, -3, -6, -6}},
         {{.15f, .06f, 0, -5, -10, -10}}
     }};
+    inline static constexpr Table keyboard{{
+        {{1, 1, .5f, -1, -2, -1}},
+        {{1, 1, .5f, -1, -3, -1}},
+        {{1, 1, .5f, -2, -4, -2}},
+        {{.2f, .2f, .1f, -4, -8, -4}},
+        {{.2f, .1f, 0, -6, -12, -6}},
+        {{.2f, .1f, 0, -100, -100, -100}},
+        {{.2f, .2f, .1f, -1.5f, -3, -1.5f}},
+        {{.2f, .2f, .1f, -3, -6, -3}},
+        {{.2f, .1f, 0, -5, -10, -5}}
+    }};
 
     bool lr2Rules() const noexcept { return profile_ == Profile::BeatorajaLR2 || profile_ == Profile::LR2oraja; }
     // The profiles whose HARD and EX-HARD recovery is capped by the chart's TOTAL (beatoraja LIMIT_INCREMENT).
-    bool beatorajaGain() const noexcept { return profile_ == Profile::SevenKeys || profile_ == Profile::Pms; }
+    bool beatorajaGain() const noexcept { return profile_ == Profile::SevenKeys || profile_ == Profile::Pms || profile_ == Profile::Keyboard; }
 
     static constexpr float minimum(std::size_t i) noexcept { return i < 3 ? 2.0f : 0.0f; }
 

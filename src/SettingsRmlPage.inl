@@ -129,7 +129,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
         gCompositionPresenter.lowLatency().status(latency::Mode::Reflex)!=latency::Status::SessionDisabled;
     gRmlSettingsPage.setEnabled("low-latency",reflexAvailable || gReflexRequested);
     for(int option=0;option<2;++option)gRmlSettingsPage.setClass("low-latency:"+std::to_string(option),"disabled",!(reflexAvailable || gReflexRequested));
-    gRmlSettingsPage.setOptions("key-mode",{{"0",settingsText("5키")},{"1",settingsText("7키")},{"2",settingsText("9키")},{"3",settingsText("10키")},{"4",settingsText("14키")}});
+    gRmlSettingsPage.setOptions("key-mode",{{"0",settingsText("5키")},{"1",settingsText("7키")},{"2",settingsText("9키")},{"3",settingsText("10키")},{"4",settingsText("14키")},{"5",settingsText("24키")}});
     gRmlSettingsPage.setValue("key-mode",std::to_string(gBindingMode));
     std::wstring summary;for(int i=0;i<bms::KeyProfiles::counts[gBindingMode];++i){summary+=keyName(gKeyProfiles.keys[gBindingMode][static_cast<size_t>(bms::keyProfileCaptureSlot(gBindingMode,i))])+((gBindingMode==3&&i==5)||(gBindingMode==4&&i==7)?L"  |  ":L"  ");}
     gRmlSettingsPage.setText("key-summary",settingsUtf8(summary));
@@ -214,7 +214,7 @@ bool showRmlSettingsPage() {
                 if(handleTableSetting(id,value))return;
                 if(handlePlayerSetting(id,value))return;
                 if(handleLauncherParitySetting(id,value))return;
-                if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,4);}catch(...){}syncRmlSettingsState();return;}
+                if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,bms::KeyProfiles::profileCount-1);}catch(...){}syncRmlSettingsState();return;}
                 if(id.starts_with("library-")) {
                     if(id=="library-sources"){try{gLibrarySourceSelection=std::stoull(value);}catch(...){}PostMessageW(gWindow,WM_LIBRARY_ACTION,7,0);return;}
                     if(gPlaying||gShowingResult||gLoading)return;

@@ -20,7 +20,7 @@ int keyLane(WPARAM key, LPARAM detail) {
 void pressLane(int lane, int autoNote = -1,int direction=0) {
     HUD_SCOPE(InputDown);
     const bool automatic = autoNote >= 0;
-    if (!gPlaying || gPracticeStandby || gAccuracyRestartPending || gNoInputBenchmark || autoPlayedLane(lane) != automatic || lane < 0 || lane > 15 || gPressed[static_cast<size_t>(lane)]) return;
+    if (!gPlaying || gPracticeStandby || gAccuracyRestartPending || gNoInputBenchmark || autoPlayedLane(lane) != automatic || lane < 0 || lane >= bms::maxLanes || gPressed[static_cast<size_t>(lane)]) return;
     if (replaying() != gReplayClock.has_value()) return; // While watching, only the recorded presses count.
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(lr2PlayEnding())return;
@@ -33,11 +33,11 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
     gPressed[static_cast<size_t>(lane)] = true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene) {gLr2Play.keyOn[lane]=gPlayhead;gLr2Play.keyOff[lane]=-1;}
-    if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(100+slot,true);setBeatorajaSkinTimer(120+slot,false);}
+    if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(beatorajaKeyTimer(100,slot),true);setBeatorajaSkinTimer(beatorajaKeyTimer(120,slot),false);}
 #endif
     lr2JudgeLane(static_cast<std::size_t>(lane));
     if(!gGhostPass)gBgaSwitch.press(chart,lane,gPlayhead);
-    if (lane == 0) gScratchDisc.update(gPlayhead, true);
+    if (lane == 0 && chart.mode != bms::ChartMode::Keyboard24) gScratchDisc.update(gPlayhead, true);
     gKeyBeams.setPressed(lane, true, gPlayhead);
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
     const auto& notes=chart.notes;
@@ -74,7 +74,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         gComboPop.start();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if((gLr2PlayScene||gGhostPass)&&grade<=TimingJudgement::Good)gLr2Play.bomb[lane]=gPlayhead;
-        if(const int slot=beatorajaTimerSlot(lane);slot>=0&&grade<=TimingJudgement::Good)setBeatorajaSkinTimer(50+slot,true,true);
+        if(const int slot=beatorajaTimerSlot(lane);slot>=0&&grade<=TimingJudgement::Good)setBeatorajaSkinTimer(beatorajaKeyTimer(50,slot),true,true);
 #endif
         if (!note.sampleId.empty()) playKeySound(note.sampleId);
         if (note.longNote()) {
@@ -136,7 +136,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
 // judged is false for a replayed lift: a key that came up without being judged.
 void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     HUD_SCOPE(InputUp);
-    if(lane<0||lane>=16||!gPressed[lane])return;
+    if(lane<0||lane>=bms::maxLanes||!gPressed[lane])return;
     if(gPlaying&&autoPlayedLane(lane)&&!automatic)return;
     if(gPlaying&&replaying()&&!gReplayClock)return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -161,14 +161,14 @@ void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     gPressed[lane]=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene) {gLr2Play.keyOff[lane]=gPlayhead;gLr2Play.keyOn[lane]=-1;}
-    if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(120+slot,true);setBeatorajaSkinTimer(100+slot,false);}
+    if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(beatorajaKeyTimer(120,slot),true);setBeatorajaSkinTimer(beatorajaKeyTimer(100,slot),false);}
 #endif
     if(lane==0)gScratchDisc.update(gPlayhead,false);
     gKeyBeams.setPressed(lane,false,gPlayhead);
     InvalidateRect(gWindow,nullptr,FALSE);
 }
 // A scratch lane has two keys (A / B): which of them are down, while gKeyboardPressed[lane] is set.
-std::array<unsigned char,16> gScratchKeys{};
+std::array<unsigned char,bms::maxLanes> gScratchKeys{};
 
 void reverseScratch(int lane){
     if(!gPlaying||gPaused||gActiveChartIndex<0||!gHolds[lane].bss()||!gHolds[lane].active()||(replaying()&&!gReplayClock))return;
@@ -276,7 +276,7 @@ void pollControllerInput() {
 void openControllerSettings() {
     if(gCapturingBindings)cancelKeyBindingCapture();
     gControllerConfiguring=true;
-    for(int lane=0;lane<16;++lane){gControllerPressed[lane]=false;if(!gKeyboardPressed[lane])releaseLaneInput(lane);}
+    for(int lane=0;lane<bms::maxLanes;++lane){gControllerPressed[lane]=false;if(!gKeyboardPressed[lane])releaseLaneInput(lane);}
     bms::controller::SettingsDialog dialog(gController,gSettingsWindow?gSettingsWindow:gWindow,gSettingsFile.wstring());
     dialog.show(gWindow);
     gControllerConfiguring=false;

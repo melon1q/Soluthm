@@ -98,7 +98,7 @@ void testRenderer(const std::filesystem::path& skin, const std::filesystem::path
     renderer.setGearState(raw);
     require(brightness(surface.render(renderer), 200, 760) < 100, "suppressed native gear is still drawn");
     // Key guide texts show the lane's bound key name in every mode.
-    auto labels = std::make_shared<std::array<std::string, 16>>();
+    auto labels = std::make_shared<std::array<std::string, 26>>();
     for (int lane = 0; lane < 16; ++lane) (*labels)[size_t(lane)] = "K" + std::to_string(lane);
     const auto labelled = [&](int mode, const char* id) {
         auto gear = state(mode);

@@ -60,11 +60,12 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
         value=(state.irOptions>>(std::find(irStateOptions.begin(),irStateOptions.end(),option)-irStateOptions.begin()))&1;break;
     case 605:case 607:value=false;break;
     // Not provided by Soluthm: battle result winner (352 1P WIN, 353 2P WIN, 354 DRAW), rival comparison
-    // (624 off, 625 on), random select bar (1030), 24KEY (1160/1161).
+    // (624 off, 625 on), random select bar (1030), 24KEY DOUBLE (1161).
     case 21:case 22:case 23:case 24:case 25:case 26:value=state.selectPanel==option-20;break;
     case 624:value=true;break;
     case 352:case 353:case 354:case 625:case 1030:
-    case 1160:case 1161:value=false;break;
+    case 1161:value=false;break;
+    case 1160:value=state.keyMode==16;break;
     case 80:value=!state.loaded;break;
     case 81:value=state.loaded;break;
     case 82:value=!state.replay;break;
@@ -394,7 +395,7 @@ int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept {
     if(ref==1902)return play||select?0:-1;
     if(ref==19170)return play?1:-1;
     if(ref>=450&&ref<470)return play||result?2+ref-450:-1;
-    if(beatorajaKeyJudgeRef(ref))return play?22+ref-500:-1;
+    if(beatorajaKeyJudgeRef(ref))return !play?-1:ref<1000?22+ref-500:71+ref-1510;
     if(ref>=1930&&ref<=1941)return select?42+ref-1930:-1;
     if(ref==1942)return select?69:-1;
     if(ref==372||ref==373)return play||result?54+ref-372:-1;

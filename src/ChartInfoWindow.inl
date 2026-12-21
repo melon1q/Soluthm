@@ -34,7 +34,7 @@ std::array<std::vector<ChartInfoSection>, 3> gatherChartInfo(std::size_t index) 
 
     std::array<std::size_t, 4> notes{}; // key, key long, scratch, scratch long
     for (const auto& note : chart.notes) {
-        const bool scratch = chart.mode != bms::ChartMode::PopnNine && note.lane % 8 == 0;
+        const bool scratch = bms::isScratchLane(chart, note.lane);
         ++notes[static_cast<std::size_t>(scratch ? note.longNote() ? 3 : 2 : note.longNote() ? 1 : 0)];
     }
     const auto tempo = calculateChartTempoSummary(chart);

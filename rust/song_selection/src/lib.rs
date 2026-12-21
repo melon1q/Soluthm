@@ -16,7 +16,7 @@ const BUFFER_TOO_SMALL: u32 = 5;
 const LENGTH_OVERFLOW: u32 = 6;
 const PANIC: u32 = 255;
 
-const MODE_OTHER: u32 = 6;
+const MODE_KEYBOARD24: u32 = 7; // the last mode
 const TEXT_PATH: u32 = 1;
 const TEXT_TITLE: u32 = 2;
 const TEXT_SUBTITLE: u32 = 3;
@@ -238,7 +238,7 @@ unsafe fn copy_chart_summaries(
     let mut copied_charts = Vec::with_capacity(entries.len());
     for entry in entries {
         if entry.chart_id == 0
-            || entry.mode > MODE_OTHER
+            || entry.mode > MODE_KEYBOARD24
             || entry.playable > 1
             || entry.title_group > 2
             || entry.subtitle_group > 2

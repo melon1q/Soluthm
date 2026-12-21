@@ -225,7 +225,7 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
         if (action.size() != 1 || std::string_view("PRLTQABV").find(action[0]) == std::string_view::npos) return std::nullopt;
         event.action = static_cast<ReplayAction>(action[0]);
         const bool fields = read(takeUntil(row, ' '), event.lane) && read(takeUntil(row, ' '), event.playhead) && read(row, event.judge);
-        if (!fields || event.lane < 0 || event.lane > 15 || !std::isfinite(event.playhead) || !std::isfinite(event.judge))
+        if (!fields || event.lane < 0 || event.lane >= maxLanes || !std::isfinite(event.playhead) || !std::isfinite(event.judge))
             return std::nullopt;
         data.events.push_back(event);
     }

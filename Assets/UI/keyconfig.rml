@@ -7,6 +7,7 @@
 <div class="mode" id="mode-0">5KEY</div>
 <div class="mode" id="mode-3">10KEY</div>
 <div class="mode" id="mode-2">9KEY</div>
+<div class="mode" id="mode-5">24KEY</div>
 </div>
 <div id="main">
 <div id="heading"><div class="slot-label">LANE</div><div class="column">KEYBOARD</div><div class="column">CONTROLLER</div></div>
@@ -31,6 +32,14 @@
 <div class="slot" id="slot-17" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-17-label"></div><div class="key" id="slot-17-key"></div><div class="key" id="slot-17-pad"></div></div></div>
 <div class="slot" id="slot-18" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-18-label"></div><div class="key" id="slot-18-key"></div><div class="key" id="slot-18-pad"></div></div></div>
 <div class="slot" id="slot-19" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-19-label"></div><div class="key" id="slot-19-key"></div><div class="key" id="slot-19-pad"></div></div></div>
+<div class="slot" id="slot-20" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-20-label"></div><div class="key" id="slot-20-key"></div><div class="key" id="slot-20-pad"></div></div></div>
+<div class="slot" id="slot-21" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-21-label"></div><div class="key" id="slot-21-key"></div><div class="key" id="slot-21-pad"></div></div></div>
+<div class="slot" id="slot-22" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-22-label"></div><div class="key" id="slot-22-key"></div><div class="key" id="slot-22-pad"></div></div></div>
+<div class="slot" id="slot-23" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-23-label"></div><div class="key" id="slot-23-key"></div><div class="key" id="slot-23-pad"></div></div></div>
+<div class="slot" id="slot-24" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-24-label"></div><div class="key" id="slot-24-key"></div><div class="key" id="slot-24-pad"></div></div></div>
+<div class="slot" id="slot-25" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-25-label"></div><div class="key" id="slot-25-key"></div><div class="key" id="slot-25-pad"></div></div></div>
+<div class="slot" id="slot-26" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-26-label"></div><div class="key" id="slot-26-key"></div><div class="key" id="slot-26-pad"></div></div></div>
+<div class="slot" id="slot-27" style="display:none"><div class="slot-line"><div class="slot-label" id="slot-27-label"></div><div class="key" id="slot-27-key"></div><div class="key" id="slot-27-pad"></div></div></div>
 </div>
 <div id="device"></div>
 <div id="footer"><span id="status"></span>   빨간 글자 클릭 후 키·버튼 입력 · ↑↓ Enter · PgUp/PgDn 모드 · Esc 닫기</div>

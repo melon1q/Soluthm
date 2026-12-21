@@ -261,14 +261,15 @@ inline bool removeUserData(const fs::path& settings, std::wstring& error) {
 // ---- one-time settings ---------------------------------------------------------------------------
 struct Lr2Slot { const wchar_t* key; soluthm::skin::lr2::ScreenType type; };
 // The [LR2Skin] keys of Lr2SkinSettings.inl.
-inline constexpr std::array<Lr2Slot, 14> lr2Slots{{
+inline constexpr std::array<Lr2Slot, 15> lr2Slots{{
     {L"Select", soluthm::skin::lr2::ScreenType::Select}, {L"Decide", soluthm::skin::lr2::ScreenType::Decide},
     {L"Play7", soluthm::skin::lr2::ScreenType::Play7Key}, {L"Play5", soluthm::skin::lr2::ScreenType::Play5Key},
     {L"Play14", soluthm::skin::lr2::ScreenType::Play14Key}, {L"Play10", soluthm::skin::lr2::ScreenType::Play10Key},
     {L"Play9", soluthm::skin::lr2::ScreenType::Play9Key}, {L"Result", soluthm::skin::lr2::ScreenType::Result},
     {L"SoundSet", soluthm::skin::lr2::ScreenType::SoundSet}, {L"CourseResult", soluthm::skin::lr2::ScreenType::CourseResult},
     {L"SkinSelect", soluthm::skin::lr2::ScreenType::SkinSelect}, {L"KeyConfig", soluthm::skin::lr2::ScreenType::KeyConfig},
-    {L"Play7Battle", soluthm::skin::lr2::ScreenType::Play7Battle}, {L"Play5Battle", soluthm::skin::lr2::ScreenType::Play5Battle}}};
+    {L"Play7Battle", soluthm::skin::lr2::ScreenType::Play7Battle}, {L"Play5Battle", soluthm::skin::lr2::ScreenType::Play5Battle},
+    {L"Play24", soluthm::skin::lr2::ScreenType::Play24Key}}};
 
 enum class SkinChoice { Keep, BundledLr2, Soluthm, Theme };
 

@@ -13,9 +13,9 @@ namespace soluthm::skin {
 // drawing them unattached, so the engine deck is shown alone.
 struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{};
     // Window pixels per gear design pixel (engine deck width / FHD deck width); 1 keeps the FHD size.
-    double scale=1; bool keyGuide=true; std::array<bool,16> pressed{};
+    double scale=1; bool keyGuide=true; std::array<bool,26> pressed{};
     // UTF-8 key names per lane (parser numbering) shown by gear-key-guide elements; null keeps the skin text.
-    std::shared_ptr<const std::array<std::string,16>> keyLabels;
+    std::shared_ptr<const std::array<std::string,26>> keyLabels;
     bool operator==(const SkinGearState&) const = default;
 };
 struct SkinRenderStats {

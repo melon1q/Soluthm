@@ -20,11 +20,14 @@ enum class LongNoteMode { LN = 1, CN = 2, HCN = 3 };
 
 // Numeric values are persisted in the song metadata cache and passed to the Rust
 // song-selection model; never renumber them; add new modes after Other.
-enum class ChartMode { Unknown = 0, FiveKey = 1, SevenKey = 2, TenKey = 3, FourteenKey = 4, PopnNine = 5, Other = 6 };
+enum class ChartMode { Unknown = 0, FiveKey = 1, SevenKey = 2, TenKey = 3, FourteenKey = 4, PopnNine = 5, Other = 6, Keyboard24 = 7 };
+// Lanes of the widest mode. Every per-lane array of a play has this size, whatever the mode.
+inline constexpr int maxLanes = 26;
 
 struct Note {
     // 5K/7K/14K/10K: x%8==0 is scratch, x%8 in 1..7 are keys, x/8 is the player side (0..1).
     // PMS 9K: 0..8 are all keys (no scratch).
+    // 24K (bmson keyboard-24k): 0..23 are the keys, 24 is wheel up and 25 wheel down (no scratch).
     int lane{};
     double timeSeconds{};
     double lengthSeconds{};

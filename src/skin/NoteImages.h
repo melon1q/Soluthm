@@ -114,10 +114,10 @@ public:
         markerFrames_ = {};
         using Slot=std::pair<PlayNoteImage,std::shared_ptr<Image>*>;
         std::vector<Slot> slots;
-        // Rows 0-15 are the lanes' images, rows 16-31 their note.auto images.
+        // The first laneRows rows are the lanes' images, the next laneRows their note.auto images.
         for(std::size_t row=0;row<laneImages_.size();++row)
             for(std::size_t part=0;part<notePartCount;++part)
-                if(const auto& image=row<16?lanes[row].images[part]:lanes[row-16].autoImages[part]){
+                if(const auto& image=row<laneRows?lanes[row].images[part]:lanes[row-laneRows].autoImages[part]){
                     const auto lane=row;
                     slots.emplace_back(*image,&laneImages_[lane][part]);
                     const unsigned count=std::min(64u,image->columns*image->rows);
@@ -379,8 +379,8 @@ public:
     // Lanes whose notes the AUTO SCRATCH assist plays: find() prefers their note.auto images.
     void setAutoLanes(std::uint32_t mask) noexcept { autoLanes_ = mask; }
     const Image* find(NotePart part, bool scratch, int color = -1, long long tick = 0, int lane = -1) const {
-        if (lane >= 0 && lane < 16 && (autoLanes_ >> lane & 1u))
-            if (const auto* image = laneImage(part, lane + 16)) return image;
+        if (lane >= 0 && lane < int(laneRows) && (autoLanes_ >> lane & 1u))
+            if (const auto* image = laneImage(part, lane + int(laneRows))) return image;
         return findNormal(part, scratch, color, tick, lane);
     }
 
@@ -402,7 +402,7 @@ private:
         return nullptr;
     }
     const Image* findNormal(NotePart part, bool scratch, int color, long long tick, int lane) const {
-        if (lane >= 0 && lane < 16)
+        if (lane >= 0 && lane < int(laneRows))
             if (const auto* image = laneImage(part, lane)) return image;
         if(part>=NotePart::HcnStart)return nullptr;
         if (part >= NotePart::HeldStart) {
@@ -589,11 +589,12 @@ private:
         }
     }
 
-    std::array<std::array<std::shared_ptr<Image>, notePartCount>, 32> laneImages_{};
+    static constexpr std::size_t laneRows = std::tuple_size_v<decltype(PlayfieldDesign::lanes)>;
+    std::array<std::array<std::shared_ptr<Image>, notePartCount>, laneRows * 2> laneImages_{};
     std::uint32_t autoLanes_{};
     // Beatoraja animated note parts: every frame (frame 0 is also in laneImages_) and the loop length.
     struct LaneFrames {std::vector<std::shared_ptr<Image>> frames;double cycle{};};
-    std::array<std::array<LaneFrames, notePartCount>, 32> laneFrames_{};
+    std::array<std::array<LaneFrames, notePartCount>, laneRows * 2> laneFrames_{};
     std::array<std::array<LaneFrames,8>,4> markerFrames_{};
     double animationSeconds_{};
     std::array<std::array<std::shared_ptr<Image>,8>,4> markerImages_{};

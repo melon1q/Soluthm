@@ -9,7 +9,9 @@
 #include <vector>
 
 namespace soluthm::skin::lr2 {
-enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7, KeyConfig=8, SkinSelect=9, SoundSet=10, Play7Battle=12, Play5Battle=13, CourseResult=15 };
+enum class ScreenType { Play7Key=0, Play5Key=1, Play14Key=2, Play10Key=3, Play9Key=4, Select=5, Decide=6, Result=7, KeyConfig=8, SkinSelect=9, SoundSet=10, Play7Battle=12, Play5Battle=13, CourseResult=15,
+    // Not an LR2 screen: beatoraja's 24KEY play skin type, so a slot can name it. Only beatoraja skins fit.
+    Play24Key=16 };
 // A song's result and a whole course's result read the same commands and answer the same values.
 constexpr bool isResultScreen(int type) noexcept {return type==7||type==15;}
 // The skin select screen is a select screen without song bars: the same buttons, texts, sliders and cursor.

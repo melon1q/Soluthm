@@ -66,7 +66,8 @@ std::optional<std::pair<bms::input::Button, unsigned>> controlButton(WPARAM key,
     if (pressed == VK_UP) return std::pair{Button::Up, 1u};
     if (pressed == VK_DOWN) return std::pair{Button::Down, 1u};
     const int lane = keyLane(key, detail);
-    if (lane < 0) return std::nullopt;
+    // 24KEY keys are only lanes: they have no logical button (handleControlMessage sends them on).
+    if (lane < 0 || controlChartMode() == bms::ChartMode::Keyboard24) return std::nullopt;
     if (controlChartMode() == bms::ChartMode::PopnNine)
         return lane < 9 ? std::optional{std::pair{bms::input::keyButton(lane + 1), 1u}} : std::nullopt;
     const unsigned side = lane >= 8 ? 2u : 1u;
@@ -685,6 +686,10 @@ bool handleControlMessage(MSG& message) {
     if (up) releaseControlKey(key, commands);
     else if (button && !(repeated && menuScreen)) pressControlKey(key, button->first, button->second, repeated, commands);
     runControlCommands(commands);
+    if (!button && playScreen && controlChartMode() == bms::ChartMode::Keyboard24 && keyLane(message.wParam, message.lParam) >= 0) {
+        DispatchMessageW(&message); // judged like the lanes below, untranslated as well
+        return true;
+    }
     if (!button) return false;
     if (menuScreen) return true;
     if (!playScreen) return false;

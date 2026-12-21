@@ -73,7 +73,7 @@ inline bool usesOfficialJudgement(const Chart& chart) {
     return chart.extendedRank<=0 && chart.judgeRanks.empty() && !chart.halfJudgement;
 }
 inline bool isScratchLane(const Chart& chart,int lane) {
-    return chart.mode!=ChartMode::PopnNine && (lane==0 || lane==8);
+    return chart.mode!=ChartMode::PopnNine && chart.mode!=ChartMode::Keyboard24 && (lane==0 || lane==8);
 }
 inline bool usesOfficialLane(const Chart& chart,int lane) {
     return usesOfficialJudgement(chart) && !isScratchLane(chart,lane);
@@ -224,6 +224,7 @@ inline ChartSummary selectionSummary(const Chart& chart,int choice) {
 inline double chartTotal(const Chart& chart,size_t notes) {
     if(chart.total>0)return chart.total;
     const double n=static_cast<double>(notes);
+    if(chart.mode==ChartMode::Keyboard24)return std::max(300.0,7.605*(n+100)/(0.01*n+6.5)); // beatoraja's keyboard default
     return std::max(260.0,7.605*n/(0.01*n+6.5));
 }
 // LR2oraja's default TOTAL differs from Soluthm's existing default. Keep
@@ -248,9 +249,11 @@ inline std::wstring textAt(const Chart& chart,double time) {
     const auto next=std::upper_bound(chart.texts.begin(),chart.texts.end(),time,[](double t,const TextEvent&e){return t<e.timeSeconds;});
     return next==chart.texts.begin()?L"":std::prev(next)->text;
 }
+static_assert(LaneLayout::maxLanes==maxLanes);
 inline LaneLayout chartLayout(const Chart& chart,int x,int width,int scratch) {
     return {x,width,scratch,chart.mode==ChartMode::FiveKey || chart.mode==ChartMode::TenKey?5:7,
-        chart.mode==ChartMode::TenKey || chart.mode==ChartMode::FourteenKey?2:1,chart.mode==ChartMode::PopnNine};
+        chart.mode==ChartMode::TenKey || chart.mode==ChartMode::FourteenKey?2:1,chart.mode==ChartMode::PopnNine,
+        chart.mode==ChartMode::Keyboard24};
 }
 // Key / scratch lane widths of the play field: DP charts use narrower lanes so both sides fit.
 // Every screen that lays out lanes (gameplay, loading preview, skin gear anchor) must use these.
@@ -258,7 +261,7 @@ inline LaneLayout chartLayout(const Chart& chart,int x,int width,int scratch) {
 struct DeckWidths { int key; int scratch; };
 inline DeckWidths chartDeckWidths(const Chart& chart,double scale=1.0) {
     const bool dual=chart.mode==ChartMode::TenKey || chart.mode==ChartMode::FourteenKey;
-    const DeckWidths design=dual?DeckWidths{std::max(28,LaneLayout::defaultKeyWidth*2/3),68}:DeckWidths{LaneLayout::defaultKeyWidth,LaneLayout::defaultScratchWidth};
+    const DeckWidths design=chart.mode==ChartMode::Keyboard24?DeckWidths{28,34}:dual?DeckWidths{std::max(28,LaneLayout::defaultKeyWidth*2/3),68}:DeckWidths{LaneLayout::defaultKeyWidth,LaneLayout::defaultScratchWidth};
     if(scale==1.0)return design;
     const auto scaled=[scale](int pixels){return std::max(1,static_cast<int>(std::lround(pixels*scale)));};
     return {scaled(design.key),scaled(design.scratch)};
@@ -266,7 +269,8 @@ inline DeckWidths chartDeckWidths(const Chart& chart,double scale=1.0) {
 inline int chartLanes(const Chart& chart) {
     switch(chart.mode) {
     case ChartMode::FiveKey:return 6; case ChartMode::TenKey:return 16;
-    case ChartMode::FourteenKey:return 16;case ChartMode::PopnNine:return 9;default:return 8;
+    case ChartMode::FourteenKey:return 16;case ChartMode::PopnNine:return 9;
+    case ChartMode::Keyboard24:return 26;default:return 8;
     }
 }
 } // namespace bms

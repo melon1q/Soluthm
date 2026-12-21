@@ -48,7 +48,7 @@ void format() {
     require(!bms::parseReplay(text.substr(0, text.size() / 2)), "truncated file accepted");
     require(!bms::parseReplay(replaced(text, "SMREPLAY 1", "SMREPLAY 2")), "unknown version accepted");
     require(!bms::parseReplay(replaced(text, "P 1 ", "X 1 ")), "unknown action accepted");
-    require(!bms::parseReplay(replaced(text, "P 1 ", "P 16 ")), "lane out of range accepted");
+    require(!bms::parseReplay(replaced(text, "P 1 ", "P 26 ")), "lane out of range accepted");
     require(!bms::parseReplay(replaced(text, "P 1 0.1 ", "P 1 nan ")), "non-finite time accepted");
     require(!bms::parseReplay(replaced(text, "events=5", "events=6")), "wrong event count accepted");
     require(!bms::parseReplay(replaced(text, "events=5", "events=999999999")), "huge event count accepted");

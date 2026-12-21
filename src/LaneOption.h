@@ -73,7 +73,9 @@ inline int beatorajaLaneOptionCell(LaneOption option) noexcept {
 // The 2P side exists only in 10K and 14K charts; otherwise it is empty.
 inline std::vector<int> laneOptionKeys(const Chart& chart, int side = 0) {
     std::vector<int> lanes;
-    if (side == 0) {
+    if (chart.mode == ChartMode::Keyboard24) { // the wheel's two lanes never move
+        if (side == 0) for (int lane = 0; lane < 24; ++lane) lanes.push_back(lane);
+    } else if (side == 0) {
         const int first = chart.mode == ChartMode::PopnNine ? 0 : 1;
         const int last = chart.mode == ChartMode::PopnNine ? 8 :
             chart.mode == ChartMode::FiveKey || chart.mode == ChartMode::TenKey ? 5 : 7;
@@ -84,9 +86,9 @@ inline std::vector<int> laneOptionKeys(const Chart& chart, int side = 0) {
     }
     return lanes;
 }
-// The scratch lane of that side, or -1 when it has none (PMS, the 2P side of a single-play chart).
+// The scratch lane of that side, or -1 when it has none (PMS, 24K, the 2P side of a single-play chart).
 inline int laneOptionScratch(const Chart& chart, int side = 0) {
-    if (chart.mode == ChartMode::PopnNine || chart.mode == ChartMode::Unknown || chart.mode == ChartMode::Other) return -1;
+    if (chart.mode == ChartMode::PopnNine || chart.mode == ChartMode::Keyboard24 || chart.mode == ChartMode::Unknown || chart.mode == ChartMode::Other) return -1;
     if (side == 0) return 0;
     return chart.mode == ChartMode::TenKey || chart.mode == ChartMode::FourteenKey ? 8 : -1;
 }
@@ -201,7 +203,7 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
     constexpr double restSeconds = 0.040;
     const bool avoidJacks = option == LaneOption::HRandom;
     const bool restLanes = option == LaneOption::SRandomEx;
-    std::vector<double> busyUntil(16, -1e300), takenAt(16, -1e300), lastUsed(16, -1e300);
+    std::vector<double> busyUntil(maxLanes, -1e300), takenAt(maxLanes, -1e300), lastUsed(maxLanes, -1e300);
     double currentTime = -1e300;
     std::vector<int> currentLanes, previousLanes;
     const auto pick = [&](double time, bool avoidPrevious) -> int {
@@ -242,9 +244,9 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
         if (note.longNote()) busyUntil[static_cast<size_t>(note.lane)] = note.timeSeconds + note.lengthSeconds;
     }
     // Hidden key sounds and mines take a lane no long note holds then; they may share a note's moment.
-    std::vector<std::pair<double, double>> holds[16];
+    std::vector<std::pair<double, double>> holds[maxLanes];
     for (const auto& note : chart.notes)
-        if (note.longNote() && note.lane >= 0 && note.lane < 16) holds[note.lane].push_back({note.timeSeconds, note.timeSeconds + note.lengthSeconds});
+        if (note.longNote() && note.lane >= 0 && note.lane < maxLanes) holds[note.lane].push_back({note.timeSeconds, note.timeSeconds + note.lengthSeconds});
     const auto held = [&](int lane, double time) {
         for (const auto& [start, end] : holds[lane]) if (time >= start - sameMoment && time <= end + sameMoment) return true;
         return false;

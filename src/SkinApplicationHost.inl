@@ -319,15 +319,15 @@ bool drawSkinOnly(HDC dc,bool resultCovered=false){
     drawAppliedSkinDc(dc);return true;
 }
 // Key names the skin's gear-key-guide elements show; rebuilt only when the mode or a binding changes.
-std::shared_ptr<const std::array<std::string,16>> skinKeyLabels(bms::ChartMode mode) {
-    static std::shared_ptr<const std::array<std::string,16>> labels;
-    static std::array<UINT,16> codes{};
+std::shared_ptr<const std::array<std::string,bms::maxLanes>> skinKeyLabels(bms::ChartMode mode) {
+    static std::shared_ptr<const std::array<std::string,bms::maxLanes>> labels;
+    static std::array<UINT,bms::maxLanes> codes{};
     static bms::ChartMode cachedMode=bms::ChartMode::Other;
-    std::array<UINT,16> current{};
-    for(int lane=0;lane<16;++lane)current[static_cast<size_t>(lane)]=laneKey(lane);
+    std::array<UINT,bms::maxLanes> current{};
+    for(int lane=0;lane<bms::maxLanes;++lane)current[static_cast<size_t>(lane)]=laneKey(lane);
     if(labels&&cachedMode==mode&&current==codes)return labels;
-    auto next=std::make_shared<std::array<std::string,16>>();
-    for(int lane=0;lane<16;++lane){
+    auto next=std::make_shared<std::array<std::string,bms::maxLanes>>();
+    for(int lane=0;lane<bms::maxLanes;++lane){
         if(!current[static_cast<size_t>(lane)])continue;
         const auto text=keyName(current[static_cast<size_t>(lane)]);
         const int length=WideCharToMultiByte(CP_UTF8,0,text.data(),static_cast<int>(text.size()),nullptr,0,nullptr,nullptr);
