@@ -100,7 +100,7 @@ ChartPreview gatherChartPreview(const std::filesystem::path& path, std::vector<i
     for (const int lane : order) {
         if (doubles && lane == 9) out.lanesWidth += 12; // between the two players
         const bool scratch = piano ? lane >= 24 : !popn && lane % 8 == 0;
-        const bool odd = piano ? !bms::LaneLayout::blackKey(lane) : (popn ? lane + 1 : lane % 8) % 2 == 1;
+        const bool odd = piano ? !LaneLayout::blackKey(lane) : (popn ? lane + 1 : lane % 8) % 2 == 1;
         column[static_cast<std::size_t>(lane)] = static_cast<int>(out.lanes.size());
         out.lanes.push_back({out.lanesWidth, piano ? 22 : scratch ? 52 : 34,
             scratch ? RGB(235, 60, 60) : odd ? RGB(240, 240, 240) : RGB(70, 135, 255),
