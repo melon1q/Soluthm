@@ -6691,11 +6691,12 @@ void captureBmzDailyStats(soluthm::skin::SkinDataProvider& provider) {
     std::int64_t judged=0;
     for(int grade=0;grade<5;++grade){
         const auto count=static_cast<std::int64_t>(stats.judgements[static_cast<std::size_t>(grade)]);
-        provider.setBeatorajaHostNumber(1932+grade,count);judged+=count;
+        provider.setBeatorajaHostNumber(1932+grade,count);
+        if(grade<4)judged+=count; // BMZ leaves POOR and the empty POORs out of what the day's rates divide by
     }
     provider.setBeatorajaHostNumber(1937,static_cast<std::int64_t>(stats.emptyPoors));
     provider.setBeatorajaHostNumber(1938,judged);
-    provider.setBeatorajaHostNumber(1939,judged+stats.emptyPoors); // with the empty POORs
+    provider.setBeatorajaHostNumber(1939,judged+stats.judgements[4]+stats.emptyPoors);
     provider.setBeatorajaHostNumber(1940,static_cast<std::int64_t>(stats.ex));
     provider.setBeatorajaHostNumber(1941,judged*2);
     provider.setBeatorajaHostNumber(1942,judged>0?std::clamp<std::int64_t>(stats.ex*10000/(judged*2),0,10000):0); // 10000 = 100%
