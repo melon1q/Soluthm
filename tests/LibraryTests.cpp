@@ -234,7 +234,7 @@ int wmain(int argc, wchar_t** argv) {
         require(store.chartPlays(L"sha256:a",L"").size()==1,"migration runs once per rule");
         require(store.chartsSince(L"",0,false).empty(),"migrated rows are not plays");
         for(int i=0;i<bms::history::replaysKeptPerChart+2;++i){
-            bms::history::Play p;p.chart=L"sha256:a";p.playedAt=1000+i;p.ex=1000+i;p.improvedScore=i==0;p.keyPresses=10;p.replay="R"+std::to_string(i);
+            bms::history::Play p;p.chart=L"sha256:a";p.playedAt=1000+i;p.ex=1000+i;p.improvedScore=i==0;p.emptyPoors=2;p.keyPresses=10;p.replay="R"+std::to_string(i);
             require(store.insert(p)&&p.id>0,"history insert");
         }
         const auto plays=store.chartPlays(L"sha256:a",L"");
@@ -242,6 +242,9 @@ int wmain(int argc, wchar_t** argv) {
         require(store.replay(plays.front().id)==std::string("R")+std::to_string(bms::history::replaysKeptPerChart+1)&&!store.replay(plays[size_t(bms::history::replaysKeptPerChart)].id),"replay cap");
         require(store.chartsSince(L"",1000,true).size()==1&&store.chartsSince(L"",2000,false).empty()&&store.chartsSince(L"-legacy",0,false).empty(),"today sets");
         require(store.totals().first==bms::history::replaysKeptPerChart+2&&store.days(0).size()==1,"history totals");
+        const auto recent=store.recentStats(1000);
+        require(recent.plays==bms::history::replaysKeptPerChart+2&&recent.emptyPoors==2*recent.plays&&recent.charts.size()==1&&
+            store.recentStats(2000).plays==0,"recent stats");
         bms::history::Play other;other.chart=L"sha256:b";other.playedAt=5000;other.replay="B";
         require(store.insert(other,3)&&store.replay(other.id)&&store.replay(plays[0].id)&&!store.replay(plays[3].id),"replay cap in all");
     }

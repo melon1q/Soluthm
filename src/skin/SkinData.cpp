@@ -395,7 +395,8 @@ int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept {
     if(ref==19170)return play?1:-1;
     if(ref>=450&&ref<470)return play||result?2+ref-450:-1;
     if(beatorajaKeyJudgeRef(ref))return play?22+ref-500:-1;
-    if(ref>=1930&&ref<=1941)return select&&ref!=1937&&ref!=1939?42+ref-1930:-1;
+    if(ref>=1930&&ref<=1941)return select?42+ref-1930:-1;
+    if(ref==1942)return select?69:-1;
     if(ref==372||ref==373)return play||result?54+ref-372:-1;
     if(!result)return -1;
     if(ref>=350&&ref<=354)return 56+ref-350;

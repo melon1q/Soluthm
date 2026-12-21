@@ -19,7 +19,7 @@ struct HistorySets {
     bms::history::NearGaugeCharts nearGauge;
     int todayPlays{}, todayKeys{};
     long long totalPlays{}, totalKeys{};
-    bms::history::RecentStats stats; // today's plays for BMZ select numbers 1930-1959, since the player's last reset
+    bms::history::RecentStats stats; // today's plays for BMZ select numbers 1930-1942 and texts 1943-1959, since the player's last reset
     bool failed{};
 };
 HistorySets gHistorySets;
@@ -212,7 +212,7 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
     p.playedAt=(long long)std::time(nullptr);
     p.ex=gResultScore.exScore();p.notes=gResultScore.noteCount();p.miss=gResultScore.missCount();
     p.combo=int(gFeedback.maxCombo());p.lamp=int(currentClearInfo(cleared).lamp);p.cleared=cleared;p.abandoned=abandoned;
-    p.judgements=gResultScore.judgementCounts();
+    p.judgements=gResultScore.judgementCounts();p.emptyPoors=gResultScore.emptyPoorCount();
     const auto options=currentPlayOptions(chart);p.gauge=options.gauge;p.lane=options.lane;
     p.improvedScore=!abandoned&&(!previous||!previous->bestExScore||p.ex>*previous->bestExScore);
     p.improvedLamp=!abandoned&&(!previous||p.lamp>recordLampValue(*previous));

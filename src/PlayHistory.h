@@ -35,6 +35,7 @@ struct Play {
     int lamp{-1};                     // RecordClearLamp as an int, -1 unknown.
     bool cleared{}, abandoned{};
     std::array<int,5> judgements{};   // PG, GR, GD, BD, PR
+    int emptyPoors{};                 // Written and summed by recentStats; not filled when rows are read back.
     int keyPresses{};
     std::wstring gauge, lane;
     bool improvedScore{}, improvedLamp{};
@@ -47,10 +48,10 @@ struct RecentStats {
     static constexpr size_t chartLimit = 10;
     int plays{}, clears{};
     std::array<long long,5> judgements{}; // PG, GR, GD, BD, PR
-    long long ex{};
+    long long ex{}, emptyPoors{};
     std::vector<std::wstring> charts;
     void add(const Play& p) {
-        ++plays;clears+=p.cleared;ex+=p.ex;
+        ++plays;clears+=p.cleared;ex+=p.ex;emptyPoors+=p.emptyPoors;
         for(size_t i=0;i<judgements.size();++i)judgements[i]+=p.judgements[i];
         if(charts.empty()||charts.front()!=p.chart)charts.insert(charts.begin(),p.chart);
         if(charts.size()>chartLimit)charts.resize(chartLimit);
@@ -141,11 +142,17 @@ public:
             std::filesystem::copy_file(file_,backup,std::filesystem::copy_options::skip_existing,ec);
             if(ec){db_.reset();return false;}
         }
-        const bool ok=exec("BEGIN")&&
+        // empty_poor came later. It is added without a new schema version, so older builds keep opening the file:
+        // they name their columns, and the rows they write leave it NULL.
+        const auto emptyPoorColumn=[&]{
+            return bool(prepare("SELECT empty_poor FROM plays LIMIT 0"))||exec("ALTER TABLE plays ADD COLUMN empty_poor INTEGER");
+        };
+        const bool ok=exec("BEGIN IMMEDIATE")&&
             exec("CREATE TABLE IF NOT EXISTS plays(id INTEGER PRIMARY KEY,chart TEXT NOT NULL,rule TEXT NOT NULL,"
                  "played_at INTEGER NOT NULL,source TEXT NOT NULL,ex INTEGER,notes INTEGER,miss INTEGER,combo INTEGER,"
                  "lamp INTEGER,cleared INTEGER,abandoned INTEGER,pg INTEGER,gr INTEGER,gd INTEGER,bd INTEGER,pr INTEGER,"
-                 "key_presses INTEGER,gauge TEXT,lane TEXT,improved_score INTEGER,improved_lamp INTEGER,replay BLOB)")&&
+                 "key_presses INTEGER,gauge TEXT,lane TEXT,improved_score INTEGER,improved_lamp INTEGER,replay BLOB,empty_poor INTEGER)")&&
+            emptyPoorColumn()&&
             exec("CREATE INDEX IF NOT EXISTS plays_chart ON plays(chart,rule,played_at)")&&
             exec("CREATE INDEX IF NOT EXISTS plays_time ON plays(played_at)")&&
             exec("CREATE TABLE IF NOT EXISTS migrated_rules(rule TEXT PRIMARY KEY)")&&
@@ -243,13 +250,16 @@ public:
     }
     RecentStats recentStats(long long since) const {
         RecentStats out;
-        if(auto s=prepare("SELECT COUNT(*),SUM(cleared!=0),SUM(pg),SUM(gr),SUM(gd),SUM(bd),SUM(pr),SUM(ex) FROM plays "
+        // A row without empty_poor: miss is BAD + POOR + unreached notes + empty POORs, so taking the notes that did not
+        // miss off leaves the empty POORs (at most one short, as split long notes are rounded per judgement).
+        if(auto s=prepare("SELECT COUNT(*),SUM(cleared!=0),SUM(pg),SUM(gr),SUM(gd),SUM(bd),SUM(pr),SUM(ex),"
+                          "SUM(COALESCE(empty_poor,MAX(0,miss-notes+pg+gr+gd))) FROM plays "
                           "WHERE source='play' AND played_at>=?")) {
             sqlite3_bind_int64(s.get(),1,since);
             if(sqlite3_step(s.get())==SQLITE_ROW) {
                 out.plays=sqlite3_column_int(s.get(),0);out.clears=sqlite3_column_int(s.get(),1);
                 for(int i=0;i<5;++i)out.judgements[size_t(i)]=sqlite3_column_int64(s.get(),2+i);
-                out.ex=sqlite3_column_int64(s.get(),7);
+                out.ex=sqlite3_column_int64(s.get(),7);out.emptyPoors=sqlite3_column_int64(s.get(),8);
             }
         }
         if(auto s=prepare("SELECT chart FROM plays WHERE source='play' AND played_at>=? ORDER BY played_at DESC,id DESC LIMIT 1000")) {
@@ -271,7 +281,7 @@ public:
 private:
     bool insertRow(Play& p) {
         auto s=prepare("INSERT INTO plays(chart,rule,played_at,source,ex,notes,miss,combo,lamp,cleared,abandoned,pg,gr,gd,bd,pr,"
-                       "key_presses,gauge,lane,improved_score,improved_lamp,replay) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+                       "key_presses,gauge,lane,improved_score,improved_lamp,replay,empty_poor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
         if(!s)return false;
         auto* st=s.get();
         text(st,1,p.chart);text(st,2,p.rule);sqlite3_bind_int64(st,3,p.migrated?0:p.playedAt);
@@ -282,6 +292,7 @@ private:
         sqlite3_bind_int(st,17,p.keyPresses);text(st,18,p.gauge);text(st,19,p.lane);
         sqlite3_bind_int(st,20,p.improvedScore);sqlite3_bind_int(st,21,p.improvedLamp);
         if(p.replay.empty())sqlite3_bind_null(st,22);else sqlite3_bind_blob(st,22,p.replay.data(),int(p.replay.size()),SQLITE_TRANSIENT);
+        if(p.migrated)sqlite3_bind_null(st,23);else sqlite3_bind_int(st,23,p.emptyPoors);
         if(sqlite3_step(st)!=SQLITE_DONE)return false;
         p.id=sqlite3_last_insert_rowid(db_.get());
         return true;

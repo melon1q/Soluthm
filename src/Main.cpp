@@ -6681,7 +6681,7 @@ void captureBeatorajaAverageError(soluthm::skin::SkinDataProvider& provider) {
     provider.setBeatorajaHostNumber(372,hundredths/100);
     provider.setBeatorajaHostNumber(373,hundredths%100);
 }
-// BMZ's statistics of the day on music select: numbers 1930-1941, rank text 1943, last played titles 1950-1959.
+// BMZ's statistics of the day on music select: numbers 1930-1942, rank text 1943, last played titles 1950-1959.
 void captureBmzDailyStats(soluthm::skin::SkinDataProvider& provider) {
     static const bms::history::RecentStats none;
     const bool today=localDayStart(static_cast<long long>(std::time(nullptr)))==gHistorySets.today;
@@ -6693,9 +6693,12 @@ void captureBmzDailyStats(soluthm::skin::SkinDataProvider& provider) {
         const auto count=static_cast<std::int64_t>(stats.judgements[static_cast<std::size_t>(grade)]);
         provider.setBeatorajaHostNumber(1932+grade,count);judged+=count;
     }
+    provider.setBeatorajaHostNumber(1937,static_cast<std::int64_t>(stats.emptyPoors));
     provider.setBeatorajaHostNumber(1938,judged);
+    provider.setBeatorajaHostNumber(1939,judged+stats.emptyPoors); // with the empty POORs
     provider.setBeatorajaHostNumber(1940,static_cast<std::int64_t>(stats.ex));
     provider.setBeatorajaHostNumber(1941,judged*2);
+    provider.setBeatorajaHostNumber(1942,judged>0?std::clamp<std::int64_t>(stats.ex*10000/(judged*2),0,10000):0); // 10000 = 100%
     constexpr std::array ranks{L"F",L"E",L"D",L"C",L"B",L"A",L"AA",L"AAA"}; // by ninths of the EX rate, from 2/9 up
     const auto ninths=judged>0?static_cast<int>(std::clamp<std::int64_t>(stats.ex*9/(judged*2),1,8)):1;
     provider.setBeatorajaHostText(1943,ranks[static_cast<std::size_t>(ninths-1)]);
