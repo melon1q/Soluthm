@@ -690,7 +690,7 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
         }
 
         // BMZ panel (Luxez-Flat option bar): a see-through panel with the action on the destination is a click
-        // area; a coloured one is skipped. An image region 1 px past the edge is drawn, 3 px past is skipped.
+        // area; a coloured one is drawn. An image region 1 px past the edge is drawn, 3 px past is skipped.
         std::filesystem::copy_file(root / L"parts/frame-a.png", root / L"edge.png", std::filesystem::copy_options::overwrite_existing);
         write(root / L"panel.json", R"({"type":5,"w":1920,"h":1080,"source":[{"id":1,"path":"edge.png"}],
             "panel":[{"id":"hit","color":"00000000"},{"id":"red","color":"ff0000ff"}],
@@ -701,10 +701,11 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
         check(bool(panelSkin.loaded),panelSkin.loaded.error?panelSkin.loaded.error->message.c_str():"load panel fixture");
         {
             const auto& elements=panelSkin.loaded.package->screens.at(ScreenKind::Select).elements;
-            check(elements.size()==2,"coloured panel and far-out image region are skipped");
+            check(elements.size()==3,"far-out image region is skipped");
+            check(elements[1].beatoraja->fill==4&&elements[1].beatoraja->panelColor==0xffff0000u,"coloured panel keeps its colour");
             check(elements[0].kind==ElementKind::Box&&elements[0].beatoraja->fill==3&&elements[0].beatoraja->selectButton==42,
                 "see-through panel takes the destination's action");
-            check(elements[1].kind==ElementKind::Image&&elements[1].source&&elements[1].source->width==8,"region 1 px past the edge is clamped");
+            check(elements[2].kind==ElementKind::Image&&elements[2].source&&elements[2].source->width==8,"region 1 px past the edge is clamped");
         }
 
         // Play (Rmz-skin): stage file / BACKBMP boxes, TOTAL, FPS and uptime numbers, and the A / AA / AAA timers.

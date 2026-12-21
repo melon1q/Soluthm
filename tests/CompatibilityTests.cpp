@@ -90,6 +90,11 @@ int wmain(int argc,wchar_t** argv){
         auto bmsonLegacy=bmsonParse(L"total-legacy.bmson",std::string(R"({"info":{"title":"legacy","total":180)")+bmsonTail);
         require(bmsonLegacy.chart.bmsonRelativeTotal<0,"legacy BMSON TOTAL must not become a percentage");
         checkNear(bms::lr2orajaChartTotal(bmsonLegacy.chart,1),180,"legacy BMSON absolute TOTAL changed");
+        // 24KEY: x 1-24 are the keys, 25 / 26 the wheel, and anything above has no lane.
+        const auto keyboard=bmsonParse(L"keyboard.bmson",R"({"version":"1.0.0","info":{"title":"24k","mode_hint":"keyboard-24k","init_bpm":120,"resolution":240},"sound_channels":[{"name":"tone.wav","notes":[{"x":1,"y":0},{"x":24,"y":240},{"x":25,"y":480},{"x":26,"y":720},{"x":27,"y":960}]}]})");
+        require(keyboard.chart.playable && keyboard.chart.mode==bms::ChartMode::Keyboard24 && keyboard.chart.notes.size()==4,"24KEY BMSON was not read");
+        require(keyboard.chart.notes[0].lane==0 && keyboard.chart.notes[1].lane==23 && keyboard.chart.notes[2].lane==24 &&
+            keyboard.chart.notes[3].lane==25,"24KEY BMSON lanes");
         GrooveGauge trialGauge;trialGauge.setCompatibilityEnabled(true);
         trialGauge.setCompatibilityTrialOptions(soluthm::independent_gauge::Kind::Normal,soluthm::independent_gauge::Mode::None,
             soluthm::independent_gauge::Kind::AssistEasy,soluthm::independent_gauge::Profile::LR2oraja);
