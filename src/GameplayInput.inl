@@ -96,6 +96,10 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         pushBeatorajaRecentJudge(gBeatorajaJudgeOffsetMs);
+        if(!deferLn&&!gGhostPass){
+            if(!automatic)setBeatorajaKeyJudge(lane,static_cast<int>(grade),signedOffset<0);
+            gBeatorajaPerfectSide=automatic||grade!=TimingJudgement::PGreat||!gBeatorajaJudgeOffsetMs?0:gBeatorajaJudgeOffsetMs>0?1:2;
+        }
 #endif
         gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
         setSeparatedTimingHint(lane);
@@ -119,6 +123,9 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
             if(hidden && (notes[noteIndex].timeSeconds>gPlayhead || hidden->timeSeconds>=notes[noteIndex].timeSeconds)) playKeySound(hidden->sampleId);
             else if (!notes[noteIndex].sampleId.empty()) playKeySound(notes[noteIndex].sampleId);
         } else if(const auto hidden=bms::hiddenAt(chart,lane,gPlayhead)) playKeySound(hidden->sampleId);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        setBeatorajaKeyJudge(lane,emptyPoor?5:-1,emptyPoor&&*emptyPoor<0);
+#endif
         if(emptyPoor){showEmptyPoor(*emptyPoor);setSeparatedTimingHint(lane);} // last: an emptied gauge ends the play
     }
     InvalidateRect(gWindow, nullptr, FALSE);

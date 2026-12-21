@@ -325,15 +325,7 @@ public:
 
     std::filesystem::path asset(const J& source) const {
         const auto& name = source[L"path"].string;
-        if(executable&&name.find(L'*')!=std::wstring::npos){
-            J alias=source;
-            auto& pattern=alias.object[L"path"].string;
-            std::replace(pattern.begin(),pattern.end(),L'\\',L'/');
-            if(const auto found=pathChoices_.find(pattern);found!=pathChoices_.end()){
-                auto& def=alias.object[L"def"];def.type=T::String;def.string=found->second;
-            }
-            return selectFile(alias);
-        }
+        if(executable&&name.find(L'*')!=std::wstring::npos)return selectFile(withChoice(source,pathChoices_));
         if (!relativeLuaPath(name)) return {};
         return luaPath(assetRoot_, root_ / source[L"__soluthm_lua_origin"].string / name);
     }
@@ -361,11 +353,7 @@ private:
         const auto resolve=[&](std::string_view name) {
             J file;file.type=T::Object;
             auto& pattern=file.object[L"path"];pattern.type=T::String;pattern.string=detail::wide(std::string(name),"Lua path");
-            std::replace(pattern.string.begin(),pattern.string.end(),L'\\',L'/');
-            if(const auto chosen=choices.find(pattern.string);chosen!=choices.end()){
-                auto& def=file.object[L"def"];def.type=T::String;def.string=chosen->second;
-            }
-            const auto resolved=selectFile(file);
+            const auto resolved=selectFile(withChoice(file,choices),true);
             return resolved.empty()?std::string{}:utf8(resolved.lexically_relative(root_).generic_wstring());
         };
         auto result=executeSkin(limits_,[&](std::string_view name){return readScript(name);},
@@ -394,7 +382,7 @@ private:
                     if(name.empty()||files.contains(name))continue;
                     const auto& choice=settings[L"file_path"][name];
                     if(choice.type==T::String)file.object[L"def"]=choice;
-                    const auto selected=selectFile(file);
+                    const auto selected=selectFile(file,true);
                     if(selected.empty()){notes.push_back("Lua file option unavailable: "+utf8(name));continue;}
                     auto pattern=file[L"path"].string;
                     std::replace(pattern.begin(),pattern.end(),L'\\',L'/');
@@ -422,7 +410,8 @@ private:
         std::filesystem::path path;
         if(name.starts_with("file:")){
             // io.open(path, "r"): a text file inside the skin folder, read-only.
-            path=luaPath(root_,root_/detail::wide(std::string(name.substr(5)),"Lua file path"));
+            const auto relative=detail::wide(std::string(name.substr(5)),"Lua file path");
+            if(relativeLuaPath(relative))path=luaPath(root_,root_/relative);
             if(path.empty())detail::fail(ErrorCode::NotFound,label(*entry_),"Skin file not found: "+std::string(name.substr(5)));
             if(const auto cached=scripts_.find(path);cached!=scripts_.end())return {label(path),cached->second};
             if(scripts_.size()>=limits_.files)detail::fail(ErrorCode::LimitExceeded,label(path),"Lua script count limit exceeded");
@@ -547,9 +536,28 @@ private:
         if (expandedChars_ > limits_.jsonBytes)
             detail::fail(ErrorCode::LimitExceeded, label(file), "Expanded Lua text limit exceeded");
     }
-    std::filesystem::path selectFile(const J& file) const {
+    // Applies the player's choice for a filepath pattern. As in beatoraja, a path that continues below the pattern
+    // ("bomb/*|1|/BOMB.png" under the option "bomb/*|1|") names a file inside the chosen folder.
+    static J withChoice(J file, const std::map<std::wstring, std::wstring>& choices) {
+        auto& path = file.object[L"path"].string;
+        std::replace(path.begin(), path.end(), L'\\', L'/');
+        if (const auto exact = choices.find(path); exact != choices.end()) {
+            auto& def = file.object[L"def"]; def.type = T::String; def.string = exact->second;
+            return file;
+        }
+        for (const auto& [pattern, chosen] : choices) {
+            if (path.size() <= pattern.size() || !path.starts_with(pattern) || path[pattern.size()] != L'/') continue;
+            path = pattern.substr(0, pattern.find(L'*')) + chosen + path.substr(pattern.size());
+            break;
+        }
+        return file;
+    }
+    // directories: a pattern may also pick a folder (its def by name, else the first when it matches no file).
+    std::filesystem::path selectFile(const J& file, bool directories = false) const {
         auto pattern = file[L"path"].string;
         std::replace(pattern.begin(), pattern.end(), L'\\', L'/');
+        // "*|1|" tells options over the same folder apart; the tag is no part of the file name.
+        if (const auto bar = pattern.find(L'|'); bar != std::wstring::npos) pattern.erase(bar, pattern.rfind(L'|') - bar + 1);
         const auto base = root_ / file[L"__soluthm_lua_origin"].string;
         const auto star = pattern.find(L'*');
         if (star == std::wstring::npos)
@@ -571,20 +579,22 @@ private:
         const auto prefix = lower(pattern.substr(start, star - start));
         const auto suffix = lower(pattern.substr(star + 1));
         const auto preferred = lower(file[L"def"].string);
-        std::filesystem::path first, match;
+        std::filesystem::path first, match, firstFolder;
         unsigned visited = 0;
         for (const auto& item : std::filesystem::directory_iterator(dir)) {
             if (++visited > limits_.files)
                 detail::fail(ErrorCode::LimitExceeded, label(dir), "Lua file option directory limit exceeded");
             const auto name = lower(item.path().filename().wstring());
             if (name.size() < prefix.size() + suffix.size() || !name.starts_with(prefix) || !name.ends_with(suffix)) continue;
-            const auto candidate = luaPath(assetRoot_, item.path());
+            auto candidate = luaPath(assetRoot_, item.path());
+            const bool folderItem = candidate.empty() && directories;
+            if (folderItem) candidate = luaPath(assetRoot_, item.path(), true);
             if (candidate.empty()) continue;
-            if (first.empty() || candidate < first) first = candidate;
+            if (auto& earliest = folderItem ? firstFolder : first; earliest.empty() || candidate < earliest) earliest = candidate;
             if (!preferred.empty() && (preferred == name || preferred == lower(item.path().stem().wstring())) &&
                 (match.empty() || candidate < match)) match = candidate;
         }
-        return match.empty() ? first : match;
+        return !match.empty() ? match : !first.empty() ? first : firstFolder;
     }
 
     const Limits& limits_;
@@ -1531,6 +1541,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             const auto selectAction=[&](const J& def){
                 if(target!=ScreenKind::Select||entry.barSlot>=0)return;
                 visual->selectButton=std::max(0,integer(def[L"act"]));
+                if(integer(def[L"act"])==beatorajaBmzDailyResetAction)visual->selectButton=beatorajaBmzDailyResetAction;
                 if(soluthmDefs.contains(&def)&&isName(def[L"act"])){
                     if(def[L"act"].string==L"accuracyLimit")visual->selectButton=soluthmAccuracyLimitAction;
                     else note("soluthm action '"+utf8(def[L"act"].string)+"' is not supported");
@@ -1686,13 +1697,18 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->fill=3;
             } else if(const auto panel=panels.find(id);panel!=panels.end()){
                 const auto& def=*panel->second;
+                // RRGGBB or RRGGBBAA. A see-through panel (alpha 00) draws nothing and only takes clicks.
                 const auto color=def[L"color"].type==T::String?def[L"color"].string:std::wstring{};
-                // Only see-through panels (alpha 00) are supported: they draw nothing and only take clicks.
-                if(color.size()!=8||color.substr(6)!=L"00"){note("coloured panel is not supported");continue;}
+                if((color.size()!=6&&color.size()!=8)||!std::all_of(color.begin(),color.end(),[](wchar_t c){return c<128&&iswxdigit(c)!=0;})){
+                    note("panel colour is not RRGGBB or RRGGBBAA");continue;
+                }
+                const auto rgb=static_cast<std::uint32_t>(std::wcstoul(color.substr(0,6).c_str(),nullptr,16));
+                const auto alpha=color.size()==8?static_cast<std::uint32_t>(std::wcstoul(color.substr(6).c_str(),nullptr,16)):255u;
+                visual->panelColor=alpha<<24|rgb;
                 selectAction(def[L"act"].type==T::Null?destination:def);
                 e.kind=ElementKind::Box;
                 e.boxMode="solid";
-                visual->fill=3;
+                visual->fill=alpha?4:3;
             } else if(id==L"-110"||id==L"-111"){
                 // beatoraja reserved images: -110 solid black, -111 solid white (tinted by dst colour).
                 e.kind=ElementKind::Box;
@@ -1808,7 +1824,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                     !callbacks.value&&IrRankingView::isBeatorajaNumber(ref);
                 if(irRef)visual->irNumber=ref;
                 const auto binding = !named.empty()?named.c_str():selectRef||irRef?"":entry.combo?"play.combo":decimal&&ref==107?"play.gauge":numberBinding(ref,target);
-                if (!*binding&&!callbacks.value&&!selectRef&&!irRef&&entry.barSlot<0) { note("number ref " + std::to_string(ref) + " is not supported"); continue; }
+                const bool hostRef=!*binding&&!callbacks.value&&!selectRef&&!irRef&&entry.barSlot<0&&beatorajaHostNumberSlot(ref,target)>=0;
+                if(hostRef)visual->hostNumber=ref;
+                if (!*binding&&!callbacks.value&&!selectRef&&!irRef&&!hostRef&&entry.barSlot<0) { note("number ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Number;
                 e.binding = binding;
                 e.defaultValue = std::int64_t{0};
@@ -1845,7 +1863,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                    IrRankingView::isBeatorajaText(ref))visual->irText=ref;
                 const auto binding = !named.empty()?named.c_str():textBinding(ref);
                 const auto constant = def[L"constantText"].string;
-                if (!*binding&&constant.empty()&&!callbacks.value&&entry.barSlot<0&&visual->selectText<0&&visual->irText<0) { note("text ref " + std::to_string(ref) + " is not supported"); continue; }
+                if(!*binding&&constant.empty()&&!callbacks.value&&entry.barSlot<0&&visual->selectText<0&&visual->irText<0&&
+                   beatorajaHostTextSlot(ref,target)>=0)visual->hostText=ref;
+                if (!*binding&&constant.empty()&&!callbacks.value&&entry.barSlot<0&&visual->selectText<0&&visual->irText<0&&visual->hostText<0) { note("text ref " + std::to_string(ref) + " is not supported"); continue; }
                 e.kind = ElementKind::Text;
                 e.binding = binding;
                 e.text = utf8(constant.size() > 4000 ? constant.substr(0, 4000) : constant);

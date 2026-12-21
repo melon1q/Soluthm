@@ -50,6 +50,12 @@ void loadDifficultyTables() {
     }
 }
 
+// The table a chart is listed in, for skins (texts 1001-1003): by MD5 and SHA-256, only charts the library has.
+struct ChartTableEntry { size_t table{}; std::wstring level; };
+std::unordered_map<std::wstring, ChartTableEntry> gChartTables; // the first registered table that lists the chart
+std::uint64_t gChartTablesRevision{};
+struct ChartTableText { std::wstring name, level; }; // level with the table's symbol; both empty when unlisted
+
 // Owned counts per level, recomputed when the library or the tables change.
 void rebuildTableLevels(bool force = false) {
     static const bms::Chart* lastData{}; static size_t lastSize = size_t(-1), lastTables = size_t(-1);
@@ -60,6 +66,13 @@ void rebuildTableLevels(bool force = false) {
     gCourseLibrary.clear();
     for (size_t i = 0; i < gCharts.size(); ++i) gCourseLibrary.add(static_cast<int>(i), gCharts[i].md5, gCharts[i].sha256, gCharts[i].playable);
     for (auto& loaded : gTables) loaded.levels = bms::table::levelViews(loaded.table, md5, sha256);
+    gChartTables.clear();
+    ++gChartTablesRevision;
+    for (size_t i = 0; i < gTables.size(); ++i)
+        for (const auto& entry : gTables[i].table.entries) {
+            if (!entry.md5.empty() && md5.contains(entry.md5)) gChartTables.try_emplace(entry.md5, ChartTableEntry{i, entry.level});
+            if (!entry.sha256.empty() && sha256.contains(entry.sha256)) gChartTables.try_emplace(entry.sha256, ChartTableEntry{i, entry.level});
+        }
     if (gTableView >= static_cast<int>(gTables.size())) gTableView = gTableLevel = -1;
     if (gTableView >= 0 && gTableLevel >= static_cast<int>(gTables[static_cast<size_t>(gTableView)].levels.size())) gTableLevel = -1;
 }
@@ -73,6 +86,31 @@ const bms::table::LevelView* currentTableLevel() {
 bool chartInTableLevel(const bms::Chart& chart) {
     const auto* level = currentTableLevel();
     return !level || bms::table::levelHas(*level, chart.md5, chart.sha256);
+}
+// The open table when it lists the chart, else the first registered one that does. Looked up once per chart.
+const ChartTableText& chartTableText(const bms::Chart& chart) {
+    static ChartTableText text;
+    static std::wstring md5, sha256;
+    static std::uint64_t revision = ~std::uint64_t{};
+    static int view = -1;
+    if (revision == gChartTablesRevision && view == gTableView && md5 == chart.md5 && sha256 == chart.sha256) return text;
+    revision = gChartTablesRevision; view = gTableView; md5 = chart.md5; sha256 = chart.sha256;
+    text = {};
+    const auto set = [&](const LoadedTable& loaded, const std::wstring& level) {
+        text = {tableDisplayName(loaded), loaded.table.symbol + level};
+    };
+    if (view >= 0 && view < static_cast<int>(gTables.size())) {
+        const auto& loaded = gTables[static_cast<size_t>(view)];
+        for (const auto& level : loaded.levels)
+            if (bms::table::levelHas(level, md5, sha256)) { set(loaded, level.level); return text; }
+    }
+    for (const auto* hash : {&md5, &sha256}) {
+        const auto found = hash->empty() ? gChartTables.end() : gChartTables.find(*hash);
+        if (found == gChartTables.end() || found->second.table >= gTables.size()) continue;
+        set(gTables[found->second.table], found->second.level);
+        break;
+    }
+    return text;
 }
 std::wstring tableLevelLabel(const LoadedTable& loaded, const bms::table::LevelView& level) {
     return loaded.table.symbol + level.level + L"  (" + std::to_wstring(level.owned) + L"/" + std::to_wstring(level.total) + L")";

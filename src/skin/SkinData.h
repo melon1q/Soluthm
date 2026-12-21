@@ -74,6 +74,7 @@ struct BeatorajaPlayState {
     int bpmPreview{};
     double gauge{},border{},lift{};
     bool hasBga{},bgaEnabled{},bgaExtended{},longNotes{},paused{},replay{};
+    bool floating{};   // BMZ option 1901: FLOATING keeps a green number target (number 1902)
     bool selectHeld{}; // BMZ option 1921: the SELECT (E2) button is held
     int ruleMode=-1;   // BMZ options 1988..1990: 0 beatoraja, 1 LR2oraja, 2 DX judgement; -1 unknown
     int resultRank=-1; // beatoraja result rank: 0 AAA .. 7 F, -1 outside the result screen
@@ -115,6 +116,13 @@ bool beatorajaSelectNumberRef(int ref) noexcept;
 // BMZ select text "bmz_select_mode" has no ref; this internal ref carries the key mode filter name.
 inline constexpr int beatorajaBmzSelectModeText=20900;
 int beatorajaSelectTextSlot(int ref) noexcept;
+// Numbers and texts the host fills by ref, each only on the screens that define it; -1 elsewhere.
+// A number is unset (blank, 0 in Lua) until the host has a value. See docs/BMZ-Skin-Extensions.md.
+inline constexpr int beatorajaHostNumbers=71,beatorajaHostTexts=25;
+int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept;
+int beatorajaHostTextSlot(int ref,ScreenKind screen) noexcept;
+// The last judgement of a key (500-519) picks an image; a set without a cell for it shows its first one.
+constexpr bool beatorajaKeyJudgeRef(int ref) noexcept {return ref>=500&&ref<520;}
 inline constexpr std::size_t beatorajaLampCount=11;
 // Host-baked per-chart graph image (premultiplied BGRA rows): 0 notes, 1 judge, 2 fast/slow, 3 BPM, 4 result gauge.
 // The renderer uploads it again only when revision changes.
@@ -177,6 +185,8 @@ public:
     std::optional<std::int64_t> beatorajaSelectNumber(int ref) const noexcept;
     std::string_view beatorajaSelectText(int ref) const noexcept;
     std::optional<int> beatorajaSelectEventIndex(int ref) const noexcept;
+    std::optional<std::int64_t> beatorajaHostNumber(int ref) const noexcept;
+    std::string_view beatorajaHostText(int ref) const noexcept;
     // The internet ranking of the chart the screen shows; null on screens without one.
     const IrRankingView* internetRanking() const noexcept {return ir_.get();}
 private:
@@ -194,6 +204,8 @@ private:
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
     std::array<std::string,45> selectTexts_; // see beatorajaSelectTextSlot
     std::array<std::optional<int>,401> selectEvents_{};
+    std::array<std::optional<std::int64_t>,beatorajaHostNumbers> hostNumbers_{};
+    std::array<std::string,beatorajaHostTexts> hostTexts_;
     std::shared_ptr<const IrRankingView> ir_;
 };
 // Only the host owns this writer. Skins receive a const snapshot, never engine pointers.
@@ -224,6 +236,9 @@ public:
     void setBeatorajaSelectNumber(int ref,std::int64_t value) noexcept;
     void setBeatorajaSelectText(int ref,std::wstring_view value);
     void setBeatorajaSelectEventIndex(int ref,int value) noexcept;
+    // Ignored for a ref the current screen does not define.
+    void setBeatorajaHostNumber(int ref,std::optional<std::int64_t> value) noexcept;
+    void setBeatorajaHostText(int ref,std::wstring_view value);
     void setBeatorajaGraph(int slot,BeatorajaGraphImage image) noexcept {
         if(slot>=0&&slot<beatorajaGraphSlots)snapshot_.graphs_[static_cast<std::size_t>(slot)]=std::move(image);
     }
@@ -238,6 +253,7 @@ private:
     std::bitset<static_cast<std::size_t>(BindingId::Count)> seen_;
     std::bitset<static_cast<std::size_t>(BindingId::Count)> wideValid_;
     std::array<std::wstring,static_cast<std::size_t>(BindingId::Count)> wideCache_;
+    std::array<std::wstring,beatorajaHostTexts> hostWide_; // the texts as given, so an unchanged one is not converted again
 };
 struct BindingDiagnostic { std::string element,binding,message; };
 struct CompiledBinding { BindingId id=BindingId::Invalid; bool declared{}; ScreenKind screen{}; };

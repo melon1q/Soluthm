@@ -19,9 +19,11 @@ struct HistorySets {
     bms::history::NearGaugeCharts nearGauge;
     int todayPlays{}, todayKeys{};
     long long totalPlays{}, totalKeys{};
+    bms::history::RecentStats stats; // today's plays for BMZ select numbers 1930-1959, since the player's last reset
     bool failed{};
 };
 HistorySets gHistorySets;
+std::uint64_t gHistoryStatsRevision{}; // moves with gHistorySets.stats
 int gHistoryFolder=-1; // 0 TODAY UPDATED, 1 RECENT PLAYS, 2 RIVAL AHEAD
 bool gHistoryFailureShown{};
 
@@ -109,6 +111,23 @@ std::filesystem::path historyFile() {
     return gSettingsFile.empty()?std::filesystem::path{}:gSettingsFile.parent_path()/L"history.sqlite";
 }
 
+// The moment the player last reset today's statistics (Unix seconds). It hides older plays from those numbers
+// only; the history itself keeps every play.
+long long dailyStatsReset() {
+    wchar_t text[32]{};
+    GetPrivateProfileStringW(L"PlayTools",L"DailyStatsSince",L"0",text,32,gSettingsFile.c_str());
+    return std::max(0LL,_wtoi64(text));
+}
+void resetDailyStats() {
+    // From the next second on, so a play recorded within this one is not counted again after a restart.
+    const auto since=(long long)std::time(nullptr)+1;
+    if(!WritePrivateProfileStringW(L"PlayTools",L"DailyStatsSince",std::to_wstring(since).c_str(),gSettingsFile.c_str())){
+        setStatus(L"설정 저장 실패");return;
+    }
+    gHistorySets.stats={};++gHistoryStatsRevision;
+    setStatus(L"오늘 통계를 초기화했습니다. 플레이 이력은 그대로 남습니다.");
+}
+
 // After loadPlayRecords: open this profile's history, migrate the rule once, and load the folder sets.
 void historyAttach() {
 #if defined(BMS_PERF_DIAGNOSTICS) || defined(BMS_FRAME_DIAGNOSTICS)
@@ -118,7 +137,8 @@ void historyAttach() {
     gHistory.start(historyFile(),gWindow);
     const auto rule=ruleSuffix();
     const long long now=(long long)std::time(nullptr), today=localDayStart(now), offset=localDayOffset(now);
-    gHistory.post([rule,rows=historyMigrationRows(),today,offset,window=gWindow](bms::history::Store& store){
+    const long long reset=dailyStatsReset(), statsSince=reset>now+1?today:std::max(today,reset); // one from the future: the clock was set back
+    gHistory.post([rule,rows=historyMigrationRows(),today,offset,statsSince,window=gWindow](bms::history::Store& store){
         store.migrate(rule,rows);
         auto* sets=new HistorySets;
         sets->rule=rule;sets->today=today;
@@ -128,6 +148,7 @@ void historyAttach() {
         const auto days=store.days(offset,1);
         if(!days.empty()&&days.front().start==today){sets->todayPlays=days.front().plays;sets->todayKeys=days.front().keyPresses;}
         std::tie(sets->totalPlays,sets->totalKeys)=store.totals();
+        sets->stats=store.recentStats(statsSince);
         if(!PostMessageW(window,WM_HISTORY_READY,0,LPARAM(sets)))delete sets;
     });
 }
@@ -140,7 +161,7 @@ void historyReady(std::unique_ptr<HistorySets> sets) {
     }
     if(sets->rule!=ruleSuffix())return; // a later attach is on its way
     const bool gaugeGoalsChanged=sets->rule!=gHistorySets.rule||sets->nearGauge!=gHistorySets.nearGauge;
-    gHistorySets=std::move(*sets);
+    gHistorySets=std::move(*sets);++gHistoryStatsRevision;
     if((gHistoryFolder>=0||(gaugeGoalsChanged&&(gGoalFolder>=0||gSongFolders.isRoot())))&&
         !gPlaying&&!gShowingResult&&!gLoading&&!gSettingsWindow)rebuildSongRows(selectedGroupIndex());
 }
@@ -200,9 +221,10 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
         bms::history::rememberNearGaugeAttempt(gHistorySets.nearGauge,p);
         // Past midnight since the sets were loaded: today's lists start over (RECENT keeps its 7 days).
         if(const auto today=localDayStart(p.playedAt);today!=gHistorySets.today){
-            gHistorySets.today=today;gHistorySets.updated.clear();gHistorySets.todayPlays=gHistorySets.todayKeys=0;
+            gHistorySets.today=today;gHistorySets.updated.clear();gHistorySets.stats={};gHistorySets.todayPlays=gHistorySets.todayKeys=0;
         }
         gHistorySets.recent.insert(p.chart);
+        gHistorySets.stats.add(p);++gHistoryStatsRevision;
         if(p.improvedScore||p.improvedLamp)gHistorySets.updated.insert(p.chart);
         ++gHistorySets.todayPlays;gHistorySets.todayKeys+=p.keyPresses;++gHistorySets.totalPlays;gHistorySets.totalKeys+=p.keyPresses;
     }

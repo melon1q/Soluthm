@@ -17,6 +17,7 @@
 // 2P option does nothing.
 #include "BmsParser.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <random>
@@ -88,6 +89,28 @@ inline int laneOptionScratch(const Chart& chart, int side = 0) {
     if (chart.mode == ChartMode::PopnNine || chart.mode == ChartMode::Unknown || chart.mode == ChartMode::Other) return -1;
     if (side == 0) return 0;
     return chart.mode == ChartMode::TenKey || chart.mode == ChartMode::FourteenKey ? 8 : -1;
+}
+
+// Which original key sits on each key of a side (BMZ numbers 450-459 / 460-469): entry i is the key at position
+// i from the left, counted from 1, with the scratch lane after the last key. target is what applyLaneOption
+// returned for that side. All zero without a fixed arrangement (S-RANDOM, SPIRAL and the like) or without that side.
+inline std::array<int, 10> laneArrangement(const Chart& chart, int side, LaneOption option, const std::vector<int>& target) {
+    std::array<int, 10> out{};
+    auto lanes = laneOptionKeys(chart, side);
+    if (lanes.empty()) return out;
+    const auto pool = [&] {
+        auto moved = lanes;
+        if (option == LaneOption::RandomEx) if (const int scratch = laneOptionScratch(chart, side); scratch >= 0) moved.insert(moved.begin(), scratch);
+        return moved;
+    }();
+    if (option != LaneOption::Off && target.size() != pool.size()) return out;
+    if (const int scratch = laneOptionScratch(chart, side); scratch >= 0) lanes.push_back(scratch);
+    const auto position = [&](int lane) { return static_cast<size_t>(std::find(lanes.begin(), lanes.end(), lane) - lanes.begin()); };
+    for (size_t i = 0; i < lanes.size() && i < out.size(); ++i) out[i] = static_cast<int>(i) + 1;
+    if (option != LaneOption::Off)
+        for (size_t i = 0; i < pool.size(); ++i)
+            if (const auto to = position(target[i]); to < out.size()) out[to] = static_cast<int>(position(pool[i])) + 1;
+    return out;
 }
 
 // Moves one side's notes (with their hidden key sounds and mines). For the whole-lane options (MIRROR, RANDOM,

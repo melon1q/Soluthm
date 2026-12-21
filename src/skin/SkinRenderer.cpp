@@ -862,6 +862,13 @@ struct SkinRenderer::Impl {
                     if(snapshot&&(screen==ScreenKind::Select||beatorajaEventOnEveryScreen(imported.ref))&&(!e.lua||!e.lua->value)){
                         if(const auto event=snapshot->beatorajaSelectEventIndex(imported.ref))index=*event;
                     }
+                    if(snapshot&&(!e.lua||!e.lua->value)&&beatorajaHostNumberSlot(imported.ref,screen)>=0){
+                        index=static_cast<int>(std::clamp<std::int64_t>(snapshot->beatorajaHostNumber(imported.ref).value_or(index),-1,INT32_MAX));
+                        // beatoraja shows the first image when the set has none for the value (a beam with only a PGREAT cell).
+                        const auto cells=imported.kind==BeatorajaLayer::Kind::ImageSet?imported.atlases.size():
+                            std::size_t(e.sprite?e.sprite->columns*e.sprite->rows:0)/std::size_t(std::max(1,imported.variantFrames));
+                        if(beatorajaKeyJudgeRef(imported.ref)&&std::size_t(std::max(0,index))>=cells)index=0;
+                    }
                     if((screen==ScreenKind::Select||screen==ScreenKind::Result)&&(!e.lua||!e.lua->value)&&
                        IrRankingView::isBeatorajaClearImage(imported.ref)){
                         const auto* ir=snapshot?snapshot->internetRanking():nullptr;
@@ -949,6 +956,13 @@ struct SkinRenderer::Impl {
                         if(const auto value=snapshot->beatorajaSelectNumber(e.beatoraja->selectNumber))
                             SkinBindingResolver::formatValue(e,*value,scratch);
                     }else if(e.beatoraja->selectText>=0)scratch=snapshot->beatorajaSelectText(e.beatoraja->selectText);
+                }
+                if(e.beatoraja&&(e.beatoraja->hostNumber>=0||e.beatoraja->hostText>=0)){
+                    scratch.clear();
+                    if(snapshot&&e.beatoraja->hostText>=0)scratch=snapshot->beatorajaHostText(e.beatoraja->hostText);
+                    else if(snapshot)
+                        if(const auto value=snapshot->beatorajaHostNumber(e.beatoraja->hostNumber))
+                            SkinBindingResolver::formatValue(e,*value,scratch);
                 }
                 if(e.beatoraja&&(e.beatoraja->irNumber>=0||e.beatoraja->irText>=0)){
                     scratch.clear();
@@ -1256,7 +1270,12 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             if(e.kind==ElementKind::Box) {
                 // beatoraja reserved boxes are tinted at draw time, so their pixel stays pure black or white.
                 const int fill=e.beatoraja?e.beatoraja->fill:0;
-                const std::uint32_t pixel=fill==1?0xff000000u:fill==2?0xffffffffu:fill==3?0u:
+                const auto premultiplied=[](std::uint32_t argb){
+                    const std::uint32_t a=argb>>24;
+                    const auto channel=[&](int shift){return ((((argb>>shift)&255u)*a+127u)/255u)<<shift;};
+                    return (a<<24)|channel(16)|channel(8)|channel(0);
+                };
+                const std::uint32_t pixel=fill==1?0xff000000u:fill==2?0xffffffffu:fill==3?0u:fill==4?premultiplied(e.beatoraja->panelColor):
                     0xff000000u|(unsigned(e.tint.r)<<16)|(unsigned(e.tint.g)<<8)|e.tint.b;
                 Impl::Layer layer;layer.element=e;layer.destination={e.x,e.y,e.width,e.height};layer.source=D2D1::RectF(0,0,1,1);
                 check(target->CreateBitmap(D2D1::SizeU(1,1),&pixel,4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&layer.bitmap),e.id,"Cannot create box");

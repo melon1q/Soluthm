@@ -11,17 +11,18 @@ struct TimingStats {
     static constexpr int binMs=5, bins=41;   // -100 .. +100 ms, the outer bins collect the rest
     std::array<int,bins> histogram{};
     std::array<std::array<int,2>,16> lanes{}; // [lane][0 FAST, 1 SLOW]
-    double sum{}, sumSquares{};
+    double sum{}, sumSquares{}, sumAbsolute{};
     int count{};
     void reset(){*this={};}
     void add(int lane,double errorMs) {
         if(!std::isfinite(errorMs))return;
-        ++count;sum+=errorMs;sumSquares+=errorMs*errorMs;
+        ++count;sum+=errorMs;sumSquares+=errorMs*errorMs;sumAbsolute+=std::abs(errorMs);
         const int bin=std::clamp(int(std::lround(errorMs/binMs))+bins/2,0,bins-1);
         ++histogram[size_t(bin)];
         if(lane>=0&&lane<16&&errorMs!=0)++lanes[size_t(lane)][errorMs<0?0:1];
     }
     double mean() const { return count?sum/count:0; }
+    double meanAbsolute() const { return count?sumAbsolute/count:0; }
     double deviation() const { return count?std::sqrt(std::max(0.0,sumSquares/count-mean()*mean())):0; }
     // The lane whose FAST/SLOW split leans furthest, with at least `minimum` timed notes; -1 if none.
     int mostUneven(int minimum=20) const {

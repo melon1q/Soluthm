@@ -15,6 +15,8 @@ namespace soluthm::skin::beatoraja {
 // select button id of each named action. Negative, because a plain beatoraja "act" is clamped to 0 or more.
 inline constexpr int soluthmExtensionVersion = 1;
 inline constexpr int soluthmAccuracyLimitAction = -100;
+// BMZ's select action that starts today's statistics (numbers 1930-1941) over; the one negative "act" kept.
+inline constexpr int beatorajaBmzDailyResetAction = -10100;
 // Lenient text cleanup for libGDX-style JSON: comments and trailing commas are removed.
 std::wstring sanitizeJson(const std::wstring& text);
 // Routes .luaskin files and JSON files with a Beatoraja destination to the converter.

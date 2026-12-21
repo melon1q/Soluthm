@@ -42,6 +42,20 @@ struct Play {
     bool hasReplay{};                 // Set on reads: the row still holds its replay.
 };
 struct Day { long long start{}; int plays{}, keyPresses{}; };
+// The plays since a moment summed up, with the charts last played (newest first, a repeat right after itself left out).
+struct RecentStats {
+    static constexpr size_t chartLimit = 10;
+    int plays{}, clears{};
+    std::array<long long,5> judgements{}; // PG, GR, GD, BD, PR
+    long long ex{};
+    std::vector<std::wstring> charts;
+    void add(const Play& p) {
+        ++plays;clears+=p.cleared;ex+=p.ex;
+        for(size_t i=0;i<judgements.size();++i)judgements[i]+=p.judgements[i];
+        if(charts.empty()||charts.front()!=p.chart)charts.insert(charts.begin(),p.chart);
+        if(charts.size()>chartLimit)charts.resize(chartLimit);
+    }
+};
 
 inline constexpr int nearGaugeProgress = 95;
 inline constexpr int nearGaugeChartLimit = 100'000;
@@ -225,6 +239,26 @@ public:
         if(!s)return out;
         sqlite3_bind_int64(s.get(),1,dayOffset);sqlite3_bind_int(s.get(),2,limit);
         while(sqlite3_step(s.get())==SQLITE_ROW)out.push_back({sqlite3_column_int64(s.get(),0),sqlite3_column_int(s.get(),1),sqlite3_column_int(s.get(),2)});
+        return out;
+    }
+    RecentStats recentStats(long long since) const {
+        RecentStats out;
+        if(auto s=prepare("SELECT COUNT(*),SUM(cleared!=0),SUM(pg),SUM(gr),SUM(gd),SUM(bd),SUM(pr),SUM(ex) FROM plays "
+                          "WHERE source='play' AND played_at>=?")) {
+            sqlite3_bind_int64(s.get(),1,since);
+            if(sqlite3_step(s.get())==SQLITE_ROW) {
+                out.plays=sqlite3_column_int(s.get(),0);out.clears=sqlite3_column_int(s.get(),1);
+                for(int i=0;i<5;++i)out.judgements[size_t(i)]=sqlite3_column_int64(s.get(),2+i);
+                out.ex=sqlite3_column_int64(s.get(),7);
+            }
+        }
+        if(auto s=prepare("SELECT chart FROM plays WHERE source='play' AND played_at>=? ORDER BY played_at DESC,id DESC LIMIT 1000")) {
+            sqlite3_bind_int64(s.get(),1,since);
+            while(out.charts.size()<RecentStats::chartLimit&&sqlite3_step(s.get())==SQLITE_ROW) {
+                auto chart=wide(sqlite3_column_text(s.get(),0));
+                if(out.charts.empty()||out.charts.back()!=chart)out.charts.push_back(std::move(chart));
+            }
+        }
         return out;
     }
     // Total plays and key presses saved here (migrated rows excluded).

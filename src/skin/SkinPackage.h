@@ -82,10 +82,12 @@ struct BeatorajaLayer {
     int ref=-1,variantFrames{},digits{},padding{},align{},blend{},judge=-1,judgeGroup=-1;
     int segments{},gaugeAnimation{},range{},cover{},direction{}; // direction: graph/slider angle
     int turntable{}; // beatoraja offset 1 / 2 (scratch angle 1P / 2P): turns with that side's turntable
-    int fill{}; // reserved solid image: 1 black (-110), 2 white (-111), 3 clear until the host fills it (-100 stagefile)
+    int fill{}; // reserved solid image: 1 black (-110), 2 white (-111), 3 clear until the host fills it (-100 stagefile), 4 panelColor
+    std::uint32_t panelColor{}; // fill 4: a BMZ panel's ARGB colour, straight alpha
     double spacing{},cycle{},gain=1,pivotX=.5,pivotY=.5,coverLine=-1;
     bool linear{},flipX{},flipY{},shiftJudge{},linkLift{},signedDigits{},background{};
     int selectNumber=-1,selectText=-1,selectButton{},selectAction{},clickMode{};
+    int hostNumber=-1,hostText=-1; // refs the host fills by number (beatorajaHostNumberSlot / beatorajaHostTextSlot)
     int irNumber=-1,irText=-1; // internet ranking value and text refs (select and result)
     bool selectBarClickable{},selectSlider{},selectSearch{};
     // Select screen songlist part, one copy per bar slot (barSlot >= 0). Parts other than the bar are placed

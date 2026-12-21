@@ -22,6 +22,7 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=2241&&option<=2246)value=(state.judgeExists>>(option-2241))&1;
     else if(option>=1988&&option<=1990)value=state.ruleMode==option-1988;
     else if(option==1921)value=state.selectHeld;
+    else if(option==1901)value=state.floating;
     else if(option>=1002&&option<=1017)value=(state.courseOptions>>(option-1002))&1;
     else switch(option){
     // Select screen bar kind and lamp of the highlighted bar.
@@ -388,6 +389,41 @@ int beatorajaSelectTextSlot(int ref) noexcept {
     switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;case 50:return 13;
     case beatorajaBmzSelectModeText:return 26;default:return -1;}
 }
+int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept {
+    const bool play=screen==ScreenKind::Play,result=screen==ScreenKind::Result,select=screen==ScreenKind::Select;
+    if(ref==1902)return play||select?0:-1;
+    if(ref==19170)return play?1:-1;
+    if(ref>=450&&ref<470)return play||result?2+ref-450:-1;
+    if(beatorajaKeyJudgeRef(ref))return play?22+ref-500:-1;
+    if(ref>=1930&&ref<=1941)return select&&ref!=1937&&ref!=1939?42+ref-1930:-1;
+    if(ref==372||ref==373)return play||result?54+ref-372:-1;
+    if(!result)return -1;
+    if(ref>=350&&ref<=354)return 56+ref-350;
+    switch(ref){
+    case 183:return 61;case 184:return 62;
+    case 155:return 63;case 156:return 64;
+    case 122:case 157:return 65;case 123:case 158:return 66;
+    case 368:return 67;case 407:return 68;
+    default:return -1;
+    }
+}
+int beatorajaHostTextSlot(int ref,ScreenKind screen) noexcept {
+    const bool play=screen==ScreenKind::Play,result=screen==ScreenKind::Result,select=screen==ScreenKind::Select;
+    if(ref>=1001&&ref<=1003)return play||result||select||screen==ScreenKind::SongIntro?ref-1001:-1;
+    if(ref==1||ref==3)return play||result?3:-1; // the target's name; on music select 3 is a select text
+    if(ref==1943)return select?4:-1;
+    if(ref>=1950&&ref<=1959)return select?5+ref-1950:-1;
+    if(ref>=150&&ref<=159)return result?15+ref-150:-1;
+    return -1;
+}
+std::optional<std::int64_t> SkinDataSnapshot::beatorajaHostNumber(int ref) const noexcept {
+    const int slot=active_?beatorajaHostNumberSlot(ref,screen_):-1;
+    return slot<0?std::nullopt:hostNumbers_[static_cast<std::size_t>(slot)];
+}
+std::string_view SkinDataSnapshot::beatorajaHostText(int ref) const noexcept {
+    const int slot=active_?beatorajaHostTextSlot(ref,screen_):-1;
+    return slot<0?std::string_view{}:hostTexts_[static_cast<std::size_t>(slot)];
+}
 std::optional<std::int64_t> SkinDataSnapshot::beatorajaSelectNumber(int ref) const noexcept {
     if(ref<0||ref>=static_cast<int>(selectNumbers_.size()))return {};
     return selectNumbers_[static_cast<std::size_t>(ref)];
@@ -421,7 +457,29 @@ void SkinDataProvider::setBeatorajaSelectText(int ref,std::wstring_view value) {
     text.resize(static_cast<std::size_t>(length));
     if(length)WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),text.data(),length,nullptr,nullptr);
 }
+void SkinDataProvider::setBeatorajaHostNumber(int ref,std::optional<std::int64_t> value) noexcept {
+    const int slot=snapshot_.active_?beatorajaHostNumberSlot(ref,snapshot_.screen_):-1;
+    if(slot<0)return;
+    auto& old=snapshot_.hostNumbers_[static_cast<std::size_t>(slot)];
+    if(old!=value){old=value;++snapshot_.revision_;}
+}
+void SkinDataProvider::setBeatorajaHostText(int ref,std::wstring_view value) {
+    const int slot=snapshot_.active_?beatorajaHostTextSlot(ref,snapshot_.screen_):-1;
+    if(slot<0)return;
+    value=value.substr(0,4096);
+    auto& wide=hostWide_[static_cast<std::size_t>(slot)];
+    if(wide==value)return;
+    wide=value;
+    auto& text=snapshot_.hostTexts_[static_cast<std::size_t>(slot)];
+    const int length=value.empty()?0:WideCharToMultiByte(CP_UTF8,0,value.data(),static_cast<int>(value.size()),nullptr,0,nullptr,nullptr);
+    text.resize(static_cast<std::size_t>(length));
+    if(length)WideCharToMultiByte(CP_UTF8,0,value.data(),static_cast<int>(value.size()),text.data(),length,nullptr,nullptr);
+    ++snapshot_.revision_;
+}
 void SkinDataProvider::clear() {
+    snapshot_.hostNumbers_.fill(std::nullopt);
+    for(auto& text:snapshot_.hostTexts_)text.clear();
+    for(auto& wide:hostWide_)wide.clear();
     for(auto& value:snapshot_.values_)value=std::monostate{};
     snapshot_.rates_={};
     snapshot_.graphs_={};

@@ -795,6 +795,7 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     state.cover=gLaneCoverPercent;
     state.hidden=gLaneHiddenPercent;
     state.lift=std::min(0,gJudgeLineOffset);
+    state.floating=gGreenTarget>0;
     constexpr std::array keyModes{2,1,4,3,5,0}; // Beatoraja filter cells, in Soluthm KeyModeFilter order.
     constexpr std::array sortModes{0,4,0,5,6,1,2,3,7}; // Directory uses the title cell when the skin has no directory sort.
     for(const auto [id,value]:{std::pair{10,gDifficultyFilter},std::pair{11,keyModes[static_cast<std::size_t>(gKeyModeFilter)]},
@@ -1649,6 +1650,7 @@ void pressBeatorajaSelectButton(int id,bool forward) {
     case 10:case 55:case 72:case 74:case 76:case 77:case 90:case 331:case 332:
         pressLr2OptionButton(id,forward);break;
     case 330:pressLr2OptionButton(46,forward);break;
+    case soluthm::skin::beatoraja::beatorajaBmzDailyResetAction:resetDailyStats();break;
     case soluthm::skin::beatoraja::soluthmAccuracyLimitAction:{
         const int count=static_cast<int>(accuracyLimitLabels.size());
         postSetting(ID_ACCURACY_LIMIT,(static_cast<int>(gAccuracyLimit)+(forward?1:count-1))%count);

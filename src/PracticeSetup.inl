@@ -45,8 +45,9 @@ void armPracticeRun(int index) {
     gPlayLaneOption = PracticeMode::laneChoice(gPractice.option1P);
     gPlayLaneOption2P = PracticeMode::laneChoice(gPractice.option2P);
     gPlayLaneSeed = (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
-    bms::applyLaneOption(chart, gPlayLaneOption, gPlayLaneSeed);
-    bms::applyLaneOption(chart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+    const auto moved = bms::applyLaneOption(chart, gPlayLaneOption, gPlayLaneSeed);
+    const auto moved2P = bms::applyLaneOption(chart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+    gBeatorajaLaneMap = {bms::laneArrangement(chart, 0, gPlayLaneOption, moved), bms::laneArrangement(chart, 1, gPlayLaneOption2P, moved2P)};
     gPlayLayout = bms::replayLayoutFingerprint(chart);
     indexLaneNotes(chart);
 }

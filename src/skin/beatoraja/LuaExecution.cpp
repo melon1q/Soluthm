@@ -442,9 +442,9 @@ return E)lua";
         if(!vm.reader_)return luaL_error(l,"dofile is only available while loading the skin");
         std::size_t size{};
         const auto* text=luaL_checklstring(l,1,&size);
-        if(size<5||size>256||std::string_view(text+size-4,4)!=".lua")return luaL_error(l,"dofile needs a skin .lua path");
+        if(size<5||size>1024||std::string_view(text+size-4,4)!=".lua")return luaL_error(l,"dofile needs a skin .lua path");
         const int base=lua_gettop(l);
-        const auto path=skinRelative({text,size-4});
+        const auto path=skinRelative({text,size});
         if(!vm.loadScript(path))return lua_error(l);
         lua_call(l,0,LUA_MULTRET);
         return lua_gettop(l)-base;
@@ -452,10 +452,8 @@ return E)lua";
     bool loadScript(std::string_view path) noexcept {
         auto* l=lua_.get();
         try {
-            std::string name(path);
-            std::replace(name.begin(),name.end(),'\\','/');
-            std::replace(name.begin(),name.end(),'/','.');
-            const auto [label,bytes]=(*reader_)(name);
+            // By file path, not as a module name: skin folders may hold spaces, dots or symbols.
+            const auto [label,bytes]=(*reader_)("file:"+std::string(path));
             compile(label,bytes);
             return true;
         } catch(const detail::Failure& e) {
@@ -813,6 +811,9 @@ return H
         }
         if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
             if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushinteger(l,*value);return 1;}
+        if(name.empty()&&vm.hostNumberRef(idArg(l))){
+            lua_pushinteger(l,vm.snapshot_->beatorajaHostNumber(idArg(l)).value_or(0));return 1;
+        }
         // BMZ 20208: keys of the selected chart's mode (7, 5, 14, 10, 9), 0 without one.
         if(name.empty()&&idArg(l)==20208){
             constexpr int keys[]{7,5,14,10,9};
@@ -838,6 +839,9 @@ return H
         }
         if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
             if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushnumber(l,double(*value));return 1;}
+        if(name.empty()&&vm.hostNumberRef(idArg(l))){
+            lua_pushnumber(l,double(vm.snapshot_->beatorajaHostNumber(idArg(l)).value_or(0)));return 1;
+        }
         lua_pushnumber(l,numeric(vm.stateValue(name.empty()?numberBinding(idArg(l),vm.screenKind()):name)));
         return 1;
     }
@@ -851,6 +855,10 @@ return H
         }
         if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select&&beatorajaSelectTextSlot(idArg(l))>=0){
             const auto value=vm.snapshot_->beatorajaSelectText(idArg(l));
+            lua_pushlstring(l,value.empty()?"":value.data(),value.size());return 1;
+        }
+        if(name.empty()&&vm.snapshot_&&beatorajaHostTextSlot(idArg(l),vm.screenKind())>=0){
+            const auto value=vm.snapshot_->beatorajaHostText(idArg(l));
             lua_pushlstring(l,value.empty()?"":value.data(),value.size());return 1;
         }
         const auto* value=std::get_if<std::string>(&vm.stateValue(name.empty()?textBinding(idArg(l)):name));
@@ -898,6 +906,7 @@ return H
     static int eventIndex(lua_State* l){
         const auto* s=self(l).snapshot_;
         const int id=idArg(l);
+        if(self(l).hostNumberRef(id)){lua_pushinteger(l,s->beatorajaHostNumber(id).value_or(0));return 1;}
         lua_pushinteger(l,s&&(s->screen()==ScreenKind::Select||beatorajaEventOnEveryScreen(id))?s->beatorajaSelectEventIndex(id).value_or(0):0);
         return 1;
     }
@@ -914,6 +923,33 @@ return H
         const double value=lua_tonumberx(l,1,&valid);
         if(vm.acceptingInput_&&valid&&std::isfinite(value))vm.volumeWrites_[Channel]=std::clamp(value,0.,1.);
         return 0;
+    }
+    // A number the host fills by ref on this screen, and only when no ordinary number answers that ref.
+    bool hostNumberRef(int id) const noexcept {
+        return snapshot_&&beatorajaHostNumberSlot(id,screenKind())>=0&&!*numberBinding(id,screenKind());
+    }
+    // main_state.key_pressed(code), libGDX key codes. Only the keys below, and only while the game is in front.
+    static int keyPressed(lua_State* l){
+        const int code=idArg(l);
+        int key=0;
+        if(code>=7&&code<=16)key='0'+code-7;
+        else if(code>=29&&code<=54)key='A'+code-29;
+        else switch(code){
+        case 19:key=VK_UP;break;case 20:key=VK_DOWN;break;case 21:key=VK_LEFT;break;case 22:key=VK_RIGHT;break;
+        default:break;
+        }
+        bool down=false;
+        if(key&&self(l).snapshot_&&(GetAsyncKeyState(key)&0x8000)){
+            DWORD process{};
+            GetWindowThreadProcessId(GetForegroundWindow(),&process);
+            down=process==GetCurrentProcessId();
+        }
+        lua_pushboolean(l,down);return 1;
+    }
+    // main_state.select_pressed(): the SELECT button is held, as option 1921.
+    static int selectPressed(lua_State* l){
+        const auto* s=self(l).snapshot_;
+        lua_pushboolean(l,s&&s->beatorajaPlay().selectHeld);return 1;
     }
     static int nothing(lua_State*){return 0;}
     // main_state.set_timer(id, time): only the skin's own custom timers can be set; timer_off_value turns one off.
@@ -969,7 +1005,7 @@ public:
 private:
     inline static const luaL_Reg stateFunctions[]{
         {"judge",judgeCount},{"exscore",exScore},{"rate",scoreRate},{"gauge",gauge},{"gauge_type",gaugeType},
-        {"event_index",eventIndex},{"offset",offset},{"audio_play",nothing},{"audio_stop",nothing},
+        {"event_index",eventIndex},{"key_pressed",keyPressed},{"select_pressed",selectPressed},{"offset",offset},{"audio_play",nothing},{"audio_stop",nothing},
         {"volume_sys",volume<0>},{"volume_key",volume<1>},{"volume_bg",volume<2>},
         {"set_volume_sys",setVolume<0>},{"set_volume_key",setVolume<1>},{"set_volume_bg",setVolume<2>},
         {"option",option},{"number",number},{"float_number",floatNumber},{"text",text},

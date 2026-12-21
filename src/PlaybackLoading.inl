@@ -100,7 +100,9 @@ bool prepareSelectedChartData(bool deferred=false) {
             for(auto lane:actual)lanes+=wchar_t(L'0'+lane);
             if(bms::validTrainer(lanes))WritePrivateProfileStringW(L"PlayTools",L"Replay",lanes.c_str(),gSettingsFile.c_str());
         }
-        bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+        gBeatorajaLaneMap[0]=bms::laneArrangement(playingChart,0,gPlayLaneOption,actual);
+        const auto actual2P=bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+        gBeatorajaLaneMap[1]=bms::laneArrangement(playingChart,1,gPlayLaneOption2P,actual2P);
     }
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
     if (recorded && (recorded->layout != gPlayLayout || recorded->chartKey != chartRecordId(playingChart).key)) {

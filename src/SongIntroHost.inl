@@ -591,6 +591,7 @@ void beginSongEntry(const bms::Chart& chart){
  gSongEntryData.setWide(BindingId::SongSubartist,chart.subartist);
  gSongEntryData.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
  gSongEntryData.endFrame();
+ captureBeatorajaTableTexts(gSongEntryData,&chart);
  if(gBeatorajaDecideOn) {
   BeatorajaPlayState state;if(gCourse.active()){state.courseStage=int(gCourse.stage());state.courseFinal=gCourse.finalStage();}
   state.keyMode=beatorajaKeyMode(chart.mode);
