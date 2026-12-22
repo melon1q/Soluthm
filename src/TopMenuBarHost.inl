@@ -11,8 +11,8 @@ int gTopMenuReplayHover = -1;
 constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
 // The last one is the display mode button at the right end of the bar.
-constexpr std::array<const wchar_t*, 7> topMenuTitles{L"게임", L"파일", L"채보", L"플레이", L"보기", L"도구", L"..."};
-constexpr int topMenuPlay = 3, topMenuView = 4, topMenuTools = 5, topMenuOptions = 6;
+constexpr std::array<const wchar_t*, 8> topMenuTitles{L"게임", L"파일", L"채보", L"플레이", L"보기", L"도구", L"도움말", L"..."};
+constexpr int topMenuPlay = 3, topMenuView = 4, topMenuTools = 5, topMenuHelp = 6, topMenuOptions = 7;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = settingsCategoryCount, topMenuQuit = topMenuSettingsEnd,
@@ -32,11 +32,13 @@ constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFu
 constexpr int topMenuIntegrity = topMenuCourse + 1, topMenuDuplicates = topMenuIntegrity + 1;
 constexpr int topMenuSaveOptions = topMenuDuplicates + 1, topMenuLoadOptions = topMenuSaveOptions + 1,
     topMenuResetOptions = topMenuLoadOptions + 1;
+constexpr int topMenuGuide = topMenuResetOptions + 1, topMenuAbout = topMenuGuide + 1;
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
 #include "LibraryToolsHost.inl"
 #include "ChartPlayOptionsHost.inl"
+#include "HelpHost.inl"
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
 std::vector<TopMenuEntry> gTopMenuReplayEntries;
@@ -89,6 +91,7 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
         modes[static_cast<std::size_t>(gTopMenuBarMode)].checked = true;
         return modes;
     }
+    if (menu == topMenuHelp) return {{L"사용 가이드", topMenuGuide}, {L"Soluthm 정보", topMenuAbout}};
     if (menu == topMenuTools) {
         const bool ready = canImportDrop() && !gCourse.active() && !gCharts.empty();
         return {{L"BMS 무결성 검사", topMenuIntegrity, ready}, {L"중복 채보 관리", topMenuDuplicates, ready}};
@@ -174,6 +177,10 @@ void runTopMenuCommand(int command) {
         if (command == topMenuSaveOptions) saveSelectedPlayOptions();
         else if (command == topMenuLoadOptions) loadSelectedPlayOptions();
         else removeSelectedPlayOptions();
+    } else if (command == topMenuGuide) {
+        openHelpGuideWindow();
+    } else if (command == topMenuAbout) {
+        openAboutWindow();
     } else if (command == topMenuQuit) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
     } else if (command == topMenuImportPackages) {

@@ -94,6 +94,9 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"최대 BPM", L"Max BPM", L"最大BPM"},
     {L"최소 BPM", L"Min BPM", L"最小BPM"},
     {L"일정 (BPM 변화 무시)", L"Constant", L"一定（BPM変化無視）"},
+    {L"도움말", L"Help", L"ヘルプ"},
+    {L"사용 가이드", L"User Guide", L"使い方ガイド"},
+    {L"Soluthm 정보", L"About Soluthm", L"Soluthmについて"},
     // Tools menu
     {L"도구", L"Tools", L"ツール"},
     {L"BMS 무결성 검사", L"BMS Integrity Check", L"BMS整合性チェック"},

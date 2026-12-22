@@ -79,5 +79,7 @@ Place your LR2 or beatoraja skin folder in `Theme`, then press **F12** to choose
 
 ## Help
 
+The **도움말 (Help)** menu of the top menu bar has **사용 가이드 (User Guide)**, a short in-game guide to setup, controls, playing and settings, and **Soluthm 정보 (About Soluthm)**, with the version, license and the open-source components used.
+
 - [Compatibility, save locations, and logs (Korean)](docs/BetaREADME.md)
 - [Report a bug](https://github.com/melon1q/Soluthm/issues)
