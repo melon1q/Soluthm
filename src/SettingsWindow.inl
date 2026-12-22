@@ -820,6 +820,9 @@ void openSettings() {
         settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS     Ctrl+F  검색 · 기본값 복원",
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr); }
     if (!settings) return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    warmLr2SkinHeaders();
+#endif
     themeUtility(settings);
     if (gPlaying && !gPracticeStandby) pausePlayback();
     if (!gSettingsPreviewOverlay) {

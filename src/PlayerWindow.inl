@@ -902,6 +902,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gHistory.stop();    // after every queued history write
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
+        finishLr2SkinWarm(true);
         unloadSkinSelection();
         gSkinPreviewRender.stop();
 #endif

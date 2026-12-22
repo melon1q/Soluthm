@@ -980,12 +980,15 @@ std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept
 
 std::optional<SkinCustomization> readCustomization(const std::filesystem::path& file) noexcept {
     try {
-        if (!readHeader(file)) return {};
+        // One read for both the validity check of readHeader and the entries: running a Lua skin is slow.
+        const auto ext = extension(file);
+        if ((ext != L".luaskin" && ext != L".json") || file.filename().wstring().ends_with(L".options.json")) return {};
         Limits limits;
         std::vector<std::string> notes;
         std::optional<LuaSkinFiles> lua;
-        if (extension(file) == L".luaskin") lua.emplace(file, limits);
+        if (ext == L".luaskin") lua.emplace(file, limits);
         const auto root = lua ? lua->read(notes) : parse(file, limits);
+        if (!hasDestination(root) && root[L"type"].type == T::Null) return {};
         J settings;
         auto optionsFile = file; optionsFile += L".options.json";
         if (std::filesystem::exists(optionsFile))

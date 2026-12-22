@@ -215,37 +215,145 @@ std::optional<soluthm::skin::lr2::Document> lr2SkinHeader(const std::filesystem:
     return std::move(*result.document);
 }
 
-// Search the installation skin folder and retain discovery in the legacy Theme folder.
-void ensureLr2SkinsScanned() {
-    if(gLr2SkinsScanned)return;
-    gLr2SkinsScanned=true;
-    gLr2Skins=gLr2SkinRoot.empty()?std::vector<soluthm::skin::lr2::SkinEntry>{}:soluthm::skin::lr2::findSkins(gLr2SkinRoot);
-    if(!gLr2LegacySkinRoot.empty()) {
-        auto legacy=soluthm::skin::lr2::findSkins(gLr2LegacySkinRoot);
-        gLr2Skins.insert(gLr2Skins.end(),std::make_move_iterator(legacy.begin()),std::make_move_iterator(legacy.end()));
+// A beatoraja Lua skin has to be run to learn its name and screen, up to 0.15 s each, so what a file said is kept
+// until its size or time changes. Files that are no skin are kept too. Holds only the files of the last scan.
+struct SkinHeaderEntry {
+    std::uintmax_t size{};
+    std::filesystem::file_time_type time{};
+    std::optional<soluthm::skin::beatoraja::SkinHeader> header;
+};
+using SkinHeaderCache=std::map<std::wstring,SkinHeaderEntry>;
+SkinHeaderCache gSkinHeaders; // owned by gSkinHeaderWarm while it runs
+std::jthread gSkinHeaderWarm;
+
+// Every skin under one root: LR2 skins by name, then beatoraja skins in folder order. One walk for both formats,
+// with the limits of findSkins. Headers missing from `known` are read on several threads; `used` gets what was seen.
+std::vector<soluthm::skin::lr2::SkinEntry> scanSkinRoot(const std::filesystem::path& root,const SkinHeaderCache& known,
+    SkinHeaderCache& used,std::stop_token stop={},int priority=THREAD_PRIORITY_NORMAL) {
+    using namespace soluthm::skin;
+    const lr2::SkinSearchLimits limits;
+    constexpr std::size_t beatorajaLimit=256;
+    std::vector<lr2::SkinEntry> skins,found;
+    if(root.empty())return skins;
+    struct Candidate {std::filesystem::path file;SkinHeaderEntry entry;bool read{};};
+    std::vector<Candidate> candidates;
+    std::error_code error;
+    std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,error);
+    std::size_t entries=0;
+    for(;!error&&it!=std::filesystem::recursive_directory_iterator{}&&!stop.stop_requested();it.increment(error)) {
+        if(++entries>limits.entries)break;
+        if(it.depth()>=limits.depth)it.disable_recursion_pending();
+        const auto& path=it->path();
+        const auto extension=path.extension();
+        const bool lr2Skin=_wcsicmp(extension.c_str(),L".lr2skin")==0||_wcsicmp(extension.c_str(),L".lr2ss")==0;
+        std::error_code status;
+        if((!lr2Skin&&!beatorajaSkinFile(path))||!it->is_regular_file(status))continue;
+        if(lr2Skin) {
+            if(skins.size()>=limits.skins)continue;
+            lr2::Options options;
+            options.headerOnly=true;
+            if(auto result=lr2::parse(path,options))skins.push_back({path,std::move(result.document->header)});
+            continue;
+        }
+        Candidate candidate{path,{}};
+        std::error_code sizeError,timeError;
+        candidate.entry.size=it->file_size(sizeError);
+        candidate.entry.time=it->last_write_time(timeError);
+        if(const auto old=known.find(path.wstring());!sizeError&&!timeError&&old!=known.end()&&
+                old->second.size==candidate.entry.size&&old->second.time==candidate.entry.time) {
+            candidate.entry=old->second;
+            candidate.read=true;
+        }
+        candidates.push_back(std::move(candidate));
     }
-    // Beatoraja skins in the same folders: play skins of every key mode, select, decide and result skins are offered in those LR2 slots.
-    for(const auto* root:{&gLr2SkinRoot,&gLr2LegacySkinRoot}) {
-        if(root->empty())continue;
-        std::error_code error;
-        std::filesystem::recursive_directory_iterator it(*root,std::filesystem::directory_options::skip_permission_denied,error);
-        std::size_t entries=0,found=0;
-        for(;!error&&it!=std::filesystem::recursive_directory_iterator{};it.increment(error)) {
-            if(++entries>50000||found>=256)break;
-            if(it.depth()>=8)it.disable_recursion_pending();
-            const auto& path=it->path();
-            std::error_code status;
-            if(!beatorajaSkinFile(path)||!it->is_regular_file(status))continue;
-            const auto header=soluthm::skin::beatoraja::readHeader(path);
-            if(!header||!soluthm::skin::lr2::beatorajaScreenType(header->type))continue;
-            soluthm::skin::lr2::SkinEntry entry{path,{}};
-            entry.header.type=header->type;
-            entry.header.name="[beatoraja] "+header->name;
-            entry.header.author=header->author;
-            gLr2Skins.push_back(std::move(entry));
-            ++found;
+    std::sort(skins.begin(),skins.end(),[](const auto& a,const auto& b) {
+        return a.header.name!=b.header.name?a.header.name<b.header.name:a.file<b.file;
+    });
+    // Read in blocks, so a folder full of other JSON files stops soon after the last skin that is offered.
+    constexpr std::size_t block=128;
+    for(std::size_t first=0;first<candidates.size()&&found.size()<beatorajaLimit&&!stop.stop_requested();first+=block) {
+        const auto last=std::min(first+block,candidates.size());
+        std::vector<Candidate*> missing;
+        for(auto i=first;i<last;++i)if(!candidates[i].read)missing.push_back(&candidates[i]);
+        std::atomic<std::size_t> next{};
+        const auto read=[&] {
+            for(std::size_t i;!stop.stop_requested()&&(i=next++)<missing.size();) {
+                missing[i]->entry.header=beatoraja::readHeader(missing[i]->file);
+                missing[i]->read=true;
+            }
+        };
+        {
+            const auto count=std::min<std::size_t>(missing.size(),std::clamp(std::thread::hardware_concurrency(),1u,8u));
+            std::vector<std::jthread> helpers;
+            try {
+                while(helpers.size()+1<count)helpers.emplace_back([&]{SetThreadPriority(GetCurrentThread(),priority);read();});
+            } catch(const std::system_error&) {} // Fewer threads: this one reads the rest.
+            read();
+        }
+        for(auto i=first;i<last&&found.size()<beatorajaLimit;++i) {
+            auto& candidate=candidates[i];
+            if(!candidate.read)continue;
+            if(const auto& header=candidate.entry.header;header&&lr2::beatorajaScreenType(header->type)) {
+                lr2::SkinEntry entry{candidate.file,{}};
+                entry.header.type=header->type;
+                entry.header.name="[beatoraja] "+header->name;
+                entry.header.author=header->author;
+                found.push_back(std::move(entry));
+            }
+            used.insert_or_assign(candidate.file.wstring(),std::move(candidate.entry));
         }
     }
+    skins.insert(skins.end(),std::make_move_iterator(found.begin()),std::make_move_iterator(found.end()));
+    return skins;
+}
+
+// Reads the headers ahead of the skin page, below normal priority, so opening the page finds them ready.
+void warmLr2SkinHeaders() {
+    if(gSkinHeaderWarm.joinable()||!gSkinHeaders.empty()||gPlaying||gLoading)return;
+    try {
+        gSkinHeaderWarm=std::jthread([roots=std::array{gLr2SkinRoot,gLr2LegacySkinRoot}](std::stop_token stop) {
+            SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
+            try {
+                SkinHeaderCache used;
+                for(const auto& root:roots)scanSkinRoot(root,{},used,stop,THREAD_PRIORITY_BELOW_NORMAL);
+                gSkinHeaders=std::move(used);
+            } catch(const std::exception&) {} // The page reads them itself.
+        });
+    } catch(const std::system_error&) {}
+}
+void finishLr2SkinWarm(bool cancel=false) {
+    if(!gSkinHeaderWarm.joinable())return;
+    if(cancel)gSkinHeaderWarm.request_stop();
+    gSkinHeaderWarm.join();
+}
+// A Lua skin can take its name from another file, which the size and time of the skin file do not show:
+// an asked-for rescan reads everything again.
+void rescanLr2Skins() {
+    finishLr2SkinWarm(true);
+    gSkinHeaders.clear();
+    gLr2SkinsScanned=false;
+}
+
+// Search the installation skin folder and retain discovery in the legacy Theme folder.
+// Beatoraja skins in the same folders: play skins of every key mode, select, decide and result skins are offered in those LR2 slots.
+void ensureLr2SkinsScanned() {
+    if(gLr2SkinsScanned)return;
+    finishLr2SkinWarm();
+    gLr2SkinsScanned=true;
+    // Both folders at once: with the headers known, walking them is what takes the time.
+    SkinHeaderCache used,legacyUsed;
+    std::vector<soluthm::skin::lr2::SkinEntry> legacy;
+    const auto scanLegacy=[&]{legacy=scanSkinRoot(gLr2LegacySkinRoot,gSkinHeaders,legacyUsed);};
+    std::future<void> other;
+    try{other=std::async(std::launch::async,scanLegacy);}catch(const std::system_error&){}
+    gLr2Skins=scanSkinRoot(gLr2SkinRoot,gSkinHeaders,used);
+    if(other.valid())other.get();
+    else scanLegacy();
+    used.merge(legacyUsed);
+    gSkinHeaders=std::move(used);
+    // LR2 skins of both roots first, then the beatoraja ones.
+    gLr2Skins.insert(gLr2Skins.end(),std::make_move_iterator(legacy.begin()),std::make_move_iterator(legacy.end()));
+    std::stable_partition(gLr2Skins.begin(),gLr2Skins.end(),[](const auto& skin){return !beatorajaSkinFile(skin.file);});
     // Sound sets live in an LR2 installation's Sound folder; offer those of the one the sound folders point into.
     std::vector<std::filesystem::path> searched;
     for(const auto* folder:{&gSystemSoundFolders.sound,&gSystemSoundFolders.bgm})
@@ -321,18 +429,60 @@ bool needsLr2StartupSetup() {
         !finishLr2StartupSetup(false);
 }
 
+// Loads one assigned skin to see whether the game can draw it.
+void checkLr2Slot(std::size_t index) {
+    const auto slot=lr2ScreenSlots()[index];
+    gLr2CheckedFile[index]=*slot.file;
+    gLr2SlotError[index]=slot.file->empty()?std::wstring{}:lr2SkinLoadError(slot);
+}
+void showLr2SkinStatus(const std::wstring& status=L"") {
+    const auto slots=lr2ScreenSlots();
+    std::string failures;
+    for(std::size_t index=0;index<slots.size();++index) {
+        const auto label = settingsText(lr2Utf8(slots[index].label));
+        if(!gLr2SlotError[index].empty()) failures+="  ["+label+" "+settingsText("사전 검사")+"] "+lr2Utf8(gLr2SlotError[index]);
+        if(const auto& runtime=gLr2RuntimeErrors[static_cast<std::size_t>(slots[index].type)];!runtime.empty())
+            failures+="  ["+label+" "+settingsText("실행 중")+"] "+lr2Utf8(runtime);
+    }
+    const auto count = std::to_string(gLr2Skins.size());
+    const std::string state=!status.empty()?settingsText(lr2Utf8(status)):
+        gLr2CommandLine?settingsText("명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다."):
+        !gCompositionEnabled?settingsText("LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다."):
+        !failures.empty()?settingsText("불러올 수 없는 스킨이 있습니다. 해당 화면은 Soluthm 스킨으로 표시됩니다.")+failures:
+        gLr2Skins.empty()?settingsText("실행 파일 옆 Theme 폴더에 LR2 스킨 폴더를 넣어 주세요."):
+        effectiveSettingsLanguage()==SettingsLanguage::Korean?"스킨 "+count+"개를 찾았습니다.":
+        effectiveSettingsLanguage()==SettingsLanguage::Japanese?count+"件のスキンが見つかりました。":
+        count+(gLr2Skins.size()==1?" skin found.":" skins found.");
+    gRmlSettingsPage.setText("lr2-status",state);
+}
+// The checks load every assigned skin, half a second in all, so they follow the page: one skin a tick, after paint and input.
+constexpr UINT_PTR ID_LR2_SKIN_CHECK=0xB58E;
+void CALLBACK checkNextLr2Slot(HWND window,UINT,UINT_PTR id,DWORD) {
+    if(gSettingsCategory==5&&gRmlSettingsPage.window()) {
+        const auto slots=lr2ScreenSlots();
+        for(std::size_t index=0;index<slots.size();++index) {
+            if(slots[index].file->empty()||sameLr2SkinFile(gLr2CheckedFile[index],*slots[index].file))continue;
+            checkLr2Slot(index);
+            if(!gLr2SlotError[index].empty())showLr2SkinStatus();
+            return;
+        }
+    }
+    KillTimer(window,id);
+}
+
 void syncLr2SkinSettings(const std::wstring& status=L"") {
     if(!gRmlSettingsPage.window())return;
-    // The folder scan and the per-slot skin load are slow (every assigned skin is fully loaded),
-    // so run them only for the skin page; opening that page calls this again.
+    // The folder scan is for the skin page only; opening that page calls this again.
     if(gSettingsCategory!=5)return;
     using Options=std::vector<std::pair<std::string,std::string>>;
     ensureLr2SkinsScanned();
     const bool allowed=!gLr2CommandLine&&!gPlaying&&!gShowingResult&&!gLoading;
     gRmlSettingsPage.setText("lr2-root",lr2Utf8(gLr2SkinRoot.wstring()));
     for(const char* id:{"lr2-clear","lr2-rescan"})gRmlSettingsPage.setEnabled(id,allowed);
+    const auto root=gLr2SkinRoot.lexically_normal();
     const auto slots=lr2ScreenSlots();
     Options assigned;
+    bool unchecked=false;
     for(std::size_t index=0;index<slots.size();++index) {
         const auto& slot=slots[index];
         Options options{{"none",settingsText("사용 안 함 (Soluthm 스킨)")}};
@@ -340,9 +490,8 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         for(std::size_t i=0;i<gLr2Skins.size();++i) {
             const auto& skin=gLr2Skins[i];
             if(skin.header.type!=static_cast<int>(slot.type))continue;
-            std::error_code error;
-            const auto relative=std::filesystem::relative(skin.file,gLr2SkinRoot,error);
-            options.emplace_back(std::to_string(i),skin.header.name+" · "+lr2Utf8((error?skin.file:relative).wstring()));
+            const auto relative=skin.file.lexically_normal().lexically_relative(root);
+            options.emplace_back(std::to_string(i),skin.header.name+" · "+lr2Utf8((relative.empty()?skin.file:relative).wstring()));
             if(sameLr2SkinFile(skin.file,*slot.file))selected=std::to_string(i);
         }
         if(!slot.file->empty()&&selected=="none") {
@@ -354,9 +503,9 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         gRmlSettingsPage.setEnabled(slot.element,allowed);
         if(!slot.file->empty())assigned.emplace_back(std::to_string(index),settingsText(lr2Utf8(slot.label)));
         if(slot.file->empty())gLr2SlotError[index].clear();
-        else if(gLr2CheckedFile[index].empty()||!sameLr2SkinFile(gLr2CheckedFile[index],*slot.file)) {
-            gLr2CheckedFile[index]=*slot.file;
-            gLr2SlotError[index]=lr2SkinLoadError(slot);
+        else if(!sameLr2SkinFile(gLr2CheckedFile[index],*slot.file)) {
+            gLr2SlotError[index].clear();
+            unchecked=true;
         }
     }
     // List assigned screens in page order (5/7/9/10/14/24 keys ascending, then BATTLE); option values stay slot indices.
@@ -365,13 +514,6 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
         const auto rank=[&](const std::string& value){return slotDisplayRank[static_cast<std::size_t>(std::stoi(value))];};
         return rank(a.first)<rank(b.first);
     });
-    std::string failures;
-    for(std::size_t index=0;index<slots.size();++index) {
-        const auto label = settingsText(lr2Utf8(slots[index].label));
-        if(!gLr2SlotError[index].empty()) failures+="  ["+label+" "+settingsText("사전 검사")+"] "+lr2Utf8(gLr2SlotError[index]);
-        if(const auto& runtime=gLr2RuntimeErrors[static_cast<std::size_t>(slots[index].type)];!runtime.empty())
-            failures+="  ["+label+" "+settingsText("실행 중")+"] "+lr2Utf8(runtime);
-    }
     // Options of one assigned skin at a time: screen, then item, then its value.
     Options items,values;
     std::string value="none";
@@ -471,16 +613,8 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     }
     gRmlSettingsPage.setOptions("lr2-score-graph",{{"1",settingsText("표시 (옵션 39)")},{"0",settingsText("숨김 (옵션 38)")}});
     gRmlSettingsPage.setValue("lr2-score-graph",lr2ScoreGraph()?"1":"0");
-    const auto count = std::to_string(gLr2Skins.size());
-    const std::string state=!status.empty()?settingsText(lr2Utf8(status)):
-        gLr2CommandLine?settingsText("명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다."):
-        !gCompositionEnabled?settingsText("LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다."):
-        !failures.empty()?settingsText("불러올 수 없는 스킨이 있습니다. 해당 화면은 Soluthm 스킨으로 표시됩니다.")+failures:
-        gLr2Skins.empty()?settingsText("실행 파일 옆 Theme 폴더에 LR2 스킨 폴더를 넣어 주세요."):
-        effectiveSettingsLanguage()==SettingsLanguage::Korean?"스킨 "+count+"개를 찾았습니다.":
-        effectiveSettingsLanguage()==SettingsLanguage::Japanese?count+"件のスキンが見つかりました。":
-        count+(gLr2Skins.size()==1?" skin found.":" skins found.");
-    gRmlSettingsPage.setText("lr2-status",state);
+    showLr2SkinStatus(status);
+    if(unchecked)SetTimer(gSettingsWindow,ID_LR2_SKIN_CHECK,USER_TIMER_MINIMUM,checkNextLr2Slot);
 }
 
 // Returns true when the element belongs to this section, handled or not.
@@ -497,7 +631,7 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
     if(id=="lr2-score-graph"){lr2ScoreGraph(value=="1");syncLr2SkinSettings();return true;}
     if(gLr2CommandLine){syncLr2SkinSettings();return true;}
     if(gPlaying||gShowingResult||gLoading){syncLr2SkinSettings(L"곡 선택 화면에서 변경하세요.");return true;}
-    if(id=="lr2-rescan"){gLr2SkinsScanned=false;syncLr2SkinSettings();return true;}
+    if(id=="lr2-rescan"){rescanLr2Skins();syncLr2SkinSettings();return true;}
     const auto slots=lr2ScreenSlots();
     if(id=="lr2-clear") {
         for(const auto& slot:slots)slot.file->clear();
@@ -517,6 +651,7 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
         }
         if(value!="current")writeLr2IniPath(slot.iniKey,*slot.file);
         applyLr2SkinSettings();
+        checkLr2Slot(static_cast<std::size_t>(&slot-slots.data())); // the skin just chosen answers at once
         syncLr2SkinSettings();
         return true;
     }

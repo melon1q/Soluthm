@@ -165,7 +165,7 @@ void runTopMenuCommand(int command) {
     } else if (command == topMenuRefreshSkin) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if (!canImportDrop()) return;
-        gLr2SkinsScanned = false;
+        rescanLr2Skins();
         gBeatorajaResultFromSlot = false;
         gBeatorajaCourseResultSource.clear();
         restoreSkinSelection();

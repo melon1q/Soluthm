@@ -6,6 +6,7 @@
 #include <lualib.h>
 #include <windows.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstdlib>
@@ -30,8 +31,8 @@ constexpr auto callbackKey=L"__soluthm_callback";
 constexpr lua_Integer timerOff=LUA_MININTEGER;
 constexpr int hookInterval=1000;
 
-int gLoadDifficulty=-1; // see setLoadDifficulty
-bool gLoadOnline=false; // see setLoadOnline
+std::atomic<int> gLoadDifficulty=-1; // see setLoadDifficulty
+std::atomic<bool> gLoadOnline=false; // see setLoadOnline
 struct LuaMemory {
     std::size_t bytes{};
     static void* allocate(void* context,void* ptr,std::size_t oldSize,std::size_t size) noexcept {
@@ -796,7 +797,7 @@ return H
         else if(!vm.snapshot_&&id==172)value=true;
         else if(!vm.snapshot_&&(id==50||id==51))value=gLoadOnline==(id==51);
         // Difficulty branches (150 unknown .. 155 insane): the chart the host is loading for, or "unknown".
-        else if(!vm.snapshot_&&id>=150&&id<=155)value=std::clamp(gLoadDifficulty,0,5)==id-150;
+        else if(!vm.snapshot_&&id>=150&&id<=155)value=std::clamp(gLoadDifficulty.load(),0,5)==id-150;
         // Same for play-kind branches: a normal play (32 autoplay off, 33 on, 290 course mode).
         else if(!vm.snapshot_&&(std::abs(id)==32||std::abs(id)==33||std::abs(id)==290))
             value=beatorajaOption(BeatorajaPlayState{},id).value_or(false);
