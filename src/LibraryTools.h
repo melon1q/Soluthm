@@ -29,17 +29,23 @@ inline std::vector<Problem> chartProblems(const ParseResult& parsed) {
         problems.push_back({Severity::Unplayable, chart.blockReason.empty() && !parsed.errors.empty() ? parsed.errors.front() : chart.blockReason});
     if (!chart.missingSampleFiles.empty())
         problems.push_back({Severity::MissingResource, L"WAV " + fileList(chart.missingSampleFiles)});
-    auto images = chart.missingImageFiles;
-    for (const auto& file : {chart.banner, chart.titleImage, chart.finishImage, chart.fallbackVideo})
-        if (!file.empty() && !readableAssetExists(file) && std::find(images.begin(), images.end(), file) == images.end())
+    // An empty #BANNER or #VIDEOFILE leaves the chart's own folder behind, which is no missing file.
+    std::vector<std::filesystem::path> images;
+    const auto addImage = [&](const std::filesystem::path& file) {
+        if (file.has_filename() && !readableAssetExists(file) && std::find(images.begin(), images.end(), file) == images.end())
             images.push_back(file);
+    };
+    for (const auto& file : chart.missingImageFiles) addImage(file);
+    for (const auto& file : {chart.banner, chart.titleImage, chart.finishImage, chart.fallbackVideo}) addImage(file);
     if (!images.empty()) problems.push_back({Severity::MissingResource, L"BMP/BGA " + fileList(images)});
     std::wstring errors;
     size_t count = 0;
     for (const auto* list : {&parsed.errors, &parsed.warnings}) for (const auto& error : *list) {
         // Already listed above by file name, or as why the chart can not be played.
         if (error.starts_with(L"음원 파일을 찾을 수 없습니다:") || error == chart.blockReason) continue;
-        if (!chart.missingImageFiles.empty() && error.starts_with(L"BGA 파일을 찾을 수 없습니다:")) continue;
+        // A declared BMP is listed by file name; an undefined one has only this message.
+        constexpr std::wstring_view bga = L"BGA 파일을 찾을 수 없습니다: ";
+        if (error.starts_with(bga) && chart.bitmaps.contains(error.substr(bga.size()))) continue;
         if (++count <= 3) errors += (errors.empty() ? L"" : L" / ") + error;
     }
     if (count > 3) errors += L" … +" + std::to_wstring(count - 3);
@@ -88,23 +94,24 @@ inline std::wstring fileHash(const std::filesystem::path& path, size_t length) {
 }
 
 // Checked against the disk, not the library's cache, right before deleting: every selected file is still
-// the group's content, and another file with that content, not selected and not the same file under another
-// path, stays. False if any selected file fails, so nothing is deleted.
+// the group's content, and a file with that content stays that is none of the selected ones under another
+// path (a song folder registered twice through a junction or drive letter). False if any selected file
+// fails, so nothing is deleted.
 inline bool safeToRemove(const std::vector<DuplicateGroup>& groups, const std::set<std::wstring>& selected) {
     size_t found = 0;
     for (const auto& group : groups) {
         std::vector<const ChartFile*> remove, keep;
         for (const auto& file : group) (selected.contains(pathKey(file.path)) ? remove : keep).push_back(&file);
+        if (remove.empty()) continue;
         found += remove.size();
-        for (const auto* target : remove) {
-            const auto& hash = contentHash(*target);
-            if (fileHash(target->path, hash.size()) != hash) return false;
-            if (std::none_of(keep.begin(), keep.end(), [&](const ChartFile* other) {
+        for (const auto* target : remove)
+            if (fileHash(target->path, contentHash(*target).size()) != contentHash(*target)) return false;
+        if (std::none_of(keep.begin(), keep.end(), [&](const ChartFile* other) {
+            return std::none_of(remove.begin(), remove.end(), [&](const ChartFile* target) {
                 std::error_code error;
-                const bool same = std::filesystem::equivalent(target->path, other->path, error);
-                return !error && !same && fileHash(other->path, hash.size()) == hash;
-            })) return false;
-        }
+                return std::filesystem::equivalent(target->path, other->path, error) || error;
+            }) && fileHash(other->path, contentHash(*other).size()) == contentHash(*other);
+        })) return false;
     }
     return found && found == selected.size();
 }

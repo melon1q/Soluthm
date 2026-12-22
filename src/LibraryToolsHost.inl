@@ -189,7 +189,7 @@ struct Window {
         operation.wFunc = FO_DELETE;
         operation.pFrom = from.c_str();
         // A drive without a Recycle Bin would delete for good: FOF_WANTNUKEWARNING keeps that question.
-        operation.fFlags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
+        operation.fFlags = FOF_ALLOWUNDO | FOF_WANTNUKEWARNING | FOF_NOCONFIRMATION;
         const bool failed = SHFileOperationW(&operation) != 0 || operation.fAnyOperationsAborted;
         std::set<std::wstring> gone;
         for (const auto& path : targets) {

@@ -95,6 +95,20 @@ void libraryToolTests(const fs::path& root) {
     size_t missing = 0;
     for (const auto& problem : problems) missing += problem.severity == Severity::MissingResource;
     require(missing == 2, "missing sound and stage image were not both reported");
+    const auto blank = root / L"d" / L"blank.bms";
+    write(blank, "#PLAYER 1\n#BPM 120\n#BANNER\n#VIDEOFILE\n#00111:01\n");
+    for (const auto& problem : chartProblems(bms::BmsParser(false, 0, false).parse(blank)))
+        require(problem.severity != Severity::MissingResource, "an empty #BANNER was reported as missing");
+    // X and Z, each also reachable as a second path (here a hard link).
+    const auto x = root / L"e" / L"x.bms", z = root / L"e" / L"z.bms", x2 = root / L"e" / L"x2.bms", z2 = root / L"e" / L"z2.bms";
+    write(x, text); write(z, text);
+    fs::remove(x2); fs::remove(z2);
+    fs::create_hard_link(x, x2); fs::create_hard_link(z, z2);
+    std::vector<ChartFile> linked;
+    for (const auto& path : {x, z, x2, z2}) linked.push_back({path, L"title", {}, files[0].sha256});
+    const auto aliases = duplicateGroups(linked);
+    require(!safeToRemove(aliases, {pathKey(x), pathKey(z2)}), "both files were removed through their other paths");
+    require(safeToRemove(aliases, {pathKey(x), pathKey(x2)}), "a file and its second path could not be removed with another copy left");
 }
 
 void goalFolderTests(const fs::path& root) {
