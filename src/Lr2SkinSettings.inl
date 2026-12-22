@@ -216,7 +216,7 @@ std::optional<soluthm::skin::lr2::Document> lr2SkinHeader(const std::filesystem:
 }
 
 // A beatoraja Lua skin has to be run to learn its name and screen, up to 0.15 s each, so what a file said is kept
-// until its size or time changes. Files that are no skin are kept too. Holds only the files of the last scan.
+// until its size or time changes. JSON files that are no skin are kept too. Holds only the files of the last scan.
 struct SkinHeaderEntry {
     std::uintmax_t size{};
     std::filesystem::file_time_type time{};
@@ -300,7 +300,9 @@ std::vector<soluthm::skin::lr2::SkinEntry> scanSkinRoot(const std::filesystem::p
                 entry.header.author=header->author;
                 found.push_back(std::move(entry));
             }
-            used.insert_or_assign(candidate.file.wstring(),std::move(candidate.entry));
+            // A Lua skin can fail for want of a file it loads (a theme still being copied): try it again next time.
+            if(candidate.entry.header||_wcsicmp(candidate.file.extension().c_str(),L".luaskin")!=0)
+                used.insert_or_assign(candidate.file.wstring(),std::move(candidate.entry));
         }
     }
     skins.insert(skins.end(),std::make_move_iterator(found.begin()),std::make_move_iterator(found.end()));
