@@ -22,7 +22,7 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"3. ↑ / ↓로 곡을 고르고 Enter로 플레이합니다.\n\n"
       L"곡이 보이지 않으면 숫자 1을 눌러 키 모드 필터를 ALL로 바꾸세요.",
       L"Soluthm comes without songs. Add your own BMS or bmson library.\n\n"
-      L"1. Press F1 and register song folders under Song Library, or drop a folder or archive on the game window.\n"
+      L"1. Press F1 and register song folders under Songs, or drop a folder or archive on the game window.\n"
       L"2. If you copied songs into the Songs folder next to the program, press F2 to rescan.\n"
       L"3. Pick a chart with Up / Down and press Enter to play.\n\n"
       L"If a chart is missing, press number 1 until the key mode filter shows ALL.",
@@ -97,7 +97,8 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"START + 스크래치, ↑ / ↓, 휠 : 레인 커버\n"
       L"START 두 번 : 레인 커버 켜기·끄기\n"
       L"Esc 또는 START + SELECT 1초 : 중단\n\n"
-      L"일시정지는 없으며, 다른 창으로 전환하면 플레이가 중단됩니다.\n\n"
+      L"일시정지 키는 없습니다. F1로 설정을 열면 곡이 멈추고, 닫은 뒤 아무 키나 누르면 이어집니다(Esc는 중단).\n"
+      L"다른 창으로 전환하면 플레이가 중단됩니다.\n\n"
       L"[연습]\n"
       L"곡에서 3번 건반을 누르면 구간·게이지·판정 폭·속도를 정하고 1번 건반으로 시작합니다.\n"
       L"메뉴의 채보 → 채보 미리보기에서 마디를 끌어 구간을 고를 수도 있습니다.",
@@ -111,7 +112,8 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"START + scratch, Up / Down, wheel : lane cover\n"
       L"START twice : lane cover on / off\n"
       L"Esc, or START + SELECT for 1 second : end the run\n\n"
-      L"There is no pause, and switching to another window ends the run.\n\n"
+      L"There is no pause key. Opening settings with F1 holds the song; after closing, press any key to go on (Esc ends it).\n"
+      L"Switching to another window ends the run.\n\n"
       L"[Practice]\n"
       L"Press key 3 on a chart, set the section, gauge, timing window and speed, then start with key 1.\n"
       L"You can also drag across bars in Chart > Chart Preview to choose a section.",
@@ -125,7 +127,8 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"START + スクラッチ、↑ / ↓、ホイール : レーンカバー\n"
       L"START 2回 : レーンカバーのオン・オフ\n"
       L"Esc、またはSTART + SELECTを1秒 : 中断\n\n"
-      L"一時停止はありません。別のウィンドウに切り替えるとプレイは中断されます。\n\n"
+      L"一時停止キーはありません。F1で設定を開くと曲が止まり、閉じたあと何かキーを押すと再開します（Escは中断）。\n"
+      L"別のウィンドウに切り替えるとプレイは中断されます。\n\n"
       L"[練習]\n"
       L"曲で3鍵を押し、区間・ゲージ・判定幅・速度を決めて1鍵で開始します。\n"
       L"メニューの譜面 → 譜面プレビューで小節をドラッグして区間を選ぶこともできます。"}},
@@ -149,7 +152,7 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"Audio : output device, volume\n"
       L"Display and graphics : resolution, screen mode, FPS, BGA\n"
       L"Skin : also F12\n"
-      L"Song Library : register song folders\n\n"
+      L"Songs : register song folders\n\n"
       L"[F7 play tools]\n"
       L"LN mode, NO MINE, LEGACY NOTE, EX NOTE, 7KEY trainer and more\n\n"
       L"[Per-chart play options]\n"
@@ -244,9 +247,17 @@ std::wstring helpLines(std::wstring_view text) {
     return result;
 }
 
-// The children have the keyboard; Esc closes from any of them.
+// The children have the keyboard, and no dialog manager runs for this window: Esc, Tab and Enter are here.
 LRESULT CALLBACK helpChildProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
-    if (message == WM_GETDLGCODE && wParam == VK_ESCAPE) return DLGC_WANTMESSAGE;
+    if (message == WM_KEYDOWN && wParam == VK_TAB) {
+        SetFocus(GetNextDlgTabItem(gChartWindow, window, (GetKeyState(VK_SHIFT) & 0x8000) != 0));
+        return 0;
+    }
+    if (message == WM_CHAR && wParam == VK_TAB) return 0;
+    if (message == WM_KEYUP && wParam == VK_RETURN && (id == ID_HELP_CLOSE || id == ID_HELP_WEB)) {
+        SendMessageW(window, BM_CLICK, 0, 0);
+        return 0;
+    }
     // On release, as in the chart windows.
     if (message == WM_KEYUP && wParam == VK_ESCAPE) { closeChartWindow(); return 0; }
     if (message == WM_NCDESTROY) RemoveWindowSubclass(window, helpChildProc, id);
@@ -303,7 +314,7 @@ LRESULT CALLBACK helpProc(HWND window, UINT message, WPARAM wParam, LPARAM lPara
 HWND addHelpControl(const wchar_t* type, const std::wstring& text, DWORD style, int id, int x, int y, int width, int height) {
     const HWND control = CreateWindowExW(0, type, text.c_str(), WS_CHILD | WS_VISIBLE | style, x, y, width, height,
         gChartWindow, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
-    if (control) SetWindowSubclass(control, helpChildProc, 1, 0);
+    if (control) SetWindowSubclass(control, helpChildProc, static_cast<UINT_PTR>(id), 0);
     return control;
 }
 
