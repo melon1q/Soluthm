@@ -1,10 +1,10 @@
 // "Save / load play options" of the top menu bar's chart menu.
 std::filesystem::path chartPlayOptionsFile() { return favoritesFile().parent_path() / L"chart-play-options.ini"; }
 
-// The settings behind bms::chartPlayOptionNames, all but the last (the green number).
-constexpr std::array<int, bms::chartPlayOptionNames.size() - 1> chartPlayOptionSettings{
+// The settings behind the first names of bms::chartPlayOptionNames.
+constexpr std::array<int, bms::chartPlaySettingCount> chartPlayOptionSettings{
     ID_GROOVE_GAUGE, ID_GAUGE_AUTO_SHIFT, ID_GAUGE_SHIFT_BOTTOM, ID_LANE_OPTION, ID_LANE_OPTION_2P, ID_DP_OPTION,
-    ID_AUTO_SCRATCH, ID_AUTO_SCRATCH_2P, ID_HI_SPEED_FIX, ID_SPEED, ID_LANE_COVER, ID_LANE_HIDDEN};
+    ID_AUTO_SCRATCH, ID_AUTO_SCRATCH_2P, ID_HI_SPEED_FIX, ID_SPEED, ID_LANE_COVER, ID_LANE_HIDDEN, ID_BPM_GUIDE};
 
 std::wstring chartPlayOptionsKey(int index) {
     if (index < 0 || index >= static_cast<int>(gCharts.size())) return {};
@@ -15,22 +15,38 @@ std::wstring chartPlayOptionsKey(int index) {
 }
 
 void saveSelectedPlayOptions() {
-    bms::ChartPlayOptions values{};
-    for (size_t i = 0; i < chartPlayOptionSettings.size(); ++i) values[i] = readSettingValue(chartPlayOptionSettings[i]);
-    values.back() = gGreenTarget;
-    const bool saved = bms::saveChartPlayOptions(chartPlayOptionsFile(), chartPlayOptionsKey(chartWindowIndex()), values);
+    bms::ChartPlayOptions options;
+    for (size_t i = 0; i < chartPlayOptionSettings.size(); ++i) options.values[i] = readSettingValue(chartPlayOptionSettings[i]);
+    const int tools[]{gGreenTarget, gNoMine, gLegacy, gExpandJudge, gJudgeArea, gExtraNoteDepth, gExtraLongNote, gLnChoice};
+    static_assert(std::size(tools) == bms::chartPlayOptionNames.size() - bms::chartPlaySettingCount);
+    std::copy(std::begin(tools), std::end(tools), options.values.begin() + bms::chartPlaySettingCount);
+    options.trainer = gTrainer;
+    const bool saved = bms::saveChartPlayOptions(chartPlayOptionsFile(), chartPlayOptionsKey(chartWindowIndex()), options);
     setStatus(chartUiText(saved ? L"플레이 옵션을 저장했습니다." : L"플레이 옵션을 저장하지 못했습니다."));
 }
 
 void loadSelectedPlayOptions() {
-    const auto values = bms::loadChartPlayOptions(chartPlayOptionsFile(), chartPlayOptionsKey(chartWindowIndex()));
-    if (!values) return;
+    const auto options = bms::loadChartPlayOptions(chartPlayOptionsFile(), chartPlayOptionsKey(chartWindowIndex()));
+    if (!options || gSettingsFile.empty()) return;
     bool applied = true;
     for (size_t i = 0; i < chartPlayOptionSettings.size(); ++i)
-        applied = applyNativeSetting(chartPlayOptionSettings[i], (*values)[i]) && applied;
-    gGreenTarget = std::clamp(values->back(), 0, 2000);
-    if (!gSettingsFile.empty())
-        WritePrivateProfileStringW(L"PlayTools", L"Green", std::to_wstring(gGreenTarget).c_str(), gSettingsFile.c_str());
+        applied = applyNativeSetting(chartPlayOptionSettings[i], options->values[i]) && applied;
+    // The rest live in the settings file, where loadPlayRecords reads and range-checks them, together with
+    // the records of the rules they select.
+    for (size_t i = bms::chartPlaySettingCount; i < bms::chartPlayOptionNames.size(); ++i) {
+        const auto* name = bms::chartPlayOptionNames[i];
+        const bool ln = std::wstring_view(name) == L"LnChoice";
+        applied = WritePrivateProfileStringW(ln ? L"Gameplay" : L"PlayTools", name,
+            std::to_wstring(options->values[i]).c_str(), gSettingsFile.c_str()) && applied;
+    }
+    applied = WritePrivateProfileStringW(L"PlayTools", L"Trainer",
+        bms::validTrainer(options->trainer) ? options->trainer.c_str() : L"", gSettingsFile.c_str()) && applied;
+    gScoreSource = 0;
+    loadPlayRecords();
+    rebuildChartRecordKeys();
+    irSkinInvalidate();
+    rebuildSongRows(selectedGroupIndex());
+    InvalidateRect(gWindow, nullptr, FALSE);
     triggerSystemSound(bms::SystemSound::OptionChange); // skins show no status line
-    if (applied) setStatus(chartUiText(L"플레이 옵션을 불러왔습니다."));
+    setStatus(chartUiText(applied ? L"플레이 옵션을 불러왔습니다." : L"일부 플레이 옵션을 불러오지 못했습니다."));
 }

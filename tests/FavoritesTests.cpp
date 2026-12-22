@@ -18,9 +18,10 @@ void chartPlayOptionTests() {
     const auto file = std::filesystem::temp_directory_path() / L"soluthm-chart-play-options-test.ini";
     std::filesystem::remove(file);
     const std::wstring first = L"sha256:" + sha, second = L"md5:" + md5;
-    const bms::ChartPlayOptions hard{2, 0, 1, 2, 0, 0, 0, 0, 3, 10, 25, 0, 300};
+    bms::ChartPlayOptions hard{{2, 0, 1, 2, 0, 0, 0, 0, 3, 10, 25, 0, 1, 300, 1, 0, 1, 0, 2, 1, 3}, L"1xx4xxx"};
     auto mirror = hard;
-    mirror[3] = 1;
+    mirror.values[3] = 1;
+    mirror.trainer.clear();
     check(!bms::loadChartPlayOptions(file, first), "nothing is saved at first");
     check(bms::saveChartPlayOptions(file, first, hard) && bms::saveChartPlayOptions(file, second, mirror), "options are saved");
     check(bms::loadChartPlayOptions(file, first) == hard && bms::loadChartPlayOptions(file, second) == mirror, "each chart loads its own options");

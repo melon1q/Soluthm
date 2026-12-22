@@ -56,7 +56,7 @@ Under **SETTINGS > GAMEPLAY**, **BPM Guide** marks upcoming BPM changes and STOP
 
 ## Per-chart play options
 
-On song select, the **채보 (Chart)** menu saves the current play options for the selected chart and loads them again. A chart has one slot: saving replaces it. It holds the gauge (with gauge auto shift), lane, DP and auto scratch options, the scroll speed (hi-speed fix, speed and green number), lane cover and hidden cover. Options are applied only when you load them; F7 options such as NO MINE and LEGACY NOTE are not included.
+On song select, the **채보 (Chart)** menu saves the current play options for the selected chart and loads them again. A chart has one slot: saving replaces it. It holds the gauge (with gauge auto shift), lane, DP and auto scratch options, the scroll speed (hi-speed fix, speed and green number), lane cover, hidden cover, BPM guide, LN mode, and the NO MINE, LEGACY NOTE, EXPAND JUDGE, JUDGE AREA, EX NOTE, EX LONG NOTE and 7KEY trainer options. Options are applied only when you load them, and stay in effect until you change them.
 
 ## Library tools
 

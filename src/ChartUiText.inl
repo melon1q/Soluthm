@@ -66,6 +66,7 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"플레이 옵션을 저장했습니다.", L"Play options saved.", L"プレイオプションを保存しました。"},
     {L"플레이 옵션을 저장하지 못했습니다.", L"Could not save the play options.", L"プレイオプションを保存できませんでした。"},
     {L"플레이 옵션을 불러왔습니다.", L"Play options loaded.", L"プレイオプションを読み込みました。"},
+    {L"일부 플레이 옵션을 불러오지 못했습니다.", L"Some play options could not be loaded.", L"一部のプレイオプションを読み込めませんでした。"},
     // Tools menu
     {L"도구", L"Tools", L"ツール"},
     {L"BMS 무결성 검사", L"BMS Integrity Check", L"BMS整合性チェック"},
