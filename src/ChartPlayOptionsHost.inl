@@ -1,4 +1,4 @@
-// "Save / load play options" of the top menu bar's chart menu.
+// "Save / load / reset play options" of the top menu bar's chart menu.
 std::filesystem::path chartPlayOptionsFile() { return favoritesFile().parent_path() / L"chart-play-options.ini"; }
 
 // The settings behind the first names of bms::chartPlayOptionNames.
@@ -23,6 +23,12 @@ void saveSelectedPlayOptions() {
     options.trainer = gTrainer;
     const bool saved = bms::saveChartPlayOptions(chartPlayOptionsFile(), chartPlayOptionsKey(chartWindowIndex()), options);
     setStatus(chartUiText(saved ? L"플레이 옵션을 저장했습니다." : L"플레이 옵션을 저장하지 못했습니다."));
+}
+
+// Forgets the chart's saved set only; the options in use stay as they are.
+void removeSelectedPlayOptions() {
+    const bool removed = bms::removeChartPlayOptions(chartPlayOptionsFile(), chartPlayOptionsKey(chartWindowIndex()));
+    setStatus(chartUiText(removed ? L"저장한 플레이 옵션을 지웠습니다." : L"저장한 플레이 옵션을 지우지 못했습니다."));
 }
 
 void loadSelectedPlayOptions() {

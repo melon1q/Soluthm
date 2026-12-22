@@ -35,6 +35,11 @@ inline bool saveChartPlayOptions(const std::filesystem::path& file, const std::w
     return WritePrivateProfileSectionW(key.c_str(), section.c_str(), file.c_str()) != FALSE;
 }
 
+// Frees the chart's slot. A chart without one is left as it is.
+inline bool removeChartPlayOptions(const std::filesystem::path& file, const std::wstring& key) {
+    return !key.empty() && WritePrivateProfileStringW(key.c_str(), nullptr, nullptr, file.c_str()) != FALSE;
+}
+
 // Nothing when the chart has no saved set, or an incomplete one.
 inline std::optional<ChartPlayOptions> loadChartPlayOptions(const std::filesystem::path& file, const std::wstring& key) {
     if (key.empty()) return std::nullopt;

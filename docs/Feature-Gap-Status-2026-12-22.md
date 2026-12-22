@@ -30,7 +30,7 @@
 | 압축 파일 | ❌ | 🟡 | 창에 끌어 놓으면 풀어서 가져옴(`src/DropImport.h`). 압축 상태로 직접 실행은 ❌ |
 | 곡 문서 열람 | ❌ | ✅ | 상단 메뉴 `곡 README 열기`(`src/TopMenuBarHost.inl`) |
 | 라이브러리 무결성 검사·중복 채보 관리 | ❌ | ✅ | 2026-12-22 추가. 상단 메뉴 `도구`(`src/LibraryTools.h`, `src/LibraryToolsHost.inl`). Release 빌드와 `BmsLibraryTests` 확인, 창은 실기 확인 안 함. 중복은 파일 내용이 같은 채보만 |
-| 채보별 플레이 옵션 저장·불러오기 | ❌ | ✅ | 2026-12-22 추가. 상단 메뉴 `채보`(`src/ChartPlayOptions.h`, `src/ChartPlayOptionsHost.inl`). 게이지·배치·속도·커버·LN·F7 어시스트·트레이너를 채보당 1개 저장([PlayOptions](PlayOptions.md)). Release 빌드와 `BmsFavoritesTests` 확인, 메뉴는 실기 확인 안 함 |
+| 채보별 플레이 옵션 저장·불러오기·초기화 | ❌ | ✅ | 2026-12-22 추가. 상단 메뉴 `채보`(`src/ChartPlayOptions.h`, `src/ChartPlayOptionsHost.inl`). 게이지·배치·속도·커버·LN·F7 어시스트·트레이너를 채보당 1개 저장([PlayOptions](PlayOptions.md)). Release 빌드와 `BmsFavoritesTests` 확인, 메뉴는 실기 확인 안 함 |
 | ASIO·출력 장치 선택 | ✅ | ✅ | 장치 선택과 복구 추가 |
 | Discord 연동 | ❌ | ✅ | 기본 꺼짐. OBS 연동은 ❌ |
 

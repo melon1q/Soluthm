@@ -30,7 +30,8 @@ constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFu
     topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1,
     topMenuSongMemo = topMenuRefreshSkin + 1, topMenuRules = topMenuSongMemo + 1, topMenuCourse = topMenuRules + 1;
 constexpr int topMenuIntegrity = topMenuCourse + 1, topMenuDuplicates = topMenuIntegrity + 1;
-constexpr int topMenuSaveOptions = topMenuDuplicates + 1, topMenuLoadOptions = topMenuSaveOptions + 1;
+constexpr int topMenuSaveOptions = topMenuDuplicates + 1, topMenuLoadOptions = topMenuSaveOptions + 1,
+    topMenuResetOptions = topMenuLoadOptions + 1;
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
@@ -142,7 +143,8 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
         const bool saved = bms::loadChartPlayOptions(chartPlayOptionsFile(), key).has_value();
         return {{L"채보 미리보기", topMenuChartPreview, index >= 0}, {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0},
             {L"곡 메모", topMenuSongMemo, gSongMemoOpen || (index >= 0 && !gShowingResult), true, gSongMemoOpen},
-            {L"플레이 옵션 저장", topMenuSaveOptions, !key.empty(), true}, {L"플레이 옵션 불러오기", topMenuLoadOptions, saved}};
+            {L"플레이 옵션 저장", topMenuSaveOptions, !key.empty(), true}, {L"플레이 옵션 불러오기", topMenuLoadOptions, saved},
+            {L"플레이 옵션 초기화", topMenuResetOptions, saved}};
     }
     gTopMenuFolder = index >= 0
         ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
@@ -167,10 +169,11 @@ void runTopMenuCommand(int command) {
         if(canImportDrop()&&!gCourse.active())openPlayEditor(command==topMenuCourse);
     } else if (command == topMenuIntegrity || command == topMenuDuplicates) {
         if (canImportDrop() && !gCourse.active() && !gCharts.empty()) openLibraryTool(command == topMenuDuplicates);
-    } else if (command == topMenuSaveOptions || command == topMenuLoadOptions) {
+    } else if (command >= topMenuSaveOptions && command <= topMenuResetOptions) {
         if (!canImportDrop() || gCourse.active()) return;
         if (command == topMenuSaveOptions) saveSelectedPlayOptions();
-        else loadSelectedPlayOptions();
+        else if (command == topMenuLoadOptions) loadSelectedPlayOptions();
+        else removeSelectedPlayOptions();
     } else if (command == topMenuQuit) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
     } else if (command == topMenuImportPackages) {

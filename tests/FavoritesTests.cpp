@@ -27,6 +27,8 @@ void chartPlayOptionTests() {
     check(bms::loadChartPlayOptions(file, first) == hard && bms::loadChartPlayOptions(file, second) == mirror, "each chart loads its own options");
     check(bms::saveChartPlayOptions(file, first, mirror) && bms::loadChartPlayOptions(file, first) == mirror, "saving again replaces the one slot");
     check(!bms::saveChartPlayOptions(file, L"", hard) && !bms::loadChartPlayOptions(file, L""), "a chart with no hash has no slot");
+    check(bms::removeChartPlayOptions(file, first) && !bms::loadChartPlayOptions(file, first) &&
+        bms::loadChartPlayOptions(file, second).has_value(), "reset frees only that chart's slot");
     std::filesystem::remove(file);
 }
 
