@@ -5,7 +5,7 @@
 동봉 스킨은 [BeatorajaDefaultSkin.md](BeatorajaDefaultSkin.md)에서 설명한다.
 
 2026-12-22에 `e475b96` 기준 작업 트리의 `src/skin/beatoraja/BeatorajaSkin.cpp`에서 이미지 경로의 와일드카드 후보에 폴더가 포함되던 문제를 수정했다. `SoluthmBeatorajaSkinTests`에서 같은 패턴의 폴더와 파일을 함께 둔 경우를 검증했다. 외부 스킨 실기 확인은 하지 않았다.
-Soluthm 전용 `soluthm` 블록(판정 제한 표시·변경)은 [SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)를 본다.
+Soluthm 전용 `soluthm` 블록(판정 제한 표시·변경, 곡 메모 표시, 이름 `ref`를 쓰는 `imageset`)은 [SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)를 본다.
 
 ## 사용법
 게임 안의 스킨 선택 화면에서 고른다(아래 절). `.json`과 `.luaskin` 두 형식 모두 `SkinPackage`로 변환한 뒤 검증한다. 0.5.5-beta부터 배포본에 없는 런처의 스킨 파일 선택(`[Skin] PackagePath`)도 설정값은 그대로 읽는다.

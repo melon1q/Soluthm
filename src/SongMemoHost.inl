@@ -205,6 +205,7 @@ void postSongMemo() {
         keepSongMemoDraft();
         gSongMemoScroll = 0;
         layoutSongMemo();
+        InvalidateRect(gWindow, nullptr, FALSE); // skins show the memo too
     }
     reportSongMemoFailure(result);
     if (gSongMemoEdit) SetFocus(gSongMemoEdit);
@@ -213,6 +214,7 @@ void postSongMemo() {
 void removeSongMemo(std::uint64_t id) {
     if (askSongMemo(chartUiText(L"이 메모를 삭제할까요?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
     reportSongMemoFailure(songMemoStore().remove(id));
+    InvalidateRect(gWindow, nullptr, FALSE);
     if (!gSongMemoWindow) return;
     InvalidateRect(gSongMemoWindow, nullptr, FALSE);
     SetFocus(gSongMemoEdit);

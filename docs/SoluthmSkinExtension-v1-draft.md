@@ -67,7 +67,7 @@
 | `text.ref` | String | |
 | `imageset.ref` | Integer, Boolean | 값이 `images`의 순번(Boolean은 0/1) |
 | `destination.op` | Boolean | 앞에 `!`를 붙이면 부정. 배열의 조건은 모두 참이어야 한다. 표준 번호와 섞어 쓸 수 있다 |
-| `image.act` | 5절의 동작 이름 | 선곡 화면만 |
+| `image.act`, `imageset.act` | 5절의 동작 이름 | 선곡 화면만 |
 
 **모르는 이름, 화면에 맞지 않는 이름, 자료형이 틀린 이름의 `op`는 거짓이다.** 진단을 남긴다.
 지원 목록 밖의 번호 `op`를 참으로 보는 현재 규칙과 반대다. 번호 `op`의 규칙은 바꾸지 않는다.
