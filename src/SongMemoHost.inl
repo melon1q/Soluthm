@@ -103,6 +103,38 @@ void keepSongMemoDraft() {
     if (gSongMemoDrafts.size() > songMemoDraftLimit) gSongMemoDrafts.erase(gSongMemoDrafts.begin());
 }
 
+// For skins: the newest memo of the song at this row, and how many it has. Looked up again only when the row's
+// chart or the store changes, and the file is read once here (not again every frame when it cannot be read).
+void captureSongMemoSkinData(soluthm::skin::SkinDataProvider& provider, int index) {
+    static std::wstring song, newest;
+    static std::uint64_t revision{};
+    static std::size_t count{};
+    if (!gSongMemosLoaded) songMemoStore();
+    if (index < 0 || index >= static_cast<int>(gCharts.size())) {
+        song.clear(); newest.clear(); count = 0;
+    } else if (const std::wstring& identity = gCharts[static_cast<std::size_t>(index)].path.native();
+               identity != song || revision != gSongMemos.revision()) {
+        song = identity;
+        revision = gSongMemos.revision();
+        std::set<std::string> keys;
+        const auto add = [&keys](const bms::Chart& chart) {
+            for (auto key : {bms::FavoriteSet::key("sha256:", chart.sha256), bms::FavoriteSet::key("md5:", chart.md5)})
+                if (!key.empty()) keys.insert(std::move(key));
+        };
+        add(gCharts[static_cast<std::size_t>(index)]);
+        if (const auto* siblings = songSiblings(index))
+            for (const auto other : siblings->charts) if (other < gCharts.size()) add(gCharts[other]);
+        const auto found = gSongMemos.find(keys);
+        count = found.size();
+        newest = found.empty() ? std::wstring() : found.front()->text;
+        std::replace(newest.begin(), newest.end(), L'\n', L' ');
+    }
+    using soluthm::skin::BindingId;
+    provider.setWide(BindingId::SelectMemo, newest);
+    provider.set(BindingId::SelectHasMemo, count != 0);
+    provider.set(BindingId::SelectMemoCount, static_cast<std::int64_t>(count));
+}
+
 // A song is all of its charts, so any difficulty under the cursor shows the same memos.
 void showSongMemoSong(int index) {
     const auto* song = songSiblings(index);

@@ -63,6 +63,8 @@ enum class BindingId : std::uint8_t {
     PlayChartTotal, PlayFps, AppUptimeHour, AppUptimeMinute, AppUptimeSecond,
     // BMZ 19062 / 19061: the tempo now and after the coming change (BPM CHANGE PREVIEW), 0 without one.
     PlayBpmPreviewFrom, PlayBpmPreviewTo,
+    // Soluthm song memos of the selected song: the newest text on one line, whether there is one, how many.
+    SelectMemo, SelectHasMemo, SelectMemoCount,
     Count, Invalid=255
 };
 struct BindingDefinition { BindingId id; std::string_view name; BindingType type; unsigned screens; };

@@ -41,6 +41,7 @@ public:
         memos_.clear();
         unknown_.clear();
         readable_ = false;
+        ++revision_;
         std::error_code error;
         const bool exists = std::filesystem::exists(file, error);
         if (error) return false;
@@ -71,6 +72,8 @@ public:
     }
     bool readable() const noexcept { return readable_; }
     std::size_t size() const noexcept { return memos_.size(); }
+    // Changes with every load, post and removal, so a reader can keep what it found.
+    std::uint64_t revision() const noexcept { return revision_; }
 
     // Keys past maxKeys are dropped, so the chart the player is on goes first.
     Result post(const std::vector<std::string>& keys, const std::string& time, const std::wstring& text) {
@@ -87,6 +90,7 @@ public:
         if (memos_.size() >= maxMemos) return Result::Full;
         memo.id = ++lastId_;
         memos_.push_back(std::move(memo));
+        ++revision_;
         const auto result = save();
         if (result != Result::Saved) memos_.pop_back();
         return result;
@@ -98,6 +102,7 @@ public:
         const auto at = found - memos_.begin();
         auto removed = std::move(*found);
         memos_.erase(found);
+        ++revision_;
         const auto result = save();
         if (result != Result::Saved) memos_.insert(memos_.begin() + at, std::move(removed));
         return result;
@@ -202,6 +207,7 @@ private:
 
     std::filesystem::path file_;
     std::vector<SongMemo> memos_;      // in the order they were posted
+    std::uint64_t revision_{};
     std::vector<std::string> unknown_; // lines that are not a memo, written back as they are
     std::uint64_t lastId_{};
     bool readable_{};

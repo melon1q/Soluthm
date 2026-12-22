@@ -1220,7 +1220,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         if (const auto& declared = root[L"soluthm"]; declared.type != T::Null) {
             if (declared[L"version"].type == T::Number && integer(declared[L"version"]) == soluthmExtensionVersion) {
                 block = declared;
-                for (const auto* field : {L"image", L"value", L"text", L"destination"})
+                for (const auto* field : {L"image", L"imageset", L"value", L"text", L"destination"})
                     block.object[field] = includes.expand(declared[field], file, true);
             } else notes.push_back("soluthm block ignored: unsupported or missing version");
         }
@@ -1308,7 +1308,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         for (const auto& item : root[L"panel"].array) panels[key(item[L"id"])] = &item;
         std::set<const J*> soluthmDefs;
         const std::pair<const wchar_t*, std::map<std::wstring, const J*>*> blockTables[] = {
-            {L"image", &images}, {L"value", &values}, {L"text", &texts}};
+            {L"image", &images}, {L"imageset", &sets}, {L"value", &values}, {L"text", &texts}};
         for (const auto& [field, table] : blockTables)
             for (const auto& item : block[field].array) {
                 const auto id = key(item[L"id"]);
@@ -1828,6 +1828,12 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const auto& def=*set->second;
                 selectAction(def);
                 visual->kind=BeatorajaLayer::Kind::ImageSet;
+                if(soluthmDefs.contains(&def)&&isName(def[L"ref"])){
+                    visual->imageBinding=utf8(def[L"ref"].string);
+                    if(!bindable(visual->imageBinding,{BindingType::Integer,BindingType::Boolean})){
+                        note("soluthm ref '"+visual->imageBinding+"' is not a number or boolean of this screen");continue;
+                    }
+                }
                 visual->ref=integer(def[L"ref"],-1);
                 callbacks.value=callback(def[L"value"]);
                 for(const auto& asset:def[L"images"].array){

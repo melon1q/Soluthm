@@ -1,7 +1,7 @@
 # Soluthm 전용 스킨 규격 초안 (beatoraja 확장)
 
 **상태: 1차 구현(판정 제한).** `soluthm` 블록의 `image`·`value`·`text`·`destination`, `value`·`text`의 이름 `ref`, 이름 `op`, 6절의 바인딩과 동작이 들어갔다.
-`imageset`과 그 이름 `ref`는 아직 없다. 실행 중 표시 전환과 버튼 클릭은 게임 화면에서 확인하지 않았다.
+`imageset`과 이름 `ref`, 곡 메모 바인딩(6.1절)은 2026-12-22에 추가했고 게임 화면에서는 확인하지 않았다. 실행 중 표시 전환과 버튼 클릭은 게임 화면에서 확인하지 않았다.
 작성일: 2026-12-10. beatoraja 스킨 전반의 지원 범위는 [BeatorajaSkinSupport.md](BeatorajaSkinSupport.md)를 본다.
 
 ## 1. 방향
@@ -51,7 +51,7 @@
 | 키 | 의미 |
 | --- | --- |
 | `version` | 필수 정수. 초안은 `1`. 없거나 지원 범위보다 크면 경고를 남기고 블록 전체를 무시한다 |
-| `image`, `value`, `text` (`imageset`은 미구현) | beatoraja와 같은 정의. `source`·`font`는 루트의 것을 쓴다. `id`는 루트 정의와 겹치면 안 된다 |
+| `image`, `imageset`, `value`, `text` | beatoraja와 같은 정의. `source`·`font`는 루트의 것을 쓴다. `id`는 루트 정의와 겹치면 안 된다 |
 | `destination` | beatoraja와 같은 배치. `after`(루트 배치 id)가 있으면 그 id의 마지막 배치 바로 위에, 없으면 맨 위에 그린다. 노트·BGA는 놓을 수 없다 |
 
 루트 요소의 표시 조건을 블록에서 바꾸는 기능은 넣지 않는다. 구버전과 화면이 달라지기 때문이다.
@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | `value.ref` | Integer, Real | |
 | `text.ref` | String | |
-| `imageset.ref` | Integer, Boolean | 미구현. 값이 변형 번호(Boolean은 0/1) |
+| `imageset.ref` | Integer, Boolean | 값이 `images`의 순번(Boolean은 0/1) |
 | `destination.op` | Boolean | 앞에 `!`를 붙이면 부정. 배열의 조건은 모두 참이어야 한다. 표준 번호와 섞어 쓸 수 있다 |
 | `image.act` | 5절의 동작 이름 | 선곡 화면만 |
 
@@ -107,6 +107,16 @@ Lua 스킨이 반환한 표의 `soluthm` 키도 같은 규칙으로 읽는다.
   "destination": [ { "id": "sm-limit-button", "dst": [ { "x": 40, "y": 40, "w": 200, "h": 48 } ] } ]
 }
 ```
+
+### 6.1 곡 메모 (선곡 화면)
+
+선택한 곡(모든 난이도 채보)의 메모다. 읽기만 하며 `act`는 없다.
+
+| 이름 | 자료형 | 값 |
+| --- | --- | --- |
+| `select.memo` | String | 가장 새 메모. 줄바꿈은 공백으로 바꾼다. 없으면 빈 문자열 |
+| `select.hasMemo` | Boolean | 메모가 하나라도 있으면 참 |
+| `select.memoCount` | Integer | 메모 수 |
 
 ## 7. 배포 형태
 

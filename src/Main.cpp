@@ -6922,6 +6922,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
         provider.set(BindingId::SelectAccuracyLimit,static_cast<std::int64_t>(gAccuracyLimit));
         provider.setWide(BindingId::SelectAccuracyLimitText,accuracyLimitLabels[static_cast<size_t>(gAccuracyLimit)]);
         const int selected=selectedIndex();
+        captureSongMemoSkinData(provider,selected);
         const PlayRecord* record=selected>=0&&selected<static_cast<int>(gCharts.size())?playRecordForChart(static_cast<size_t>(selected)):nullptr;
         provider.setWide(BindingId::SelectRecordBestScore,record?L"BEST "+groupedRecordScore(record->bestAccuracyScore):L"NO RECORD");
         provider.setWide(BindingId::SelectRecordBestRank,record?L"RANK "+std::wstring(ResultScore::rankForScore(record->bestAccuracyScore)):L"");

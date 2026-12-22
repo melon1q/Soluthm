@@ -859,6 +859,7 @@ struct SkinRenderer::Impl {
                     }
                     if(const auto* n=std::get_if<std::int64_t>(value))
                         index=static_cast<int>(std::clamp(*n,std::int64_t(-1),std::int64_t(INT32_MAX)));
+                    else if(const auto* flag=std::get_if<bool>(value))index=*flag?1:0;
                     if(snapshot&&(screen==ScreenKind::Select||beatorajaEventOnEveryScreen(imported.ref))&&(!e.lua||!e.lua->value)){
                         if(const auto event=snapshot->beatorajaSelectEventIndex(imported.ref))index=*event;
                     }
@@ -1422,7 +1423,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             }
             layer.bindingConditionsMet=layer.bindingConditions.empty();
             if(imported->kind==BeatorajaLayer::Kind::ImageSet||imported->variantFrames)
-                layer.imageBinding=SkinBindingRegistry::find(beatoraja::numberBinding(imported->ref,screen));
+                layer.imageBinding=SkinBindingRegistry::find(imported->imageBinding.empty()?
+                    std::string_view(beatoraja::numberBinding(imported->ref,screen)):std::string_view(imported->imageBinding));
             if(imported->barSlot>=0&&imported->barSlot<Impl::maxBarSlots&&imported->barPart==BeatorajaLayer::BarPart::Label
                &&imported->barIndex>=0&&imported->barIndex<16)
                 next->barLabelMasks[imported->barSlot]|=1u<<imported->barIndex;

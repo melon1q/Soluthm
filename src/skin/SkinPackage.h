@@ -79,6 +79,7 @@ struct BeatorajaLayer {
     std::vector<int> conditions;
     // soluthm block only: Boolean binding names that must all hold; a leading '!' negates one.
     std::vector<std::string> bindingConditions;
+    std::string imageBinding; // soluthm imageset: the binding that picks the image, instead of ref
     int ref=-1,variantFrames{},digits{},padding{},align{},blend{},judge=-1,judgeGroup=-1;
     int segments{},gaugeAnimation{},range{},cover{},direction{}; // direction: graph/slider angle
     int turntable{}; // beatoraja offset 1 / 2 (scratch angle 1P / 2P): turns with that side's turntable

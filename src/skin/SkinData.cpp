@@ -294,6 +294,9 @@ constexpr BindingDefinition definitions[]{
     {BindingId::AppUptimeSecond,"app.uptimeSecond",BindingType::Integer,23},
     {BindingId::PlayBpmPreviewFrom,"play.bpmPreviewFrom",BindingType::Integer,2},
     {BindingId::PlayBpmPreviewTo,"play.bpmPreviewTo",BindingType::Integer,2},
+    {BindingId::SelectMemo,"select.memo",BindingType::String,1},
+    {BindingId::SelectHasMemo,"select.hasMemo",BindingType::Boolean,1},
+    {BindingId::SelectMemoCount,"select.memoCount",BindingType::Integer,1},
 
 };
 static_assert(std::size(definitions)==static_cast<std::size_t>(BindingId::Count));

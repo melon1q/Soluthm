@@ -1073,6 +1073,20 @@ return {type = 5, name = "Bmz", w = 1280, h = 720, destination = {}})");
             check(lua.loaded && lua.loaded.package->screens.at(ScreenKind::Play).elements.size() == 1 &&
                 lua.loaded.package->screens.at(ScreenKind::Play).elements[0].binding == "play.accuracyLimitText",
                 "soluthm block from a Lua skin");
+
+            write(root / L"soluthm-set.json", R"({
+  "type": 5, "w": 1280, "h": 720,
+  "source": [{"id": 0, "path": "parts/frame-a.png"}],
+  "destination": [],
+  "soluthm": {"version": 1,
+    "image": [{"id": "off", "src": 0, "x": 0, "y": 0, "w": 4, "h": 4}, {"id": "on", "src": 0, "x": 4, "y": 0, "w": 4, "h": 4}],
+    "imageset": [{"id": "mark", "ref": "select.hasMemo", "images": ["off", "on"]}, {"id": "bad", "ref": "select.memo", "images": ["off"]}],
+    "destination": [{"id": "mark", "dst": [{"x": 0, "y": 0, "w": 4, "h": 4}]}, {"id": "bad", "dst": [{"x": 0, "y": 0, "w": 4, "h": 4}]}]}
+})");
+            const auto set = beatoraja::convert(root / L"soluthm-set.json", {}, ScreenKind::Select);
+            check(set.loaded && set.loaded.package->screens.at(ScreenKind::Select).elements.size() == 1 &&
+                set.loaded.package->screens.at(ScreenKind::Select).elements[0].beatoraja->imageBinding == "select.hasMemo",
+                "named imageset ref");
         }
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;
