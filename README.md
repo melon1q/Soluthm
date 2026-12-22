@@ -64,7 +64,7 @@ Soluthm IR is self-hosted, and no server address is built into the download: you
 
 ## Skins
 
-Place your LR2 or beatoraja skin folder in `Theme`, then press **F12** to choose a skin for each screen. Soluthm supports compatible beatoraja `.json` and `.luaskin` skins. You can also adjust the options a skin exposes, including file choices and offsets for beatoraja skins, from the skin settings.
+Place your LR2 or beatoraja skin folder in `Theme`, then press **F12** to choose a skin for each screen. Soluthm supports compatible beatoraja `.json` and `.luaskin` skins. The same screen lists the options a skin exposes, including file choices and offsets for beatoraja skins.
 
 ## Help
 

@@ -25,7 +25,7 @@
 | 어시스트·EXTRA | 🟡 | ✅ | EXPAND JUDGE, JUDGE AREA, EX NOTE, EX LONG NOTE(`src/ExtraModes.h`, `src/GameplayRender.inl`) |
 | 로컬 프로필 타깃·라이벌 폴더 | ❌ | ✅ | F7 `profile:<id>`, RIVAL AHEAD 폴더(`src/HistoryHost.inl`) |
 | IR 라이벌 대전 | ❌ | 🟡 | G-BATTLE은 라이벌의 최종 EX SCORE와 겨룬다. 실제 노트 움직임은 재생하지 않음 |
-| 고스트 배틀 | ❌ | 🟡 | 내 최고 리플레이와 G-BATTLE(5K·7K, 배틀 스킨 필요) |
+| 고스트 배틀 | 🟡 | 🟡 | 내 최고 리플레이와 G-BATTLE(5K·7K, 배틀 스킨 필요) |
 | 키 모드 4·6·8·24K | ❌ | ✅ | 실제 채보 플레이 확인 안 함. 48K는 ❌([4·6·8K](KeyModes4K6K8K.md), [24K](Keyboard24Mode.md)) |
 | 압축 파일 | ❌ | 🟡 | 창에 끌어 놓으면 풀어서 가져옴(`src/DropImport.h`). 압축 상태로 직접 실행은 ❌ |
 | 곡 문서 열람 | ❌ | ✅ | 상단 메뉴 `곡 README 열기`(`src/TopMenuBarHost.inl`) |
@@ -38,11 +38,12 @@
 |---|:---:|---|
 | beatoraja·LR2oraja·DX 판정 규칙 선택 | ❌ | 판정 프로파일(Basic~Hard) 선택은 규칙 선택이 아님(`src/Judgement.h`) |
 | 2인 대전 | ❌ | [LR2 스킨 호환](Lr2SkinCompatibility.md) |
-| MIDI 입력, 마우스 스크래치 | ❌ | |
+| MIDI 입력 | ❌ | [24K](Keyboard24Mode.md) |
+| 마우스 스크래치 | ❔ | |
 | 코스 IR 순위, 코스 리플레이, IR 리플레이 | ❌ | [코스](Courses-2026-12-02.md) |
 | beatoraja 스킨의 라이벌 텍스트, 배틀 플레이 스킨 | ❌ | [스킨 지원](BeatorajaSkinSupport.md) |
 | 난이도표 미보유 채보 다운로드 | ❌ | 레벨별 `보유/전체` 수만 표시(`src/DifficultyTableHost.inl`) |
-| RANDOM MIX | ❌ | |
+| RANDOM MIX | ❔ | |
 | 조건식 `table:` | ❌ | `src/PlayTools.h` |
 | 최근 갱신순·라이벌 차이 정렬 | ❌ | 정렬 9종(`src/KeyModeFilter.h`) |
 | 여러 즐겨찾기 목록, `.lr2folder` 가져오기 | ❌ | `src/Favorites.h` |
