@@ -134,6 +134,19 @@ int wmain(int argc, wchar_t** argv) {
                 host.setValue("random-favorite", "0") && host.value("random-favorite") == "0",
                 "Custom Random favorite filter is missing");
             require(host.setEnabled("random-apply", true), "Custom Random apply button is missing");
+            // The sliders and the scroll bar in both themes. Captures: Validation/RmlSettings/settings-{dark,light}.png.
+            for (const auto* page : {"summary", "general", "keys", "sound", "display", "graphics", "skin", "ir", "library", "advanced"})
+                host.setVisible(std::string("page-") + page, false);
+            host.setVisible("page-gameplay", false); host.setVisible("page-sound", true);
+            host.setValue("master-volume", "0"); host.setValue("music-volume", "35"); host.setValue("key-volume", "100");
+            for (const bool light : {false, true}) {
+                host.setClass("settings-shell", "light", light);
+                surface.paint(host);
+                Gdiplus::Bitmap shot(surface.bitmap, nullptr);
+                CLSID png{}; CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png);
+                require(shot.Save((std::filesystem::path(argv[2]) / (light ? L"settings-light.png" : L"settings-dark.png")).c_str(), &png) == Gdiplus::Ok,
+                    "settings capture failed");
+            }
             host.close();
         }
         {
