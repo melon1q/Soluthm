@@ -298,11 +298,16 @@ void resumePlayback() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     prepareSkinForPlayback();
 #endif
-    if (!gAudio.resume()) {
+    if(gReopenOutput || gAudio.deviceLost() || !gAudio.resume()) {
+        if(!gReopenOutput){
+            gRecoveryPosition=gAudio.positionSeconds();
+            gRecoverShared=gAudio.usingAsio();
+            gReopenOutput=true;
+        }
         // The device the song was paused on is gone (or would not restart): open the current default
         // device at the paused position. If that fails too, stay held; Esc still stops the play.
         std::wstring error;
-        if (!startPlayAudio(gAudio.positionSeconds(), error)) {
+        if (!startPlayAudio(gRecoveryPosition, error)) {
             setStatus(L"오디오 장치를 열지 못했습니다. 장치를 연결한 뒤 다시 계속하세요. " + error);
             return;
         }
@@ -321,11 +326,28 @@ void resumePlayback() {
 void pollAudioDevice() {
     static std::chrono::steady_clock::time_point lastRetry{};
     if (gPracticeStandby) return; // nothing is playing; the next run opens the device again
-    switch (bms::audioRecovery(gAudio.deviceLost(), gPlaying, gPaused, gLoading, gFailureEndingStarted)) {
+    const bool changed=!gLoading && AudioEngine::consumeDefaultChange() &&
+        (gOutputEndpoint.empty()||gAudio.endpointFallback())&&!gAudio.usingAsio();
+    if(changed&&gPlaying&&gPaused&&!gReopenOutput){
+        gRecoveryPosition=gAudio.positionSeconds();
+        gReopenOutput=true;
+    }
+    if(changed&&!gPlaying){
+        gSongPreview.reset();
+        gSelectionAudio.stopMusic();
+        gBrowseAudioKey.clear();
+        lastRetry={};
+    }
+    switch (bms::audioRecovery(changed||gAudio.deviceLost(), gPlaying, gPaused, gLoading, gFailureEndingStarted)) {
     case bms::AudioRecovery::PausePlay:
+        if(changed)gAudio.pause();
         gAudio.holdAfterDeviceLoss();
+        gRecoveryPosition=gAudio.positionSeconds();
+        gReopenOutput=true;
+        gRecoverShared=gAudio.usingAsio();
         holdPlayback();
-        setStatus(L"오디오 장치가 끊겼습니다. 아무 키나 누르면 지금의 기본 장치로 이어서 재생합니다.");
+        setStatus(gRecoverShared?L"ASIO 오류 · 공유 모드로 계속합니다. "+gAudio.asioError():
+            std::wstring(L"오디오 장치가 변경되었습니다. 아무 키나 눌러 이어서 재생하세요."));
         break;
     case bms::AudioRecovery::RestartUi: {
         const auto now = std::chrono::steady_clock::now();

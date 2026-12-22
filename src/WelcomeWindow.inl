@@ -1,5 +1,6 @@
 // Owned Welcome window available at startup and from system settings.
-constexpr int welcomeWidth = 688, welcomeHeight = 456;
+int gSetupStep{};
+constexpr int welcomeWidth = 688, welcomeHeight = 492;
 constexpr COLORREF welcomeBackground = RGB(34, 34, 34);
 
 void paintWelcomeWindow(HWND window, HDC dc) {
@@ -63,6 +64,9 @@ LRESULT CALLBACK welcomeWindowProc(HWND window, UINT message, WPARAM wParam, LPA
     case WM_CREATE: {
         RECT client{};
         GetClientRect(window, &client);
+        auto setup=CreateWindowW(L"BUTTON",L"초기 설정 시작  →",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,
+            (client.right-232)/2,client.bottom-56,232,38,window,reinterpret_cast<HMENU>(INT_PTR(IDOK)),GetModuleHandleW(nullptr),nullptr);
+        SendMessageW(setup,WM_SETFONT,reinterpret_cast<WPARAM>(gFont),TRUE);
         const auto created = CreateWindowW(L"BUTTON", L"닫기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
             client.right - 44, 8, 36, 36, window, reinterpret_cast<HMENU>(INT_PTR(IDCANCEL)), GetModuleHandleW(nullptr), nullptr);
         return created ? 0 : -1;
@@ -96,6 +100,7 @@ LRESULT CALLBACK welcomeWindowProc(HWND window, UINT message, WPARAM wParam, LPA
         return TRUE;
     }
     case WM_COMMAND:
+        if(LOWORD(wParam)==IDOK){gSetupStep=1;DestroyWindow(window);return 0;}
         if (LOWORD(wParam) == IDCANCEL) { DestroyWindow(window); return 0; }
         break;
     }

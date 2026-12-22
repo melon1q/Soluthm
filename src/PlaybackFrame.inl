@@ -79,6 +79,17 @@ void runReplayUntil(const bms::Chart& chart, double playhead, bool seeking = fal
 #else
         (void)seeking;
 #endif
+        if(!gGhostPass&&event.lane>=0&&event.lane<int(gReplayLights.size())){
+            using Action=bms::ReplayAction;
+            auto& key=gReplayLights[event.lane];
+            if(event.action==Action::Press||event.action==Action::ScratchA||event.action==Action::ScratchB||
+               event.action==Action::Reverse){
+                key.down=true;
+                key.until=event.playhead+.12;
+                key.direction=event.action==Action::ScratchA?L'←':event.action==Action::ScratchB?L'→':
+                    event.action==Action::Reverse?L'↔':wchar_t{};
+            }else if(event.action==Action::Release||event.action==Action::Lift)key.down=false;
+        }
         switch (event.action) {
         case bms::ReplayAction::Reverse: reverseScratch(event.lane);break;
         case bms::ReplayAction::ScratchA: pressLane(event.lane,-1,1);break;
@@ -143,6 +154,7 @@ bool seekReplay(double requested) {
 #endif
     std::wstring error;
     gAudio.enableReplayClock(true);
+    gReopenOutput=false;
     if (!gAudio.startAt(audioTarget, error, scale)) {
         showBrowseView();
         setStatus(L"리플레이 탐색 후 오디오를 시작하지 못했습니다. " + error);

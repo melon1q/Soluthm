@@ -52,6 +52,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     auto& playingChart = gCharts[static_cast<size_t>(index)];
     playingChart.courseJudgeLimit=gCourse.running()?gCourse.constraints().judgeLimit:0;
     gSpeedTransition={};
+    gReopenOutput=gRecoverShared=false;
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     if (gPractice.enabled) {

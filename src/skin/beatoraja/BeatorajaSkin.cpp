@@ -644,6 +644,8 @@ std::filesystem::path resolveSource(const std::filesystem::path& base, std::wstr
     std::vector<std::filesystem::path> matches;
     std::error_code error;
     for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        std::error_code typeError;
+        if(!it->is_regular_file(typeError))continue;
         const auto name = lower(it->path().filename().wstring());
         if (name.size() >= prefix.size() + suffix.size() && name.starts_with(lower(prefix)) && name.ends_with(lower(suffix)))
             matches.push_back(it->path());
@@ -1703,7 +1705,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             } else if(const auto panel=panels.find(id);panel!=panels.end()){
                 const auto& def=*panel->second;
                 // RRGGBB or RRGGBBAA. A see-through panel (alpha 00) draws nothing and only takes clicks.
-                const auto color=def[L"color"].type==T::String?def[L"color"].string:std::wstring{};
+                auto color=def[L"color"].type==T::String?def[L"color"].string:std::wstring{};
+                if(color.starts_with(L'#'))color.erase(0,1);
                 if((color.size()!=6&&color.size()!=8)||!std::all_of(color.begin(),color.end(),[](wchar_t c){return c<128&&iswxdigit(c)!=0;})){
                     note("panel colour is not RRGGBB or RRGGBBAA");continue;
                 }

@@ -458,10 +458,11 @@ bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int
   gCompositionPresenter.setFrameForeground(nullptr);
   gCompositionPresenter.setFrameIntro(nullptr);
   const bool scaled=allowUpscale&&requested&&gCompositionPresenter.setFrameUpscale(*requested,false);
-  if(gShowingResult && gIrBattleEx){
+  if((gShowingResult && gIrBattleEx)||(gLoading&&gPlaybackJob.active)){
    const bool previous=std::exchange(gGpuFrame,true);
    if(scaled)gCompositionPresenter.markOutputOverlayBoundary();
    drawIrBattle(gBackBufferDc);
+   drawPlaybackProgress(gBackBufferDc);
    gGpuFrame=previous;
   }
   DrawData data{scene,elapsed,select,timers,play,scaled?&*requested:nullptr};
@@ -554,6 +555,9 @@ bool presentBeatorajaDecide(int width,int height) {
  gCompositionPresenter.setFrameOverlay(nullptr);
  gCompositionPresenter.setFrameForeground(nullptr);
  gCompositionPresenter.setFrameIntro(nullptr);
+ const bool oldGpu=std::exchange(gGpuFrame,true);
+ drawPlaybackProgress(gBackBufferDc);
+ gGpuFrame=oldGpu;
  const bool shown=gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
      {[](void*,ID2D1RenderTarget* drawing,int w,int h) {
          drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));

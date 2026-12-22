@@ -150,7 +150,7 @@ struct AudioEngineTestAccess {
     // The parts that need no driver, then every driver installed on this PC.
     static void verifyAsioOutput(AudioEngine& audio, const std::filesystem::path& effect) {
         using asio_output::chooseBufferFrames;
-        if (chooseBufferFrames(100, 64, 2048, 512, -1) != 128 || chooseBufferFrames(100, 64, 2048, 480, 32) != 128 ||
+        if (chooseBufferFrames(0,64,2048,512,-1)!=512 || chooseBufferFrames(100, 64, 2048, 512, -1) != 128 || chooseBufferFrames(100, 64, 2048, 480, 32) != 128 ||
             chooseBufferFrames(32, 64, 2048, 480, 32) != 64 || chooseBufferFrames(100, 480, 480, 480, 0) != 480)
             throw std::runtime_error("ASIO buffer size choice is wrong");
         const float mix[4]{16384.0f, -16384.0f, 40000.0f, 0.0f};
@@ -384,6 +384,13 @@ int main(int argc, char** argv) {
             AudioEngineTestAccess::verifyExclusiveOutput(audio);
             AudioEngineTestAccess::verifyAsioOutput(audio, wavePath);
             audio.setVolumes(0, 0, 0, 0);
+            const auto watcher=AudioEngine::watchDefaultEndpoint();
+            if(!watcher||AudioEngine::endpoints().empty())throw std::runtime_error("endpoint enumeration or registration failed");
+            AudioEngine::selectEndpoint(L"missing-test-endpoint");
+            if(!audio.setBufferFrames(0)||!audio.start(error)||!audio.endpointFallback()||!audio.queueTargetFrames())
+                throw std::runtime_error("auto buffer or missing endpoint fallback failed");
+            audio.stop();
+            AudioEngine::selectEndpoint({});
             for (uint32_t frames : {32u, 64u, 128u, 256u, 512u, 1024u}) {
                 if (!audio.setBufferFrames(frames) || audio.bufferFrames() != frames || !audio.start(error))
                     throw std::runtime_error("configured audio buffer could not start output");

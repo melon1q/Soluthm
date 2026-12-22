@@ -11,7 +11,15 @@ unsigned checks=0;
 // moment. The messages are counted so such a pause can be told from any other.
 unsigned focusLosses=0;
 LRESULT CALLBACK ownerProc(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
-    if(message==WM_KILLFOCUS)++focusLosses;
+    if(message==WM_KILLFOCUS){
+        ++focusLosses;
+        // This hidden fixture samples the result after finishPlayback returns. A desktop
+        // focus change must not dismiss it between SetFocus and the assertions.
+        if(gShowingResult){
+            std::cout<<"Result focus loss at "<<gPlayhead<<std::endl;
+            return DefWindowProcW(window,message,wParam,lParam);
+        }
+    }
     return windowProc(window,message,wParam,lParam);
 }
 // Only a pause that came from losing focus is lifted; any other one fails the test by never finishing.
@@ -179,8 +187,14 @@ Outcome watch(const std::filesystem::path& path,const std::shared_ptr<const bms:
                 require(seekReplay(target)&&gPaused,"paused replay seek failed");
                 const auto beforeRewind=outcome();
                 const auto held=gPressed;
+                const auto lights=gReplayLights;
                 require(seekReplay(0)&&gPaused&&gResultScore.exScore()==0,"rewinding did not reset the replay score");
+                require(std::none_of(gReplayLights.begin(),gReplayLights.end(),[](const auto& key){return key.down||key.until!=0;}),
+                    "rewind did not clear replay input lights");
                 require(seekReplay(target)&&gPaused&&gPressed==held,"seeking did not reconstruct held input");
+                for(size_t i=0;i<lights.size();++i)
+                    require(gReplayLights[i].down==lights[i].down && gReplayLights[i].until==lights[i].until &&
+                        gReplayLights[i].direction==lights[i].direction,"seeking changed replay visualization");
                 same(beforeRewind,outcome(),"seek reconstructed different judgement, combo or gauge state");
                 resumePlayback();
             }
@@ -189,7 +203,9 @@ Outcome watch(const std::filesystem::path& path,const std::shared_ptr<const bms:
         updatePlaybackFrame();
         pump();Sleep(frameMilliseconds);
     }
-    require(gShowingResult,"replay ended without a result");
+    require(gShowingResult,"replay ended without a result: focus losses="+std::to_string(focusLosses)+
+        " active="+std::to_string(gActiveChartIndex)+" at="+std::to_string(gPlayhead)+
+        " frame="+std::to_string(frameMilliseconds)+" ghost="+std::to_string(gGhostPass));
     const auto result=outcome();
     end();
     return result;

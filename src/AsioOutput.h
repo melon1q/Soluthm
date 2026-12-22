@@ -42,7 +42,7 @@ inline std::vector<Driver> drivers() {
 
 // The allowed size nearest the request from above; a driver with one size keeps its preferred one.
 inline long chooseBufferFrames(long requested, long minimum, long maximum, long preferred, long granularity) noexcept {
-    if (minimum <= 0 || maximum < minimum) return preferred;
+    if (!requested || minimum <= 0 || maximum < minimum) return preferred;
     if (granularity == -1) { // powers of two
         for (long size = 1; size > 0 && size <= maximum; size *= 2)
             if (size >= minimum && size >= requested) return size;

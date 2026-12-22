@@ -17,7 +17,9 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 #include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <avrt.h>
 #pragma comment(lib, "avrt.lib")
 
@@ -102,6 +104,74 @@ std::vector<int16_t> resampleStereo(std::span<const int16_t> input, double ratio
 
 AudioEngine::AudioEngine() = default;
 AudioEngine::~AudioEngine() { stop(); }
+
+namespace {
+// Endpoint selection is shared by song, preview and UI engines. No callbacks touch engine state.
+std::mutex endpointMutex;
+std::wstring selectedEndpoint;
+std::atomic_bool defaultChanged{};
+HRESULT chooseEndpoint(IMMDeviceEnumerator* enumerator, IMMDevice** device, bool* fallback=nullptr) {
+    std::wstring id;
+    { std::lock_guard lock(endpointMutex); id=selectedEndpoint; }
+    if(!id.empty()){
+        ComPtr<IMMDevice> preferred;
+        DWORD state{};
+        if(SUCCEEDED(enumerator->GetDevice(id.c_str(),&preferred)) &&
+           SUCCEEDED(preferred->GetState(&state)) && (state&DEVICE_STATE_ACTIVE)){
+            *device=preferred.Detach();
+            return S_OK;
+        }
+        if(fallback)*fallback=true;
+    }
+    return enumerator->GetDefaultAudioEndpoint(eRender,eConsole,device);
+}
+class EndpointWatcher final : public Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,IMMNotificationClient> {
+public:
+    HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow,ERole role,LPCWSTR) override {
+        if(flow==eRender&&role==eConsole)defaultChanged.store(true);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnDeviceStateChanged(LPCWSTR,DWORD) override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR) override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR,const PROPERTYKEY) override {return S_OK;}
+};
+}
+std::shared_ptr<void> AudioEngine::watchDefaultEndpoint(){
+    ComPtr<IMMDeviceEnumerator> devices;
+    auto watcher=Microsoft::WRL::Make<EndpointWatcher>();
+    if(!watcher||FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&devices)))||
+       FAILED(devices->RegisterEndpointNotificationCallback(watcher.Get())))return {};
+    return std::shared_ptr<void>(watcher.Get(),[devices,watcher](void*){
+        devices->UnregisterEndpointNotificationCallback(watcher.Get());
+    });
+}
+bool AudioEngine::consumeDefaultChange(){return defaultChanged.exchange(false);}
+void AudioEngine::selectEndpoint(std::wstring id){
+    std::lock_guard lock(endpointMutex);
+    selectedEndpoint=std::move(id);
+}
+std::vector<AudioEngine::Endpoint> AudioEngine::endpoints(){
+    std::vector<Endpoint> out;
+    ComPtr<IMMDeviceEnumerator> devices;
+    ComPtr<IMMDeviceCollection> list;
+    UINT count{};
+    if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&devices)))||
+       FAILED(devices->EnumAudioEndpoints(eRender,DEVICE_STATE_ACTIVE,&list))||FAILED(list->GetCount(&count)))return out;
+    for(UINT i=0;i<count&&i<128;++i){
+        ComPtr<IMMDevice> device;
+        ComPtr<IPropertyStore> props;
+        LPWSTR raw{};
+        if(FAILED(list->Item(i,&device))||FAILED(device->GetId(&raw)))continue;
+        std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> id(raw,&CoTaskMemFree);
+        PROPVARIANT name{};
+        if(SUCCEEDED(device->OpenPropertyStore(STGM_READ,&props)))props->GetValue(PKEY_Device_FriendlyName,&name);
+        out.push_back({raw,name.vt==VT_LPWSTR&&name.pwszVal?name.pwszVal:raw});
+        PropVariantClear(&name);
+    }
+    return out;
+}
 
 std::vector<std::wstring> AudioEngine::asioDrivers() {
     std::vector<std::wstring> names;
@@ -230,7 +300,7 @@ void AudioEngine::configureDecodeRate() {
     ComPtr<IAudioClient> client;
     WAVEFORMATEX* format{};
     if (SUCCEEDED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator))) &&
-        SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) &&
+        SUCCEEDED(chooseEndpoint(enumerator.Get(),&device)) &&
         SUCCEEDED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.GetAddressOf()))) &&
         SUCCEEDED(client->GetMixFormat(&format))) {
         if (format->nSamplesPerSec >= 8000 && format->nSamplesPerSec <= 192000) sampleRate_ = format->nSamplesPerSec;
@@ -669,7 +739,7 @@ bool AudioEngine::exclusiveFormatAvailable() {
     ComPtr<IAudioClient> client;
     WAVEFORMATEX* mix{};
     if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator))) ||
-        FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
+        FAILED(chooseEndpoint(enumerator.Get(),&device)) ||
         FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(client.GetAddressOf()))) ||
         FAILED(client->GetMixFormat(&mix))) return false;
     WAVEFORMATEXTENSIBLE format{};
@@ -699,7 +769,8 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     ComPtr<IMMDeviceEnumerator> enumerator;
     ComPtr<IMMDevice> device;
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
-    if (SUCCEEDED(hr)) hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+    endpointFallback_=false;
+    if (SUCCEEDED(hr)) hr = chooseEndpoint(enumerator.Get(),&device,&endpointFallback_);
     if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&audioClient_));
     if (FAILED(hr)) { error = L"WASAPI 오디오 출력 장치를 열지 못했습니다."; stop(); return false; }
     WAVEFORMATEX format{};
@@ -710,6 +781,12 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
     format.wBitsPerSample = 16;
     format.nBlockAlign = static_cast<WORD>(channels_ * sizeof(int16_t));
     format.nAvgBytesPerSec = format.nSamplesPerSec * format.nBlockAlign;
+    if(!framesPerBuffer_){
+        REFERENCE_TIME period{}, minimum{};
+        if(SUCCEEDED(audioClient_->GetDevicePeriod(&period,&minimum)) && period>0)
+            framesPerBuffer_=static_cast<uint32_t>(std::clamp(std::ceil(double(period)*sampleRate_/1e7),32.,4096.));
+        else framesPerBuffer_=256;
+    }
     WAVEFORMATEX* deviceFormat{};
     audioClient_->GetMixFormat(&deviceFormat);
     const std::unique_ptr<WAVEFORMATEX, decltype(&CoTaskMemFree)> ownedDeviceFormat(deviceFormat, &CoTaskMemFree);
@@ -906,7 +983,7 @@ void AudioEngine::setMusicFadeIn(uint32_t durationMs) noexcept {
 
 bool AudioEngine::setBufferFrames(uint32_t frames) noexcept {
     switch (frames) {
-    case 32: case 64: case 128: case 256: case 512: case 1024:
+    case 0: case 32: case 64: case 128: case 256: case 512: case 1024:
         requestedBufferFrames_.store(frames);
         return true;
     default: return false;

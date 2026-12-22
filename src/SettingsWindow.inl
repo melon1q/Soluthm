@@ -172,10 +172,15 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
+        if(wParam==ID_SETTINGS_SEARCH){
+            if(!gCapturingBindings)searchSettings();
+            return 0;
+        }
         if (wParam == ID_SHOW_WELCOME) {
             if (gCapturingBindings) cancelKeyBindingCapture();
             hideSettingsPreviewOverlay();
             showWelcomeWindow(window);
+            if(gSetupStep)PostMessageW(window,WM_CLOSE,0,0);
             return 0;
         }
         if (wParam == rmlSettingsLanguageAction) {
@@ -475,7 +480,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         settingsControl(window, L"STATIC", L"사운드 버퍼 (샘플 프레임)", 0, 0, 24, 420, 330, 24);
         gSoundBufferChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SOUND_BUFFER, 24, 446, 250, 210);
         for (int frames : SOUND_BUFFER_OPTIONS) {
-            const std::wstring label = std::to_wstring(frames);
+            const std::wstring label = frames?std::to_wstring(frames):L"자동 (장치 권장값)";
             SendMessageW(gSoundBufferChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
         }
         const auto bufferOption = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), gSoundBufferFrames);
@@ -483,10 +488,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         settingsControl(window, L"STATIC", L"게임 플레이 오디오 출력 방식", 0, 0, 340, 420, 360, 24);
         gAudioOutputModeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
             ID_AUDIO_OUTPUT_MODE, 340, 446, 380, 210);
-        SendMessageW(gAudioOutputModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"공유 모드 (다른 앱과 함께 재생)"));
-        SendMessageW(gAudioOutputModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"독점 모드 (게임 중 다른 앱 소리 중단 가능)"));
-        for (const auto& name : AudioEngine::asioDrivers())
-            SendMessageW(gAudioOutputModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>((L"ASIO: " + name).c_str()));
+        for(const auto& choice:outputChoices())
+            SendMessageW(gAudioOutputModeChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(choice.label.c_str()));
         SendMessageW(gAudioOutputModeChoice, CB_SETCURSEL, audioOutputChoice(), 0);
         settingsControl(window, L"STATIC", L"독점 모드와 ASIO는 게임 중 지연 감소를 시도합니다. 사용할 수 없으면 공유 모드로 전환합니다.",
             0, 0, 340, 478, 380, 32);
@@ -781,6 +784,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 
 void openSettings() {
     if (gSettingsWindow) { selectSettingsCategory(4); SetForegroundWindow(gSettingsWindow); return; }
+    refreshOutputChoices();
     releaseControls(); // the window takes the keyboard
     HWND settings{};
     {   DpiContextScope unaware(DPI_AWARENESS_CONTEXT_UNAWARE);
@@ -791,7 +795,7 @@ void openSettings() {
         const int height = std::min(gRmlSettingsPageEnabled ? settingsHeight : nativeSettingsHeight, int(work.bottom - work.top));
         const int x = std::clamp(int((owner.left + owner.right - width) / 2), int(work.left), int(work.right) - width);
         const int y = std::clamp(int((owner.top + owner.bottom - height) / 2), int(work.top), int(work.bottom) - height);
-        settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS",
+        settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS     Ctrl+F  검색 · 기본값 복원",
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr); }
     if (!settings) return;
     const BOOL darkCaption = TRUE;
@@ -807,6 +811,7 @@ void openSettings() {
     if (gList && !gPlaying && !gShowingResult && !(gLoading && gLoadResult.playback))
         ShowWindow(gList, SW_SHOWNA);
     InvalidateRect(gWindow,nullptr,FALSE);
+    gSettingsAtOpen=settingsController().snapshot();
     ShowWindow(settings, SW_SHOW);
     // All categories are connected; open the summary by default. Keep native fallback.
     selectSettingsCategory(4);

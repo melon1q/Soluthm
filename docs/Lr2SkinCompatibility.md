@@ -5,6 +5,8 @@
 
 ## 범위
 
+- 2026-12-22에 `e475b96` 기준 작업 트리의 `src/skin/lr2/Lr2Parser.cpp`에서 UTF-8 BOM이 있는 스킨과 포함 CSV를 UTF-8로 읽도록 수정했다. BOM이 없으면 MS932를 유지한다. 명령 앞의 공백과 탭을 허용한다. `SoluthmLr2ParserTests`에서 한글 헤더와 들여쓴 해상도 명령을 확인했다. 실제 외부 스킨 화면은 미확인이다.
+
 - 불러올 수 있는 화면: 7KEY 플레이(type 0), 5KEY 플레이(1), 14KEY 플레이(2), 10KEY 플레이(3), 9KEY 플레이(4), 선곡(5), 결정(6), 결과(7). 다른 type은 파서가 거부한다.
 - 스킨은 게임 설정의 "스킨" 페이지에서 화면별로 고른다(아래 "설정 화면"). 명령줄 인자
   `--lr2-play-skin`(7KEY), `--lr2-play5-skin`(5KEY), `--lr2-play14-skin`, `--lr2-play10-skin`, `--lr2-play9-skin`, `--lr2-select-skin`, `--lr2-decide-skin`, `--lr2-result-skin`은 그 실행에만 적용되고

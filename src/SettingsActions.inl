@@ -202,16 +202,21 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         break;
     case ID_AUDIO_OUTPUT_MODE:
     {
-        const auto drivers = AudioEngine::asioDrivers();
-        if (value < 0 || value >= 2 + static_cast<int>(drivers.size())) { error = L"지원하지 않는 오디오 출력 방식입니다."; return false; }
-        gAudioOutputMode = std::min(value, 2);
-        if (value >= 2) gAsioDriver = drivers[static_cast<size_t>(value - 2)];
+        const auto& choices=outputChoices();
+        if(value<0||value>=int(choices.size())){error=L"출력 장치를 다시 선택하세요.";return false;}
+        const auto& choice=choices[value];
+        gAudioOutputMode=choice.mode;
+        if(choice.mode==2)gAsioDriver=choice.id;
+        else gOutputEndpoint=choice.id;
+        AudioEngine::selectEndpoint(gOutputEndpoint);
         applyAudioOutputMode();
     }
         gAudioModeNotice.clear();
-        if (value == 1 && !AudioEngine::exclusiveFormatAvailable())
+        if (gAudioOutputMode == 1 && !AudioEngine::exclusiveFormatAvailable())
             gAudioModeNotice = L"이 출력 장치는 WASAPI 독점 모드를 열 수 없어 공유 모드로 재생합니다. Windows 소리 설정의 '앱이 이 장치를 단독으로 제어' 허용 여부를 확인하세요.";
         if (!gPlaying && !gLoading && !gShowingResult) {
+            gSelectionAudio.stopMusic();
+            startUiEffects();
             gSongPreview.reset();
             gBrowseAudioKey.clear();
             gBrowseSelectedAt = std::chrono::steady_clock::now();

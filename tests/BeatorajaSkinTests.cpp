@@ -692,8 +692,9 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
         // BMZ panel (Luxez-Flat option bar): a see-through panel with the action on the destination is a click
         // area; a coloured one is drawn. An image region 1 px past the edge is drawn, 3 px past is skipped.
         std::filesystem::copy_file(root / L"parts/frame-a.png", root / L"edge.png", std::filesystem::copy_options::overwrite_existing);
-        write(root / L"panel.json", R"({"type":5,"w":1920,"h":1080,"source":[{"id":1,"path":"edge.png"}],
-            "panel":[{"id":"hit","color":"00000000"},{"id":"red","color":"ff0000ff"}],
+        std::filesystem::create_directories(root/L"0-folder-edge.png");
+        write(root / L"panel.json", R"({"type":5,"w":1920,"h":1080,"source":[{"id":1,"path":"*edge.png"}],
+            "panel":[{"id":"hit","color":"00000000"},{"id":"red","color":"#ff0000ff"}],
             "image":[{"id":"near","src":1,"x":0,"y":0,"w":9,"h":4},{"id":"far","src":1,"x":0,"y":0,"w":11,"h":4}],
             "destination":[{"id":"hit","act":42,"dst":[{"x":10,"y":10,"w":100,"h":20}]},{"id":"red","dst":[{"x":0,"y":0,"w":5,"h":5}]},
                            {"id":"near","dst":[{"x":0,"y":0,"w":9,"h":4}]},{"id":"far","dst":[{"x":0,"y":0,"w":11,"h":4}]}]})");
@@ -709,7 +710,7 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
         }
 
         // Play (Rmz-skin): stage file / BACKBMP boxes, TOTAL, FPS and uptime numbers, and the A / AA / AAA timers.
-        write(root / L"playextra.json", R"({"type":0,"w":1920,"h":1080,"source":[{"id":1,"path":"edge.png"}],
+        write(root / L"playextra.json", R"({"type":0,"w":1920,"h":1080,"source":[{"id":1,"path":"*edge.png"}],
             "image":[{"id":"mark","src":1,"x":0,"y":0,"w":8,"h":4}],
             "value":[{"id":"total","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":4,"ref":368},
                      {"id":"fps","src":1,"x":0,"y":0,"w":8,"h":4,"divx":1,"digit":4,"ref":20},

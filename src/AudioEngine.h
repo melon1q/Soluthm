@@ -78,6 +78,12 @@ public:
     static bool exclusiveFormatAvailable();
     // ASIO carries the song's output when a driver is named (never the menu sounds or replay playback). A
     // driver that will not open falls back to WASAPI shared and counts as fellBackFromWasapiExclusive().
+    struct Endpoint { std::wstring id,name; };
+    static std::vector<Endpoint> endpoints();
+    static void selectEndpoint(std::wstring id);
+    static std::shared_ptr<void> watchDefaultEndpoint();
+    static bool consumeDefaultChange();
+    bool endpointFallback() const noexcept { return endpointFallback_; }
     static std::vector<std::wstring> asioDrivers();
     void setAsioDriver(const std::wstring& name) { asioDriver_ = name; }
     bool usingAsio() const noexcept { return asio_ != nullptr; }
@@ -195,6 +201,7 @@ private:
     std::set<std::wstring> triggeredSlices_;
     std::atomic_bool running_{ false };
     std::atomic_bool paused_{ false };
+    bool endpointFallback_{};
     std::atomic_bool deviceLost_{ false };
     std::atomic_bool exclusiveOutputRequested_{ false };
     std::atomic_bool exclusiveModeActive_{ false }, exclusiveModeFallback_{ false };

@@ -402,6 +402,8 @@ bms::AutoPlayCursor gAutoPlayCursor;
 // autoplay it is set when a play starts and kept through restarts and onto its result screen.
 std::shared_ptr<const bms::ReplayData> gReplay;
 bms::ReplayCursor gReplayCursor;
+struct ReplayLight {bool down{};double until{};wchar_t direction{};};
+std::array<ReplayLight,bms::maxLanes> gReplayLights{};
 bms::ReplayRecorder gReplayRecorder;
 bms::ReplayStore gReplayStore;
 bms::ScreenshotWriter gScreenshot; // F6
@@ -490,9 +492,26 @@ BrowseDifficultyCarousel gBrowseDifficultyCarousel;
 bool gStartupSplash{};
 int gStartupProgress{};
 std::unique_ptr<Gdiplus::Bitmap> gStartupSplashImage;
-constexpr std::array<int, 6> SOUND_BUFFER_OPTIONS{32, 64, 128, 256, 512, 1024};
+constexpr std::array<int, 7> SOUND_BUFFER_OPTIONS{0, 32, 64, 128, 256, 512, 1024};
 int gSoundBufferFrames = 256, gAudioOutputMode{}; // 0 shared, 1 exclusive, 2 ASIO
-std::wstring gAsioDriver;
+std::wstring gAsioDriver,gOutputEndpoint;
+struct OutputChoice {int mode; std::wstring id,label;};
+std::vector<OutputChoice> gOutputChoices;
+void refreshOutputChoices(){
+    gOutputChoices={{0,L"",L"WASAPI 공유 · Windows 기본"},{1,L"",L"WASAPI 독점 · Windows 기본"}};
+    for(const auto& driver:AudioEngine::asioDrivers())
+        gOutputChoices.push_back({2,driver,L"ASIO: "+driver});
+    for(const auto& device:AudioEngine::endpoints()){
+        gOutputChoices.push_back({0,device.id,L"공유 · "+device.name});
+        gOutputChoices.push_back({1,device.id,L"독점 · "+device.name});
+    }
+}
+const std::vector<OutputChoice>& outputChoices(){
+    if(gOutputChoices.empty())refreshOutputChoices();
+    return gOutputChoices;
+}
+bool gReopenOutput{},gRecoverShared{};
+double gRecoveryPosition{};
 void applyAudioOutputMode();
 int audioOutputChoice();
 HWND gJudgePosition{}, gJudgeValue{};
@@ -1102,6 +1121,7 @@ bms::ReplayStore& replayStore() {
 void resetReplaySession() {
     gManualAvailable=false;
     gReplayRecorder.reset(playSavesRecord());
+    gReplayLights={};
     gReplayCursor.reset(gReplay);
     gReplayClock.reset();
 }
@@ -1242,6 +1262,9 @@ void feedController(const bms::controller::State&);
 bool controllerOwnerActive();
 constexpr int ID_CONTROLLER_SETTINGS=1294;
 constexpr int ID_SHOW_WELCOME=1319;
+constexpr int ID_SETTINGS_SEARCH=1495;
+std::map<int,int> gSettingsAtOpen;
+void searchSettings();
 constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
 int gControllerPollingRate = bms::controller::defaultPollingRate;
 void restartControllerPolling();
@@ -1632,6 +1655,10 @@ void loadDisplaySettings() {
         wchar_t driver[256]{};
         GetPrivateProfileStringW(L"Sound", L"AsioDriver", L"", driver, 256, gSettingsFile.c_str());
         gAsioDriver = driver;
+        wchar_t endpoint[1024]{};
+        GetPrivateProfileStringW(L"Sound",L"Endpoint",L"",endpoint,1024,gSettingsFile.c_str());
+        gOutputEndpoint=endpoint;
+        AudioEngine::selectEndpoint(gOutputEndpoint);
     }
     applyAudioOutputMode();
     gCpuLimitPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"System", L"CpuLimitPercent", 100, gSettingsFile.c_str())), 10, 100);
@@ -1789,6 +1816,7 @@ void saveDisplaySettings() {
     profile.write(L"Sound", L"PreviewVolume", std::to_wstring(gPreviewVolume).c_str());
     profile.write(L"Sound", L"BufferFrames", std::to_wstring(gSoundBufferFrames).c_str());
     profile.write(L"Sound", L"OutputMode", std::to_wstring(gAudioOutputMode).c_str());
+    profile.write(L"Sound", L"Endpoint",gOutputEndpoint.c_str());
     profile.write(L"Sound", L"AsioDriver", gAsioDriver.c_str());
     profile.write(L"System", L"CpuLimitPercent", std::to_wstring(gCpuLimitPercent).c_str());
     profile.write(L"System", L"MemoryLimitPercent", std::to_wstring(gMemoryLimitPercent).c_str());
@@ -1981,21 +2009,27 @@ void applyAudioOutputMode() {
     gAudio.setWasapiExclusiveEnabled(gAudioOutputMode == 1);
     gAudio.setAsioDriver(gAudioOutputMode == 2 ? gAsioDriver : std::wstring{});
 }
-// The output list is shared, exclusive, then one entry per installed ASIO driver.
 int audioOutputChoice() {
-    if (gAudioOutputMode != 2) return gAudioOutputMode;
-    const auto drivers = AudioEngine::asioDrivers();
-    const auto found = std::find(drivers.begin(), drivers.end(), gAsioDriver);
-    return found == drivers.end() ? 0 : 2 + static_cast<int>(found - drivers.begin());
+    const auto& choices=outputChoices();
+    for(size_t i=0;i<choices.size();++i)
+        if(choices[i].mode==gAudioOutputMode&&choices[i].id==(gAudioOutputMode==2?gAsioDriver:gOutputEndpoint))return int(i);
+    return 0;
 }
 bool startPlayAudio(double seconds, std::wstring& error) {
     applyAudioOutputMode();
+    if(gRecoverShared){
+        gAudio.setAsioDriver({});
+        gAudio.setWasapiExclusiveEnabled(false);
+    }
     if (!gAudio.startAt(seconds, error, playbackTimingScale())) return false;
+    gReopenOutput=false;
     if (gAudio.fellBackFromWasapiExclusive()) {
         gAudioModeNotice = gAudioOutputMode == 2 ? L"ASIO를 열지 못해 WASAPI 공유 모드로 재생했습니다. " + gAudio.asioError() :
             std::wstring(L"WASAPI 독점 모드를 열지 못해 공유 모드로 재생했습니다.");
         soluthm::crash::log(gAudioModeNotice);
-    } else if (gAudio.usingWasapiExclusive() || gAudio.usingAsio()) gAudioModeNotice.clear();
+    } else if(gAudio.endpointFallback()&&!gAudio.usingAsio())gAudioModeNotice=L"선택한 장치가 없어 Windows 기본 출력으로 전환했습니다.";
+    else if(gRecoverShared)gAudioModeNotice=L"ASIO 오류로 이번 플레이는 WASAPI 공유 모드를 사용합니다.";
+    else gAudioModeNotice.clear();
     return true;
 }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -4210,6 +4244,7 @@ std::array<std::wstring,resourceLineCount> resourceUsageLines(const SystemResour
     };
 }
 
+void drawPlayMessage(HDC dc,const std::wstring& line,int y,COLORREF color);
 void drawIrBattle(HDC dc) {
     if(!gIrBattleEx||(!gPlaying&&!gShowingResult)||!gBackBufferPixels)return;
     const int notes=std::max(1,gResultScore.noteCount());
@@ -4220,8 +4255,12 @@ void drawIrBattle(HDC dc) {
     const auto label=gShowingResult?(diff>0?L"WIN":diff<0?L"LOSE":L"DRAW"):L"PACE";
     const auto line=L"IR  "+gOnlineTarget.substr(0,24)+L"   "+label+L"  "+(diff>=0?L"+":L"")+
         std::to_wstring(diff)+L"   EX "+std::to_wstring(gResultScore.exScore())+L" / "+std::to_wstring(rival);
-    const RECT bounds{12,36,gBackBufferWidth-12,62};
-    const auto color=diff>=0?RGB(124,255,215):RGB(255,175,135);
+    drawPlayMessage(dc,line,36,diff>=0?RGB(124,255,215):RGB(255,175,135));
+}
+
+void drawPlayMessage(HDC dc,const std::wstring& line,int top,COLORREF color){
+    if(!gBackBufferPixels||gBackBufferWidth<32)return;
+    const RECT bounds{12,top,gBackBufferWidth-12,top+26};
     const TextRasterCache::GpuDraw gpu=gGpuFrame?TextRasterCache::GpuDraw(
         [](const uint32_t* p,int w,int h,int x,int y,int dw,int dh,uint64_t id){
             return gCompositionPresenter.sprite(p,w,h,x,y,dw,dh,id|(uint64_t{1}<<61));
@@ -4232,8 +4271,36 @@ void drawIrBattle(HDC dc) {
         drawResourceUsageLine(dc,line,bounds,gSmallFont,color);
 }
 
+void drawPlaybackProgress(HDC dc){
+    const auto& job=gPlaybackJob;
+    if(!gLoading||!gLoadResult.playback||!job.active)return;
+    constexpr const wchar_t* labels[]={L"채보 분석 · 노트 배치",L"BGA 영상 열기",L"키음과 배경음 디코딩",
+        L"음량 · 피치 · 재생 속도 준비",L"영상 첫 프레임 대기",L"스킨 · BGA 이미지와 GPU 준비",L"준비 완료 · 시작 대기"};
+    const int step=job.consumed?(gPlaybackLoad.canStart()?6:5):job.mediaStage.load();
+    const auto line=gLoadCancelled?std::wstring(L"로딩 취소 중"):
+        L"["+std::to_wstring(step+1)+L"/7]  "+labels[step]+L"   ·   "+
+        std::to_wstring(int(PlaybackLoadJob::elapsed(job.selected)/1000))+L"초";
+    drawPlayMessage(dc,line,std::max(0,gBackBufferHeight-56),RGB(184,232,255));
+}
+
 void drawResourceUsageOverlay(HDC dc) {
     drawIrBattle(dc);
+    if(gPlaying&&gPaused&&gReopenOutput)
+        drawPlayMessage(dc,gRecoverShared?L"ASIO 오류 · 아무 키로 공유 모드 재개":L"출력 장치 변경 · 연결 후 아무 키로 재개",
+            72,RGB(255,211,134));
+    if(gPlaying&&gReplay){
+        std::wstring line=L"REPLAY   ";
+        for(size_t i=0;i<gReplayLights.size();++i){
+            const auto& key=gReplayLights[i];
+            if(!key.down&&(key.until==0||gPlayhead>key.until))continue;
+            line+=key.down?L"  [":L"  (";
+            line+=std::to_wstring(i);
+            if(key.direction)line+=key.direction;
+            line+=key.down?L"]":L")";
+        }
+        drawPlayMessage(dc,line,36,RGB(121,240,255));
+    }
+    drawPlaybackProgress(dc);
     if (!gShowResourceUsage || !gBackBufferPixels || gBackBufferWidth <= 0 || gBackBufferHeight <= 0) return;
     BMS_PERF_SCOPE(overlayMs);
     SystemResourceSnapshot values = gSystemResources.sample();
@@ -6299,6 +6366,7 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
 #include "ChartPreviewWindow.inl"
 #include "DropImportHost.inl"
 #include "TopMenuBarHost.inl"
+#include "SettingsSearch.inl"
 #include "SongMemoHost.inl"
 std::filesystem::path screenshotDestination(const SYSTEMTIME& now);
 #include "PlayerWindow.inl"

@@ -48,7 +48,27 @@ bool selectSceneAnimating() {
         ;
 }
 
+// Return to the wizard only when the active editor has closed.
+void advanceSetup(){
+    if(!gSetupStep||gLoading||gPlaying||gShowingResult||gSettingsWindow||gKeyConfigWindow||gSkinSelectWindow)return;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2KeyConfigOpen||gLr2SkinSelectOpen)return;
+#endif
+    constexpr const wchar_t* prompts[]={L"",L"1 / 3   키 설정\n\n플레이 키를 지정할까요? 키 설정을 마치고 창을 닫으면 다음 단계로 넘어갑니다.",
+        L"2 / 3   곡 폴더\n\nBMS 또는 bmson 파일이 있는 폴더를 라이브러리에 등록할까요?",
+        L"3 / 3   스킨 선택\n\n선곡, 플레이, 결과 화면에 사용할 스킨을 선택할까요?"};
+    const int step=gSetupStep;
+    const int answer=MessageBoxW(gWindow,(std::wstring(prompts[step])+L"\n\n아니요는 이 단계 건너뛰기, 취소는 마법사 종료입니다.").c_str(),
+        L"Soluthm 초기 설정",MB_YESNOCANCEL|MB_ICONQUESTION);
+    gSetupStep=step==3||answer==IDCANCEL?0:step+1;
+    if(answer==IDYES){
+        if(step==1)openKeyConfigScreen();
+        if(step==2)SendMessageW(gWindow,WM_LIBRARY_ACTION,1,0);
+        if(step==3)openSkinSelectScreen();
+    }
+}
 int runPlayerLoop(bool welcomePending) {
+    const auto endpointWatcher=AudioEngine::watchDefaultEndpoint();
     MSG message{};
     bool running = true;
     std::optional<POINT> lastPointerPosition;
@@ -104,6 +124,10 @@ int runPlayerLoop(bool welcomePending) {
             }
             if(!gSettingsWindow&&handleSongInfoEscape(message.message,message.wParam))continue;
             if (handleSettingsCaptureMessage(message.message,message.wParam,message.lParam)) continue;
+            if(gSettingsWindow&&!gCapturingBindings&&message.message==WM_KEYDOWN&&message.wParam=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){
+                if(!(message.lParam&(1LL<<30)))PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,ID_SETTINGS_SEARCH,0);
+                continue;
+            }
             if (gRmlSettingsHost.owns(message.hwnd) || gRmlSettingsPage.owns(message.hwnd)) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
@@ -173,6 +197,7 @@ int runPlayerLoop(bool welcomePending) {
         }
         gLatencyInputPump = false;
         if (!running) { latencyControl.endFrame(); break; }
+        if(gSetupStep)advanceSetup();
         if (welcomePending && !gStartupSplash) {
             welcomePending = false;
             // Paint the ready selection screen before the Welcome dialog takes focus.

@@ -4,7 +4,7 @@
 
 Import your BMS library, preview songs, and browse charts individually or use the **RANDOM** entry in a song folder to play a random chart. Adjust scroll speed, timing difficulty, and gauge settings to suit your play style. Use Practice or Auto Play to get familiar with a chart, and replay your highest EX score, latest play, fewest misses, or longest combo.
 
-[플레이 설정, 리플레이 자동 저장, 커스텀 코스와 IR G-BATTLE 안내](docs/PlayOptions.md)
+[초기 설정 마법사, 설정 검색, 오디오 출력, 리플레이와 커스텀 코스 안내](docs/PlayOptions.md)
 
 ## Getting started
 

@@ -42,6 +42,10 @@ int wmain(int argc,wchar_t** argv){
     const auto main=root/L"LR2files/Theme/Test/play.lr2skin";
     write(main,L"#INFORMATION,0,日本語,作者,\n#RESOLUTION,2\n#CUSTOMOPTION,配置,900,左,,右,,\n#CUSTOMFILE,画像,*.png,default\n#CUSTOMOFFSET,位置,42,1,0,1,0,1,0\n#IF,900\n#INCLUDE,.\\LR2files\\Theme\\Test\\parts\\first.csv\n#ELSE\n#SRC_BAD,0\n#ENDIF\n#SETOPTION,901,1\n#IF,901,!900\n#SRC_FALSE\n#ELSEIF,901,900\n#SRC_SELECTED,alpha,,\n#ELSE\n#SRC_OTHER\n#ENDIF\n#UNKNOWN_FUTURE,1,,\n");
     write(main.parent_path()/L"parts/first.csv",L"#IF,900\n#SRC_IMAGE,1,2,,,\n#DST_IMAGE,0,0,1,2,\n#ENDIF\n");
+    const auto bom=main.parent_path()/L"bom.lr2skin";
+    std::ofstream(bom,std::ios::binary)<<"\xEF\xBB\xBF  #INFORMATION,0,한글,作者,\n\t#RESOLUTION,2\n";
+    const auto unicode=parse(bom);
+    check(unicode&&unicode.document->header.name=="한글"&&unicode.document->header.width==1920,"UTF-8 BOM and indentation");
     auto r=parse(main);check(bool(r),"valid skin rejected");const auto& d=*r.document;
     check(d.header.type==0&&d.header.name=="日本語"&&d.header.author=="作者","MS932 header");
     check(d.header.width==1920&&d.header.height==1080,"FHD resolution");

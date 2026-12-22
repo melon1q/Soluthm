@@ -155,8 +155,8 @@
 <div class="row"><button class="help-toggle" id="help-toggle-auto-judge-mode">자동 판정 보정 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="auto-judge-mode" style="display:none"></select><div class="seg"><button id="auto-judge-mode:0">끔</button><button id="auto-judge-mode:1">곡 종료 후 제안</button><button id="auto-judge-mode:2">실시간</button></div></div></div>
 <div class="description" id="help-text-auto-judge-mode">FAST/SLOW 경향을 분석합니다. 곡 종료 후 제안은 결과 화면을 나갈 때 오디오 지연·노트 표시·판정 시점 중 하나를 선택합니다. 실시간은 판정 시점만 한 번에 최대 2ms씩 조정합니다. 연습 모드·스크래치·BAD 이하 판정은 분석에서 제외됩니다.</div>
 <h3>출력 장치</h3>
-<div class="row"><button class="help-toggle" id="help-toggle-audio-output">오디오 출력 방식 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="audio-output"></select></div></div>
-<div class="description" id="help-text-audio-output">독점 모드와 ASIO는 게임 중 지연 감소를 시도합니다. 다른 앱 소리가 중단될 수 있으며, 열 수 없으면 WASAPI 공유 모드로 전환합니다. ASIO는 플레이 중의 소리에만 적용되고, 버퍼 크기는 드라이버가 허용하는 값을 사용합니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-audio-output">출력 장치 · 방식 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="audio-output"></select></div></div>
+<div class="description" id="help-text-audio-output">자동 버퍼는 장치 주기 또는 ASIO 권장값을 사용합니다. 독점 모드와 ASIO는 게임 중 지연 감소를 시도합니다. 다른 앱 소리가 중단될 수 있으며, 열 수 없으면 WASAPI 공유 모드로 전환합니다. ASIO는 플레이 중의 소리에만 적용되고, 버퍼 크기는 드라이버가 허용하는 값을 사용합니다.</div>
 <div class="row"><label for="sound-buffer">출력 버퍼</label><div class="ctl"><select id="sound-buffer"></select></div></div>
 <h3>곡 미리듣기</h3>
 <div class="row"><label for="song-preview">곡 미리듣기 재생</label><div class="ctl"><input id="song-preview" type="checkbox" /></div></div>
@@ -219,7 +219,7 @@
 </div>
 
 <div id="page-other" style="display:none">
-<div class="actions"><button id="show-welcome">안내창 다시 보기</button></div>
+<div class="actions"><button id="show-welcome">안내창 다시 보기</button><button id="settings-search">검색 · 기본값 복원 (Ctrl+F)</button></div>
 <h3>곡 라이브러리</h3>
 <div class="row"><button class="help-toggle" id="help-toggle-library-sources">등록된 폴더 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="description" id="help-text-library-sources">폴더를 등록 해제해도 원본 파일은 그대로입니다. 선곡 화면에 폴더를 끌어 놓아 등록할 수도 있습니다.</div>

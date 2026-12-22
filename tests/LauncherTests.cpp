@@ -10,6 +10,9 @@ int wmain(int argc,wchar_t** argv){if(argc!=2)return 2;try{
     auto folder=std::filesystem::absolute(argv[1]);std::filesystem::create_directories(folder);
     auto file=folder/(L"설정 日本語 "+std::to_wstring(GetCurrentProcessId())+L".ini");
     {std::ofstream f(file);f<<"[Unknown]\nKeep=original\n[Display]\nFPS=999999\nScreenMode=99\nBGADarkness=25\n[Sound]\nBufferFrames=999\n";}
+    const auto autoFile=file.parent_path()/L"auto-buffer.ini";
+    {std::ofstream f(autoFile);f<<"[Sound]\nBufferFrames=0\n";}
+    require(soluthm::readStartupSettings(autoFile).buffer==0,"automatic buffer not preserved");
     auto s=soluthm::readStartupSettings(file);require(s.fps==240&&s.mode==2&&s.buffer==256&&s.brightness==80,"legacy/default normalization failed");
     require(soluthm::atomicSettingsUpdate(file,[&](auto temp){return WritePrivateProfileStringW(L"Display",L"FPS",L"-1",temp.c_str())!=0;}),"atomic settings save failed");
     require(soluthm::readStartupSettings(file).fps==-1&&soluthm::iniText(file,L"Unknown",L"Keep")==L"original","VSync roundtrip or unknown fields lost");

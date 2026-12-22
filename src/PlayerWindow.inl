@@ -819,6 +819,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
             else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
+            if(gLoading&&(songEntryActive()||waitingForLr2Play()))drawPlaybackProgress(gBackBufferDc);
             if (!resultCovered&&!gStartupSplash&&!songEntryActive()&&!(gLoading&&gLoadResult.playback&&waitingForLr2Play()))
                 drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc,resultFadeNow);

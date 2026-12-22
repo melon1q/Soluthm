@@ -73,6 +73,7 @@ const std::vector<SettingRow>& settingRows() {
         {2,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
         {2,L"Audio Output",K::Select,ID_AUDIO_OUTPUT_MODE},
         {2,L"Output Buffer",K::Select,ID_SOUND_BUFFER},
+        {6,L"Key Bindings...",K::Open},
         {6,L"Controller Polling Rate",K::Select,ID_CONTROLLER_POLL_RATE},
         {5,L"LR2 Skin Selection & Options...",K::Open},
         {3,L"Resource Monitor",K::Check,ID_RESOURCE_USAGE},
@@ -108,8 +109,8 @@ std::vector<std::pair<int,std::wstring>> settingRowOptions(const SettingRow& row
     case ID_LR2_UPSCALE: return list({L"Original",L"Bicubic",L"Nearest Neighbor",L"Hybrid (SD, Experimental)"});
     case ID_LOW_LATENCY: return list({L"Off",L"NVIDIA Reflex"});
     case ID_AUDIO_OUTPUT_MODE: {
-        auto out = list({L"WASAPI Shared",L"WASAPI Exclusive"});
-        for(const auto& name:AudioEngine::asioDrivers())out.emplace_back(int(out.size()),L"ASIO: "+name);
+        std::vector<std::pair<int,std::wstring>> out;
+        for(const auto& choice:outputChoices())out.emplace_back(int(out.size()),choice.label);
         return out;
     }
     case ID_RESOLUTION: {
@@ -210,6 +211,7 @@ bool navigateSettingFolder(int id,bool back) {
     else if(id==bms::ui::settingsRowId) {
         gSongFolders.remember(std::max(0,ListView_GetNextItem(gList,-1,LVNI_SELECTED)));
         gSettingsFolder=0;gSettingsCursor=1;
+        refreshOutputChoices();
         gResolutionOptions=availableResolutions(gWindow); // otherwise filled only by the settings window
     } else if(id<bms::ui::settingsRowId&&id>=bms::ui::settingsRowId-int(settingCategories.size())) {
         // KEY & INPUT is not a folder: it opens the key config screen, like the LR2 KEY CONFIG button.

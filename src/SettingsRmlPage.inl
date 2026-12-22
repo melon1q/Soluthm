@@ -93,8 +93,8 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
         for(size_t i=0;i<gResolutionOptions.size();++i) add(int(i+1),std::to_wstring(gResolutionOptions[i].width)+L" × "+std::to_wstring(gResolutionOptions[i].height));
     }
     else if (id == ID_GEAR_POSITION) { add(0,L"왼쪽");add(1,L"가운데");add(2,L"오른쪽"); }
-    else if (id == ID_SOUND_BUFFER) for(int frames:SOUND_BUFFER_OPTIONS) add(frames,std::to_wstring(frames)+L" frames");
-    else if (id == ID_AUDIO_OUTPUT_MODE) { add(0,L"WASAPI 공유 모드");add(1,L"WASAPI 독점 모드"); int value=2; for(const auto& name:AudioEngine::asioDrivers())add(value++,L"ASIO: "+name); }
+    else if (id == ID_SOUND_BUFFER) for(int frames:SOUND_BUFFER_OPTIONS) add(frames,frames?std::to_wstring(frames)+L" frames":L"자동 (장치 권장값)");
+    else if (id == ID_AUDIO_OUTPUT_MODE) { int value=0; for(const auto& choice:outputChoices())add(value++,choice.label); }
     else if (id == ID_LOW_LATENCY) { add(0,L"끔");add(1,L"NVIDIA Reflex"); }
     else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int color : noteColors(id-ID_COLOR_BASE)) add(color,gPalette[color].name);
     return options;
@@ -182,6 +182,7 @@ bool showRmlSettingsPage() {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(root / L"settings.rcss", ec)) throw std::runtime_error("Missing settings.rcss");
             const auto changed = [](const std::string& rawId, const std::string& rawValue) {
+                if(rawId=="settings-search"){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,ID_SETTINGS_SEARCH,0);return;}
                 if (rawId == "settings-language") {
                     if (rawValue.size() == 1 && rawValue[0] >= '0' && rawValue[0] <= '3')
                         PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, rmlSettingsLanguageAction, rawValue[0] - '0');

@@ -60,6 +60,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 const auto chart=std::make_shared<const bms::Chart>(std::move(parsed));gPlaybackJob.publish(chart);
                 PostMessageW(gWindow,WM_PLAY_CHART_READY,generation,0);
                 begin=PlaybackLoadJob::Clock::now();
+                gPlaybackJob.mediaStage=1;
                 gBgaVideos.configure(*chart,scalePercent,sharpening,fpsLimit);
                 if(prepareVideo&&!gLoadCancelled){
                     gBgaVideos.start(width,height);
@@ -70,7 +71,9 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 }else gPlaybackJob.videoDeferred=gBgaVideos.declared()||!chart->fallbackVideo.empty();
                 gPlaybackJob.videoMs=PlaybackLoadJob::elapsed(begin);
                 size_t failures{};begin=PlaybackLoadJob::Clock::now();
+                gPlaybackJob.mediaStage=2;
                 const bool audio=loader->prepare(*chart,gPlaybackJob.error,&gLoadCancelled,true,&failures);
+                gPlaybackJob.mediaStage=3;
                 if(audio&&!cache.empty())loader->normalize(*chart,cache,&gLoadCancelled);
                 gPlaybackJob.audioMs=PlaybackLoadJob::elapsed(begin);
                 if(!audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"키음 준비에 실패했습니다.";
@@ -79,6 +82,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate(bms::forcedOptions(*chart).rate*pitch.speed(),gPlaybackJob.error,&gLoadCancelled,pitch.transpose())&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
                 gPlaybackJob.rateMs=PlaybackLoadJob::elapsed(begin);
                 begin=PlaybackLoadJob::Clock::now();
+                gPlaybackJob.mediaStage=4;
                 if(prepareVideo&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){
                     if(!gBgaVideos.declared()&&!gVideoBga.waitUntilPrepared(&gLoadCancelled))gPlaybackJob.partial+=L"시작 영상 준비 실패 ";
                 }

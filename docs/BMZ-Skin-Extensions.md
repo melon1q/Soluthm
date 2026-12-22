@@ -4,6 +4,8 @@
 
 ## 연결 현황
 
+2026-12-22에 `e475b96` 기준 작업 트리에서 `panel`의 색 앞에 붙는 `#` 처리를 추가했다. `src/skin/beatoraja/BeatorajaSkin.cpp`와 `SoluthmBeatorajaSkinTests`의 변환 결과를 확인했다. 실제 외부 스킨의 출력은 미확인이다.
+
 | 화면 (beatoraja type) | beatoraja 스킨 | `bmz` 테이블 |
 |---|---|---|
 | 플레이 7·5·14·10·9키 (0~4) | 연결 | 제공 |
@@ -50,7 +52,7 @@ BMZ Player는 별도의 스킨 형식 없이 beatoraja JSON/Lua 스킨에 BMZ �
 | 숫자 450~459 / 460~469 | 1P / 2P 배치. 왼쪽부터 각 건반 자리에 온 원래 건반 번호(1부터)이고, 스크래치는 마지막 건반 다음 칸이다. S-RANDOM·SPIRAL처럼 배치가 고정되지 않는 옵션과 없는 쪽은 0. 플레이·결과 화면(코스 결과 제외) |
 | 숫자 19170 | 지금 표시 중인 PGREAT의 방향: 1 FAST, 2 SLOW, 0 어긋남 없음(ms 반올림)·다른 판정·오토. 플레이 화면 |
 | 숫자 1930~1942, 텍스트 1943·1950~1959, `act` -10100 | 선곡 화면의 오늘 통계. 아래 "오늘 통계" 참고 |
-| `panel` | `RRGGBB`·`RRGGBBAA` 색 사각형. 알파 00은 클릭만 받는 투명 영역 |
+| `panel` | `RRGGBB`·`RRGGBBAA` 색 사각형. 앞의 `#`은 선택 사항이며 알파 00은 클릭만 받는 투명 영역 |
 | `main_state.select_pressed()` | 옵션 1921과 같다 |
 
 `nearest_rank`는 가장 가까운 등급 경계와, 점수가 그 경계 위(plus)인지 아래(minus)인지를 판정한다. `wmii_next_rank_stage`는 다음 목표 등급을 판정하며 7이 E, 1이 AAA, 0이 MAX다. 두 함수 모두 BMZ 문서에 정의가 없어서, WMII 스킨의 non-BMZ 경로 함수(`utils.lua`)와 같은 결과가 나오도록 맞췄다.

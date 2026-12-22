@@ -2,7 +2,9 @@
 
 작성: 2026-12-02, 갱신: 2026-12-21. 화면별 연결 현황과 BMZ 확장은 [BMZ-Skin-Extensions.md](BMZ-Skin-Extensions.md)를 본다. 코드: `src/skin/beatoraja/BeatorajaSkin.{h,cpp}`, 테스트: `tests/BeatorajaSkinTests.cpp` (`SoluthmBeatorajaSkinTests`).
 
-게임이 기본으로 들고 다니는 스킨도 이 형식으로 만들어져 있다: [BeatorajaDefaultSkin.md](BeatorajaDefaultSkin.md).
+동봉 스킨은 [BeatorajaDefaultSkin.md](BeatorajaDefaultSkin.md)에서 설명한다.
+
+2026-12-22에 `e475b96` 기준 작업 트리의 `src/skin/beatoraja/BeatorajaSkin.cpp`에서 이미지 경로의 와일드카드 후보에 폴더가 포함되던 문제를 수정했다. `SoluthmBeatorajaSkinTests`에서 같은 패턴의 폴더와 파일을 함께 둔 경우를 검증했다. 외부 스킨 실기 확인은 하지 않았다.
 Soluthm 전용 `soluthm` 블록(판정 제한 표시·변경)은 [SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)를 본다.
 
 ## 사용법
@@ -117,7 +119,7 @@ return {
 - Esc나 빈 곳 오른쪽 클릭으로 닫고, F12는 Soluthm 스킨 선택 화면으로 바꾼다. 스킨 미리보기 이미지는 아직 지원하지 않는다.
 - text의 `overflow`는 beatoraja처럼 가로 폭만 제한한다. 비트맵 폰트는 대문자 높이선부터 그려 `l`, 괄호, 악센트 등이 칸 위로 나오므로, 위아래는 자르지 않는다(이전에는 칸 높이로 잘려 글자 위가 잘렸다).
 - image의 잘라 쓸 영역이 이미지 끝을 2px 이하로 넘으면 이미지 안쪽만 그린다(beatoraja는 그대로 그린다). 더 넘으면 이전처럼 건너뛴다(분할 이미지 제외).
-- BMZ `panel` 표: 투명(알파 00) 색 사각형은 그리지 않는 클릭 영역으로 쓴다(선곡 화면 `act`). 색이 있는 `panel`은 아직 건너뛴다.
+- BMZ `panel`은 색 사각형을 그린다. 알파 00이면 그리지 않고 선곡 화면의 `act` 클릭 영역으로 쓴다. 색은 `RRGGBB` 또는 `RRGGBBAA`이며 앞의 `#`도 허용한다.
 - destination의 `mouseRect`(마우스를 올렸을 때만 보이기)는 선곡·결과·스킨 선택 화면에서 지원한다(플레이 중에는 포인터를 넘기지 않아 숨는다). 사각형은 그려지는 영역의 왼쪽 아래 기준(y 위쪽)이며 애니메이션 위치를 따른다. 포인터가 창 밖이거나 창이 뒤에 있으면 숨는다.
 - 같은 시각에 놓인 `dst` 키프레임이 여럿이면 마지막 것을 쓴다(예: `{time=300,a=0},{time=300,a=255}`는 300ms부터 완전히 보인다).
 

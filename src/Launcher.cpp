@@ -82,7 +82,7 @@ bool save(){
     int fps=frameRateValues[std::clamp(selected(fpsChoice),0,int(frameRateValues.size())-1)];if(fps==-2){BOOL valid;fps=GetDlgItemInt(window,69,&valid,FALSE);if(!valid||fps<1||fps>1500){message(L"Custom FPS must be 1~1500.");return false;}}field(fpsChoice,std::to_wstring(fps),fps!=initial.fps);
     const int brightness=SendMessageW(bgaCheck,BM_GETCHECK,0,0)==BST_CHECKED?(initial.brightness?initial.brightness:50):0;
     field(bgaCheck,std::to_wstring(brightness),brightness!=initial.brightness);
-    int buffer=soluthm::startupBuffers[std::clamp(selected(bufferChoice),0,5)];field(bufferChoice,std::to_wstring(buffer),buffer!=initial.buffer);
+    int buffer=soluthm::startupBuffers[std::clamp(selected(bufferChoice),0,int(soluthm::startupBuffers.size())-1)];field(bufferChoice,std::to_wstring(buffer),buffer!=initial.buffer);
     auto resolution=resolutions[std::clamp(selected(resolutionChoice),0,int(resolutions.size())-1)];
     change(L"Display",L"ResolutionWidth",std::to_wstring(resolution.first),resolution.first!=initial.width||resolution.second!=initial.height);
     change(L"Display",L"ResolutionHeight",std::to_wstring(resolution.second),resolution.first!=initial.width||resolution.second!=initial.height);
@@ -176,7 +176,7 @@ case WM_CREATE:{window=hwnd;launcherFont=CreateFontW(-scaled(16),0,0,0,FW_NORMAL
     settingCheck(othersPage,L"Autoplay only",470,237,300,180,L"Display",L"BgaAutoplayOnly",L"0");
     settingCheck(othersPage,L"BGA extend",35,272,200,181,L"LR2Skin",L"BgaExtend",L"0");
     sectionHeader(othersPage,L"AUDIO",35,312);
-    labelAt(L"Audio buffer",35,347,115,othersPage);bufferChoice=choice(150,342,20,othersPage,120);i=0;for(auto value:soluthm::startupBuffers){add(bufferChoice,std::to_wstring(value));if(value==initial.buffer)select(bufferChoice,i);++i;}
+    labelAt(L"Audio buffer",35,347,115,othersPage);bufferChoice=choice(150,342,20,othersPage,120);i=0;for(auto value:soluthm::startupBuffers){add(bufferChoice,value?std::to_wstring(value):L"Auto");if(value==initial.buffer)select(bufferChoice,i);++i;}
     const auto musicVolume=soluthm::iniText(config,L"Sound",L"MusicVolume");
     settingEdit(othersPage,L"Master volume",470,342,100,182,L"Sound",L"MasterVolume",L"100",0,100,150);
     settingEdit(othersPage,L"BGM volume",35,380,100,183,L"Sound",L"MusicVolume",L"100",0,100,125);

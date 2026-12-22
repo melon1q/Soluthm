@@ -174,7 +174,7 @@ public:
     ~SettingsGate(){if(owned_)ReleaseMutex(handle_);if(handle_)CloseHandle(handle_);}
     SettingsGate(const SettingsGate&)=delete;
 };
-inline constexpr std::array<int,6> startupBuffers{32,64,128,256,512,1024};
+inline constexpr std::array<int,7> startupBuffers{32,64,128,256,512,1024,0};
 struct StartupSettings {
     int fps=240,mode=0,width=0,height=0,brightness=50,buffer=256;
 };

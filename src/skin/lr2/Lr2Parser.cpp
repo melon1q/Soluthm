@@ -33,6 +33,12 @@ std::wstring wide(std::string_view value) {
 std::string decode(std::string_view bytes) {
     if(bytes.empty())return {};
     if(bytes.find('\0')!=bytes.npos)throw Failure("NUL in LR2 input");
+    if(bytes.starts_with("\xEF\xBB\xBF")){
+        bytes.remove_prefix(3);
+        if(!bytes.empty()&&!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),int(bytes.size()),nullptr,0))
+            throw Failure("Invalid UTF-8 input");
+        return std::string(bytes);
+    }
     int n=MultiByteToWideChar(932,0,bytes.data(),static_cast<int>(bytes.size()),nullptr,0);
     if(!n)throw Failure("Invalid MS932 input");
     std::wstring w(static_cast<std::size_t>(n),L'\0');
@@ -292,6 +298,7 @@ class Parser {
         while(start<text.size()) {
             auto end=text.find_first_of("\r\n",start);if(end==text.npos)end=text.size();
             auto row=text.substr(start,end-start);
+            row.erase(0,row.find_first_not_of(" \t"));
             if(!row.empty()&&row.front()=='#'){
                 if(lines.size()>=options_.limits.commands)fail(path,line,"Command count limit exceeded");
                 if(row.size()>65536||std::count(row.begin(),row.end(),',')>4095)fail(path,line,"Command length or field count limit exceeded");
