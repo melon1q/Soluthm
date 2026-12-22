@@ -78,7 +78,7 @@ void scanSkinCatalog() {
     skinCatalog.clear();
     for (const auto& root : {base / L"Assets/Skins", base / L"Theme"}) {
         for (auto& entry : soluthm::skin::lr2::findSkins(root))
-            skinCatalog.push_back({entry.file, wideUtf8(entry.header.name), entry.header.type});
+            skinCatalog.push_back({entry.file, L"[LR2] " + wideUtf8(entry.header.name), entry.header.type});
         std::error_code error;
         std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, error);
         std::size_t entries = 0, found = 0;
@@ -91,7 +91,7 @@ void scanSkinCatalog() {
             if (!it->is_regular_file(status) || !soluthm::skin::beatoraja::isBeatorajaSkin(path)) continue;
             const auto header = soluthm::skin::beatoraja::readHeader(path);
             if (!header || !soluthm::skin::lr2::beatorajaScreenType(header->type)) continue;
-            skinCatalog.push_back({path, L"[beatoraja] " + wideUtf8(header->name), header->type});
+            skinCatalog.push_back({path, wideUtf8(soluthm::skin::beatoraja::formatTag(*header) + header->name), header->type});
             ++found;
         }
     }
@@ -104,7 +104,7 @@ void scanSkinCatalog() {
             searched.push_back(path);
             for (auto& entry : soluthm::skin::lr2::findSkins(path / L"Sound"))
                 if (entry.header.type == static_cast<int>(Lr2Screen::SoundSet))
-                    skinCatalog.push_back({entry.file, wideUtf8(entry.header.name), entry.header.type});
+                    skinCatalog.push_back({entry.file, L"[LR2] " + wideUtf8(entry.header.name), entry.header.type});
             break;
         }
     skinCatalogScanned = true;

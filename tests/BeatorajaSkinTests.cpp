@@ -979,6 +979,26 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
                 const auto again = beatoraja::readCustomization(root / L"custom" / L"skin.json");
                 check(again && again->options[0].selected == 0 && again->files[0].selected == 0 && again->offsets[0].values[1] == -7, "settings round-trip");
             }
+            // Two options of one name (Luxez-Flat): stored once, with the choice that changed, and a file that has it twice still loads.
+            const auto twin = root / L"custom" / L"twin.luaskin";
+            write(twin, R"(local p = {name = "Info", item = {{name = "A", op = 901}, {name = "B", op = 902}}}
+local note = "bmz" -- bmz in a comment or a string is not a use of it
+return {type = 5, name = "Twin", w = 1280, h = 720, property = {p, p}, destination = {}})");
+            auto twins = beatoraja::readCustomization(twin);
+            check(twins && twins->options.size() == 2, "both options listed");
+            if (twins) {
+                twins->options[1].selected = 1;
+                check(beatoraja::saveCustomization(twin, *twins), "same-named options saved");
+                twins = beatoraja::readCustomization(twin);
+                check(twins && twins->options[0].selected == 1 && twins->options[1].selected == 1, "the changed one of two same-named options is kept");
+            }
+            write(root / L"custom" / L"twin.luaskin.options.json", R"({"option": {"Info": "B", "Info": "B"}})");
+            const auto plain = beatoraja::readHeader(twin);
+            check(plain && !plain->bmz, "a skin whose options were stored twice still loads, and is no BMZ skin");
+            write(root / L"custom" / L"bmz.luaskin", R"(local on = type(bmz) == "table"
+return {type = 5, name = "Bmz", w = 1280, h = 720, destination = {}})");
+            const auto bmz = beatoraja::readHeader(root / L"custom" / L"bmz.luaskin");
+            check(bmz && bmz->bmz && std::string(beatoraja::formatTag(*bmz)) == "[BMZ] ", "a skin that asks for the bmz table is a BMZ skin");
         }
         // soluthm block: names work there only, a bad name hides its element, root definitions stay.
         {

@@ -238,6 +238,55 @@ std::filesystem::path luaAssetRoot(const std::filesystem::path& entryFolder) {
     return entryFolder;
 }
 
+// Whether Lua source names something of BMZ: the global `bmz`, a field such as bmzDetailMenu, or one of the
+// value numbers only BMZ has and nothing else in a skin is likely to be (main_state.number(19170)).
+// Comments and strings do not count: skins mention BMZ in notes and picture names without using it.
+bool luaNamesBmz(std::string_view text) {
+    const auto word = [](char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    // [[ or [==[ at i: the position after its closing bracket, or 0 when no long bracket opens there.
+    const auto longBracket = [&](std::size_t i) -> std::size_t {
+        auto level = i + 1;
+        while (level < text.size() && text[level] == '=') ++level;
+        if (text[i] != '[' || level >= text.size() || text[level] != '[') return 0;
+        const auto close = "]" + std::string(level - i - 1, '=') + "]";
+        const auto end = text.find(close, level + 1);
+        return end == std::string_view::npos ? text.size() : end + close.size();
+    };
+    for (std::size_t i = 0; i < text.size();) {
+        const char c = text[i];
+        if (c == '-' && text.substr(i, 2) == "--") {
+            i += 2;
+            if (const auto end = i < text.size() ? longBracket(i) : 0) i = end;
+            else while (i < text.size() && text[i] != '\n') ++i;
+        } else if (c == '"' || c == '\'') {
+            for (++i; i < text.size() && text[i] != c && text[i] != '\n'; ++i) if (text[i] == '\\') ++i;
+            ++i;
+        } else if (word(c)) {
+            const auto start = i;
+            while (i < text.size() && word(text[i])) ++i;
+            const auto name = text.substr(start, i - start);
+            if (name == "19061" || name == "19062" || name == "19170" || name == "19250" || name == "bmz" || (name.starts_with("bmz") && name[3] >= 'A' && name[3] <= 'Z')) return true;
+        } else if (const auto end = c == '[' ? longBracket(i) : 0) i = end;
+        else ++i;
+    }
+    return false;
+}
+// The same for what the skin holds: bmz... fields, and value numbers only BMZ has (docs/BMZ-Skin-Extensions.md).
+bool usesBmzValues(const J& value) {
+    if (value.type == T::Array) return std::any_of(value.array.begin(), value.array.end(), usesBmzValues);
+    if (value.type != T::Object) return false;
+    for (const auto& [key, child] : value.object) {
+        if (key.starts_with(L"bmz")) return true;
+        if (child.type == T::Number) {
+            const int id = integer(child);
+            if (key == L"ref" && (id == 344 || id == 345 || id == 1902 || (id >= 1930 && id <= 1959) || id == 1978 ||
+                    id == 19061 || id == 19062 || id == 19170 || id == 19250)) return true;
+            if (key == L"act" && id == beatorajaBmzDailyResetAction) return true;
+        } else if (usesBmzValues(child)) return true;
+    }
+    return false;
+}
+
 class LuaSkinFiles {
 public:
     LuaSkinFiles(const std::filesystem::path& entry, const Limits& limits)
@@ -338,6 +387,7 @@ public:
     std::shared_ptr<LuaCallbacks> callbacks;
     std::set<int> selectedOptions;
     bool executable{};
+    bool bmz{}; // a script read so far names something of BMZ
 
 private:
     J execute(std::vector<std::string>& notes,const std::filesystem::path& optionsFile) {
@@ -346,7 +396,7 @@ private:
         if(!optionsFile.empty()){
             const auto path=luaPath(root_,optionsFile);
             if(path.empty())detail::fail(ErrorCode::UnsafePath,label(optionsFile),"Lua options file must be inside the skin folder");
-            settings=detail::json(read(path,limits_.jsonBytes),label(path),limits_);
+            settings=detail::json(read(path,limits_.jsonBytes),label(path),limits_,true);
             if(settings.type!=T::Object)detail::fail(ErrorCode::InvalidJson,label(path),"Expected a Lua options object");
         }
         std::map<std::wstring,std::wstring> choices;
@@ -445,6 +495,8 @@ private:
     Bytes read(const std::filesystem::path& file, std::uint64_t fileLimit) {
         auto bytes = readBoundedBytes(file, std::min(fileLimit, remainingBytes_));
         remainingBytes_ -= bytes.size();
+        if (!bmz && file.extension() != L".json")
+            bmz = luaNamesBmz({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
         return bytes;
     }
     LuaNode make(T type) const {
@@ -974,6 +1026,7 @@ std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept
         header.type = integer(root[L"type"], 0);
         header.name = bounded(root[L"name"].string, utf8(file.stem().wstring()));
         header.author = bounded(root[L"author"].string, "");
+        header.bmz = (header.type >= 22 && header.type <= 24) || (lua && lua->bmz) || usesBmzValues(root);
         return header;
     } catch (...) { return {}; }
 }
@@ -992,7 +1045,7 @@ std::optional<SkinCustomization> readCustomization(const std::filesystem::path& 
         J settings;
         auto optionsFile = file; optionsFile += L".options.json";
         if (std::filesystem::exists(optionsFile))
-            settings = detail::json(readBoundedBytes(optionsFile, limits.jsonBytes), utf8(optionsFile.filename().wstring()), limits);
+            settings = detail::json(readBoundedBytes(optionsFile, limits.jsonBytes), utf8(optionsFile.filename().wstring()), limits, true);
         SkinCustomization out;
         for (const auto& property : root[L"property"].array) {
             const auto& items = property[L"item"].array;
@@ -1059,24 +1112,45 @@ bool saveCustomization(const std::filesystem::path& file, const SkinCustomizatio
             }
             return out + "\"";
         };
+        // Choices are stored by name, and a skin may give two entries one name (Luxez-Flat does). The name is written
+        // once, at its first entry, with the choice that was changed. Returns null for the later entries.
+        std::optional<SkinCustomization> before;
+        const auto written = [&](const auto& list, auto entries, auto choice, std::size_t i) -> decltype(&list[i]) {
+            const auto same = [&](const auto& entry) { return entry.name == list[i].name; };
+            const auto here = list.begin() + static_cast<std::ptrdiff_t>(i);
+            if (std::any_of(list.begin(), here, same)) return nullptr;
+            if (std::none_of(here + 1, list.end(), same)) return &list[i];
+            if (!before) before = readCustomization(file).value_or(SkinCustomization{});
+            const auto& old = (*before).*entries;
+            for (auto k = i; k < list.size() && k < old.size(); ++k)
+                if (same(list[k]) && list[k].*choice != old[k].*choice) return &list[k];
+            return &list[i];
+        };
         std::string json = "{\n  \"option\": {";
         const char* separator = "";
-        for (const auto& option : customization.options) {
-            if (option.items.empty()) continue;
+        for (std::size_t n = 0; n < customization.options.size(); ++n) {
+            const auto* kept = written(customization.options, &SkinCustomization::options, &SkinCustomization::Option::selected, n);
+            if (!kept || kept->items.empty()) continue;
+            const auto& option = *kept;
             json += separator; json += "\n    " + quote(option.name) + ": " + quote(option.items[std::min(option.selected, option.items.size() - 1)]);
             separator = ",";
         }
         json += "\n  },\n  \"file_path\": {";
         separator = "";
-        for (const auto& entry : customization.files) {
-            if (entry.choices.empty()) continue;
+        for (std::size_t n = 0; n < customization.files.size(); ++n) {
+            const auto* kept = written(customization.files, &SkinCustomization::files, &SkinCustomization::File::selected, n);
+            if (!kept || kept->choices.empty()) continue;
+            const auto& entry = *kept;
             json += separator; json += "\n    " + quote(entry.name) + ": " + quote(entry.choices[std::min(entry.selected, entry.choices.size() - 1)]);
             separator = ",";
         }
         json += "\n  },\n  \"offset\": {";
         separator = "";
         constexpr std::array<const char*, 6> axes{"x", "y", "w", "h", "r", "a"};
-        for (const auto& offset : customization.offsets) {
+        for (std::size_t n = 0; n < customization.offsets.size(); ++n) {
+            const auto* kept = written(customization.offsets, &SkinCustomization::offsets, &SkinCustomization::Offset::values, n);
+            if (!kept) continue;
+            const auto& offset = *kept;
             json += separator; json += "\n    " + quote(offset.name) + ": {";
             for (std::size_t i = 0; i < axes.size(); ++i)
                 json += std::string(i ? ", \"" : "\"") + axes[i] + "\": " + std::to_string(offset.values[i]);
@@ -1123,7 +1197,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         J settings;
         auto optionsFile=file;optionsFile+=L".options.json";
         if(std::filesystem::exists(optionsFile))
-            settings=detail::json(readBoundedBytes(optionsFile,limits.jsonBytes),utf8(optionsFile.filename().wstring()),limits);
+            settings=detail::json(readBoundedBytes(optionsFile,limits.jsonBytes),utf8(optionsFile.filename().wstring()),limits,true);
 
         // Custom options: the default ("def") item, else the first one, is selected.
         Includes includes(file, limits, notes, !lua);

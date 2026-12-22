@@ -79,7 +79,7 @@ std::filesystem::path gSkinPreviewRequested; // the last picture asked for, so i
 SkinPicture skinPicture(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type, HWND notify) {
     if (type == soluthm::skin::lr2::ScreenType::SoundSet)
         return {{}, {}, skin.empty() ? "기본 소리 (설정의 사운드 폴더)" : "사운드셋"};
-    if (skin.empty()) return {{}, {}, "Soluthm 스킨"};
+    if (skin.empty()) return {{}, {}, "Soluthm 기본 스킨"};
     auto found = gSkinPreviewFound.find(skin.wstring());
     if (found == gSkinPreviewFound.end())
         found = gSkinPreviewFound.emplace(skin.wstring(), soluthm::skin::lr2::findThumbnail(skin)).first;
@@ -271,11 +271,15 @@ void syncSkinTheme() {
     gSkinSelectPage.setText("theme-apply", applied ? "적용됨" : "이 테마 적용 (Enter)");
 }
 
+// What a screen without a chosen file uses.
+std::string noSkinName(const Lr2ScreenSlot& slot) {
+    return slot.type == soluthm::skin::lr2::ScreenType::SoundSet ? "기본 소리" : "Soluthm 기본 스킨";
+}
 // One screen's page: its skin, the preview, and that skin's option rows.
 void syncSkinScreen(const Lr2ScreenSlot& slot) {
     const auto* entry = skinSelectEntry(*slot.file);
     if (slot.file->empty()) {
-        gSkinSelectPage.setText("skin-name", "Soluthm 스킨 (LR2 스킨 사용 안 함)");
+        gSkinSelectPage.setText("skin-name", noSkinName(slot));
         gSkinSelectPage.setText("skin-author", "");
     } else {
         gSkinSelectPage.setText("skin-name", entry ? entry->header.name : skinSelectUtf8(slot.file->filename().wstring()));
@@ -287,7 +291,7 @@ void syncSkinScreen(const Lr2ScreenSlot& slot) {
         const auto candidates = skinSelectCandidates(slot.type);
         std::size_t at = 0;
         for (std::size_t i = 0; i < candidates.size(); ++i) if (!slot.file->empty() && sameLr2SkinFile(candidates[i], *slot.file)) at = i;
-        const std::string name = slot.file->empty() ? std::string("Soluthm 스킨") :
+        const std::string name = slot.file->empty() ? noSkinName(slot) :
             entry ? entry->header.name : skinSelectUtf8(slot.file->stem().wstring());
         gSkinSelectPage.setText("skin-value", name + "  (" + std::to_string(at + 1) + "/" + std::to_string(candidates.size()) + ")");
         gSkinSelectPage.setClass("skin-row", "focused", gSkinSelectRow < 0);
@@ -325,8 +329,8 @@ void syncSkinSelect() {
     else gSkinSelectPage.scrollTop("options");
     const bool locked = gLr2CommandLine || gPlaying || gLoading || gShowingResult;
     gSkinSelectPage.setText("status", skinSelectUtf8(!gSkinSelectStatus.empty() ? gSkinSelectStatus :
-        gLr2CommandLine ? L"명령줄로 지정한 LR2 스킨을 쓰는 중이라 바꿀 수 없습니다." : locked ? L"곡 선택 화면에서 바꿀 수 있습니다." :
-        gLr2Skins.empty() ? L"Theme 폴더에서 LR2 스킨을 찾지 못했습니다." : L""));
+        gLr2CommandLine ? L"명령줄로 지정한 스킨을 쓰는 중이라 바꿀 수 없습니다." : locked ? L"곡 선택 화면에서 바꿀 수 있습니다." :
+        gLr2Skins.empty() ? L"Theme 폴더에서 스킨을 찾지 못했습니다." : L""));
 }
 
 // The screen's skin, one step along its candidates, saved. soluthm: the Soluthm skin (no file) is one.
@@ -558,10 +562,12 @@ void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame, int visibleRows
     const auto& file = *slots[static_cast<std::size_t>(lr2PanelSlot(gLr2PanelTab))].file;
     if (!gLr2PanelCache || gLr2PanelCache->file != file) {
         // Only this skin's own header is read: scanning the skin folders here would stall the paint.
-        Lr2PanelCache cache{file, L"Soluthm 스킨", L"", skinSelectRows(file)};
+        Lr2PanelCache cache{file, L"Soluthm 기본 스킨", L"", skinSelectRows(file)};
         if (!file.empty()) {
             const auto document = lr2SkinHeader(file);
-            cache.title = document ? lr2PanelText(document->header.name) : file.stem().wstring();
+            const auto* entry = skinSelectEntry(file); // the name as the skin lists write it, once they were read
+            cache.title = entry ? lr2PanelText(entry->header.name) :
+                document ? lr2PanelText(lr2SkinTag + document->header.name) : file.stem().wstring();
             if (document) cache.maker = lr2PanelText(document->header.author);
         }
         gLr2PanelCache = std::move(cache);

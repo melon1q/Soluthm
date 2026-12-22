@@ -11,7 +11,8 @@ struct Failure { SkinError error; };
 std::wstring wide(const std::string& text, const std::string& path);
 std::string utf8(const std::wstring& text);
 std::string safePath(const std::string& path);
-bms::JsonValue json(const Bytes& data, const std::string& path, const Limits& limits);
+// repeatedKeys: accept a name given twice in one object (option files written before they were kept apart).
+bms::JsonValue json(const Bytes& data, const std::string& path, const Limits& limits, bool repeatedKeys = false);
 using Archive = std::map<std::string, std::shared_ptr<const Bytes>>;
 Archive readZip(const std::filesystem::path& file, const Limits& limits);
 void imageInfo(SkinResource& resource, const Limits& limits, bool allowBmp=false);

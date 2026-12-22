@@ -46,7 +46,7 @@ std::string safePath(const std::string& path) {
     }
     return path;
 }
-bms::JsonValue json(const Bytes& data,const std::string& path,const Limits& limits) {
+bms::JsonValue json(const Bytes& data,const std::string& path,const Limits& limits,bool repeatedKeys) {
     if(data.size()>limits.jsonBytes) fail(ErrorCode::LimitExceeded,path,"JSON byte limit exceeded");
     auto text=wide(std::string(data.begin(),data.end()),path);
     if(!text.empty()&&text.front()==0xfeff) text.erase(0,1);
@@ -69,7 +69,7 @@ bms::JsonValue json(const Bytes& data,const std::string& path,const Limits& limi
                 std::wstring decoded;
                 try {decoded=bms::JsonReaderCpp(token).read().string;}
                 catch(const std::exception& e){fail(ErrorCode::InvalidJson,path,e.what());}
-                if(!keys.back().insert(decoded).second) fail(ErrorCode::InvalidJson,path,"Duplicate object key");
+                if(!keys.back().insert(decoded).second&&!repeatedKeys) fail(ErrorCode::InvalidJson,path,"Duplicate object key");
             }
         } else {
             if(c>127) fail(ErrorCode::InvalidJson,path,"Non-ASCII JSON syntax");

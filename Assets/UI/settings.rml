@@ -176,9 +176,9 @@
 </div>
 
 <div id="page-skin" style="display:none">
-<h3>LR2 스킨</h3>
+<h3>화면별 스킨</h3>
 <div class="row"><div class="name">자동 검색 폴더</div><div id="lr2-root" class="hint"></div></div>
-<div class="actions"><button id="lr2-rescan">다시 검색</button><button id="lr2-clear">LR2 스킨 사용 안 함</button></div>
+<div class="actions"><button id="lr2-rescan">다시 검색</button><button id="lr2-clear">모두 기본 스킨으로</button></div>
 <div class="row"><label for="lr2-select">선곡</label><div class="ctl"><select id="lr2-select" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-decide">곡 시작</label><div class="ctl"><select id="lr2-decide" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-play5">5KEY 플레이</label><div class="ctl"><select id="lr2-play5" style="white-space: nowrap; overflow: hidden;"></select></div></div>
@@ -197,7 +197,7 @@
 <div class="row"><label for="lr2-soundset">사운드셋</label><div class="ctl"><select id="lr2-soundset" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-skinselect">스킨 선택</label><div class="ctl"><select id="lr2-skinselect" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-keyconfig">키 설정</label><div class="ctl"><select id="lr2-keyconfig" style="white-space: nowrap; overflow: hidden;"></select></div></div>
-<h3>LR2 스킨 옵션</h3>
+<h3>스킨 옵션</h3>
 <div class="row"><label for="lr2-custom-screen">대상 스킨</label><div class="ctl"><select id="lr2-custom-screen"></select></div></div>
 <div class="row"><label for="lr2-custom-item">항목</label><div class="ctl"><select id="lr2-custom-item" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div class="row"><label for="lr2-custom-value">값</label><div class="ctl"><select id="lr2-custom-value" style="white-space: nowrap; overflow: hidden;"></select></div></div>
@@ -205,7 +205,7 @@
 <div class="row"><label for="lr2-score-graph">플레이 스코어 그래프</label><div class="ctl"><select id="lr2-score-graph" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div id="lr2-status" class="hint"></div>
 <h3><button class="help-toggle" id="help-toggle-default-skin">Soluthm 기본 스킨 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
-<div class="description" id="help-text-default-skin">LR2 스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다.</div>
+<div class="description" id="help-text-default-skin">스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다.</div>
 <div id="skin-state" class="hint">기본 화면 사용 중</div>
 <div id="skin-path" class="hint"></div>
 </div>

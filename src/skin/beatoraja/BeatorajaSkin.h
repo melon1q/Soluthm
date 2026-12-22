@@ -28,7 +28,10 @@ struct ConvertResult {
 // target: ScreenKind::Play accepts play skins (type 0-4, 16, 17); ScreenKind::Result accepts result skins (type 7).
 ConvertResult convert(const std::filesystem::path& file, Limits limits = {}, ScreenKind target = ScreenKind::Play) noexcept;
 // Header of a Beatoraja skin file (type, name, author) for skin lists. Empty when it is not one.
-struct SkinHeader { int type = -1; std::string name, author; };
+// bmz: it uses BMZ's extensions (the `bmz` table or bmz... fields, BMZ value numbers, or a 4/6/8KEYS play type).
+struct SkinHeader { int type = -1; std::string name, author; bool bmz = false; };
+// What a skin list writes before the name.
+inline const char* formatTag(const SkinHeader& header) noexcept { return header.bmz ? "[BMZ] " : "[beatoraja] "; }
 std::optional<SkinHeader> readHeader(const std::filesystem::path& file) noexcept;
 // A skin's custom options (property), file choices (filepath) and offsets with the selections stored in
 // <skin file>.options.json, which convert() reads. Empty when the file is not a readable beatoraja skin.

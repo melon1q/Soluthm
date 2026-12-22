@@ -223,6 +223,7 @@ struct SkinHeaderEntry {
     std::optional<soluthm::skin::beatoraja::SkinHeader> header;
 };
 using SkinHeaderCache=std::map<std::wstring,SkinHeaderEntry>;
+constexpr const char* lr2SkinTag="[LR2] "; // the LR2 counterpart of beatoraja::formatTag
 SkinHeaderCache gSkinHeaders; // owned by gSkinHeaderWarm while it runs
 std::jthread gSkinHeaderWarm;
 
@@ -269,6 +270,7 @@ std::vector<soluthm::skin::lr2::SkinEntry> scanSkinRoot(const std::filesystem::p
     std::sort(skins.begin(),skins.end(),[](const auto& a,const auto& b) {
         return a.header.name!=b.header.name?a.header.name<b.header.name:a.file<b.file;
     });
+    for(auto& skin:skins)skin.header.name=lr2SkinTag+skin.header.name;
     // Read in blocks, so a folder full of other JSON files stops soon after the last skin that is offered.
     constexpr std::size_t block=128;
     for(std::size_t first=0;first<candidates.size()&&found.size()<beatorajaLimit&&!stop.stop_requested();first+=block) {
@@ -296,7 +298,7 @@ std::vector<soluthm::skin::lr2::SkinEntry> scanSkinRoot(const std::filesystem::p
             if(const auto& header=candidate.entry.header;header&&lr2::beatorajaScreenType(header->type)) {
                 lr2::SkinEntry entry{candidate.file,{}};
                 entry.header.type=header->type;
-                entry.header.name="[beatoraja] "+header->name;
+                entry.header.name=beatoraja::formatTag(*header)+header->name;
                 entry.header.author=header->author;
                 found.push_back(std::move(entry));
             }
@@ -364,8 +366,10 @@ void ensureLr2SkinsScanned() {
             if(std::find(searched.begin(),searched.end(),path)!=searched.end())break;
             searched.push_back(path);
             for(auto& entry:soluthm::skin::lr2::findSkins(path/L"Sound"))
-                if(entry.header.type==static_cast<int>(soluthm::skin::lr2::ScreenType::SoundSet))
+                if(entry.header.type==static_cast<int>(soluthm::skin::lr2::ScreenType::SoundSet)) {
+                    entry.header.name=lr2SkinTag+entry.header.name;
                     gLr2Skins.push_back(std::move(entry));
+                }
             break;
         }
 }
@@ -448,10 +452,10 @@ void showLr2SkinStatus(const std::wstring& status=L"") {
     }
     const auto count = std::to_string(gLr2Skins.size());
     const std::string state=!status.empty()?settingsText(lr2Utf8(status)):
-        gLr2CommandLine?settingsText("명령줄 인자로 지정한 LR2 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다."):
-        !gCompositionEnabled?settingsText("LR2 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다."):
+        gLr2CommandLine?settingsText("명령줄 인자로 지정한 스킨을 사용 중입니다. 이번 실행에서는 여기서 바꿀 수 없습니다."):
+        !gCompositionEnabled?settingsText("선택한 스킨은 GPU 렌더링이 켜져 있어야 표시됩니다."):
         !failures.empty()?settingsText("불러올 수 없는 스킨이 있습니다. 해당 화면은 Soluthm 스킨으로 표시됩니다.")+failures:
-        gLr2Skins.empty()?settingsText("실행 파일 옆 Theme 폴더에 LR2 스킨 폴더를 넣어 주세요."):
+        gLr2Skins.empty()?settingsText("실행 파일 옆 Theme 폴더에 LR2나 beatoraja 스킨 폴더를 넣어 주세요."):
         effectiveSettingsLanguage()==SettingsLanguage::Korean?"스킨 "+count+"개를 찾았습니다.":
         effectiveSettingsLanguage()==SettingsLanguage::Japanese?count+"件のスキンが見つかりました。":
         count+(gLr2Skins.size()==1?" skin found.":" skins found.");
@@ -479,7 +483,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     using Options=std::vector<std::pair<std::string,std::string>>;
     ensureLr2SkinsScanned();
     const bool allowed=!gLr2CommandLine&&!gPlaying&&!gShowingResult&&!gLoading;
-    gRmlSettingsPage.setText("lr2-root",lr2Utf8(gLr2SkinRoot.wstring()));
+    gRmlSettingsPage.setText("lr2-root",lr2Utf8(gLr2SkinRoot.lexically_normal().make_preferred().wstring()+L"\n"+gLr2LegacySkinRoot.lexically_normal().make_preferred().wstring()));
     for(const char* id:{"lr2-clear","lr2-rescan"})gRmlSettingsPage.setEnabled(id,allowed);
     const auto root=gLr2SkinRoot.lexically_normal();
     const auto slots=lr2ScreenSlots();
@@ -487,7 +491,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     bool unchecked=false;
     for(std::size_t index=0;index<slots.size();++index) {
         const auto& slot=slots[index];
-        Options options{{"none",settingsText("사용 안 함 (Soluthm 스킨)")}};
+        Options options{{"none",settingsText(slot.type==soluthm::skin::lr2::ScreenType::SoundSet?"기본 소리":"Soluthm 기본 스킨")}};
         std::string selected="none";
         for(std::size_t i=0;i<gLr2Skins.size();++i) {
             const auto& skin=gLr2Skins[i];
@@ -520,7 +524,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     Options items,values;
     std::string value="none";
     bool offsetShown=false;int offsetRange=640,offsetValue=0;
-    if(assigned.empty())assigned.emplace_back("none",settingsText("(지정된 LR2 스킨 없음)"));
+    if(assigned.empty())assigned.emplace_back("none",settingsText("(지정된 스킨 없음)"));
     else {
         if(std::none_of(assigned.begin(),assigned.end(),[](const auto& entry){return entry.first==std::to_string(gLr2CustomScreen);}))
             gLr2CustomScreen=std::stoi(assigned.front().first);
@@ -639,7 +643,7 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
         for(const auto& slot:slots)slot.file->clear();
         saveLr2SkinSettings();
         applyLr2SkinSettings();
-        syncLr2SkinSettings(L"LR2 스킨을 사용하지 않습니다.");
+        syncLr2SkinSettings(L"모든 화면에 기본 스킨을 사용합니다.");
         return true;
     }
     for(const auto& slot:slots) {
