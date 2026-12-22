@@ -2,7 +2,7 @@ std::wstring gOpenFilter; // a saved filter Apply opens as its ROOT folder
 INT_PTR CALLBACK playToolsDialog(HWND w,UINT msg,WPARAM wp,LPARAM) {
     auto get=[&](int id){wchar_t s[256]{};GetDlgItemTextW(w,id,s,256);return std::wstring(s);};
     auto put=[&](int id,const std::wstring& value){SetDlgItemTextW(w,id,value.c_str());};
-    auto problem=[&](const std::wstring& text){MessageBoxW(w,text.c_str(),L"Soluthm",MB_ICONWARNING);return TRUE;};
+    auto problem=[&](const std::wstring& text){MessageBoxW(w,chartUiText(text).c_str(),L"Soluthm",MB_ICONWARNING);return TRUE;};
     auto list=[&]{
         SendDlgItemMessageW(w,3109,CB_RESETCONTENT,0,0);
         wchar_t keys[4096]{};
@@ -11,6 +11,14 @@ INT_PTR CALLBACK playToolsDialog(HWND w,UINT msg,WPARAM wp,LPARAM) {
     };
     if(msg==WM_INITDIALOG){
         themeUtility(w);
+        // Labels, buttons and the caption, before any value is filled in.
+        const auto localize=[](HWND window,LPARAM)->BOOL{
+            wchar_t text[256]{};
+            if(GetWindowTextW(window,text,256))SetWindowTextW(window,chartUiText(text).c_str());
+            return TRUE;
+        };
+        localize(w,0);
+        EnumChildWindows(w,localize,0);
         put(3101,std::to_wstring(gGreenTarget));
         CheckDlgButton(w,3102,gNormalizePlay);
         CheckDlgButton(w,3103,gNormalizePreview);
@@ -39,7 +47,10 @@ INT_PTR CALLBACK playToolsDialog(HWND w,UINT msg,WPARAM wp,LPARAM) {
     if(id!=IDOK&&id!=3113&&id!=3114)return FALSE;
     auto name=get(3109),word=get(3108);
     bms::SongQuery q(bms::toLower(word));
-    if(id!=3114&&!q.error.empty())return problem(q.error);
+    if(id!=3114&&!q.error.empty()){
+        constexpr std::wstring_view prefix=L"잘못된 검색 조건: ";
+        return problem(q.error.starts_with(prefix)?chartUiText(prefix)+q.error.substr(prefix.size()):q.error);
+    }
     if(id!=IDOK){
         if(name.empty()||name.find_first_of(L"[]=;")!=name.npos||name.front()==L' '||name.back()==L' ')
             return problem(L"폴더 이름을 확인하세요.");
