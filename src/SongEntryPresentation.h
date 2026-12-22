@@ -7,7 +7,7 @@ constexpr int randomSelectRowId = -900000;
 constexpr int customRandomSelectRowId = randomSelectRowId - 1;
 inline bool isRandomSelectRow(int id) { return id == randomSelectRowId || id == customRandomSelectRowId; }
 // List ID of the ROOT "SETTINGS" row: below every folder, table, course and favorite row ID.
-constexpr int settingsRowId = -7000000; // the SETTINGS categories are the six IDs below it
+constexpr int settingsRowId = -7000000; // the SETTINGS categories are the IDs right below it
 constexpr int settingsItemRowBase = -7100000; // setting rows, downwards
 inline SongEntryKind navigationEntryKind(int id){return id<=settingsItemRowBase?SongEntryKind::SettingItem:id==settingsRowId?SongEntryKind::Settings:isRandomSelectRow(id)?SongEntryKind::RandomSelect:id==-1?SongEntryKind::ParentFolder:id==-2?SongEntryKind::AllSongs:SongEntryKind::Folder;}
 inline const wchar_t* entryTypeLabel(SongEntryKind kind){switch(kind){case SongEntryKind::Folder:return L"DIR";case SongEntryKind::LibraryRoot:return L"LIB";case SongEntryKind::ParentFolder:return L"..";case SongEntryKind::Settings:return L"SET";case SongEntryKind::RandomSelect:return L"RND";default:return L"";}}

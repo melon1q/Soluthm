@@ -532,7 +532,14 @@ HWND gSubpixelChoice{}, gAntialiasChoice{}, gLowLatencyChoice{};
 bool gNoteSubpixel = true, gNoteAntialias = true;
 bool gReflexRequested = false;
 bool gLatencyInputPump = false;
-constexpr int customRandomSettingsCategory = 8;
+// Settings pages: 0 gameplay, 1 display, 2 audio, 3 song library, 4 quick settings, 5 skin, 6 input, 7 IR, then these.
+// The older native settings keep their own seven pages; nativeSettingsCategory maps the rest onto them.
+constexpr int customRandomSettingsCategory = 8; // a page of its own only in the native settings
+constexpr int generalSettingsCategory = 9, graphicsSettingsCategory = 10, advancedSettingsCategory = 11, settingsCategoryCount = 12;
+constexpr int nativeSettingsCategory(int category) {
+    return category == 7 ? 4 : category == graphicsSettingsCategory ? 1 :
+        category == generalSettingsCategory || category == advancedSettingsCategory ? 3 : category;
+}
 std::array<HWND, customRandomSettingsCategory + 1> gCategoryButtons{};
 std::array<HWND, 4> gVolumeSliders{}, gVolumeValues{};
 std::unordered_map<HWND, int> gSettingsControlCategory;

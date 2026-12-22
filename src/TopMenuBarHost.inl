@@ -15,10 +15,12 @@ constexpr std::array<const wchar_t*, 6> topMenuTitles{L"게임", L"파일", L"�
 constexpr int topMenuPlay = 3, topMenuView = 4, topMenuOptions = 5;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
-constexpr int topMenuSettingsEnd = 8, topMenuQuit = 8, topMenuOpenFolder = 9, topMenuOpenDocument = 10;
-constexpr int topMenuChartPreview = 11, topMenuChartDetails = 12;
-constexpr int topMenuBarModeFirst = 13; // + TopMenuBarMode
-constexpr int topMenuImportPackages = 16, topMenuCopyChartPath = 17, topMenuReplayFirst = 18;
+constexpr int topMenuSettingsEnd = settingsCategoryCount, topMenuQuit = topMenuSettingsEnd,
+    topMenuOpenFolder = topMenuQuit + 1, topMenuOpenDocument = topMenuQuit + 2;
+constexpr int topMenuChartPreview = topMenuQuit + 3, topMenuChartDetails = topMenuQuit + 4;
+constexpr int topMenuBarModeFirst = topMenuQuit + 5; // + TopMenuBarMode
+constexpr int topMenuImportPackages = topMenuBarModeFirst + 3, topMenuCopyChartPath = topMenuImportPackages + 1,
+    topMenuReplayFirst = topMenuCopyChartPath + 1;
 constexpr int topMenuAutomaticSlots = static_cast<int>(bms::replaySlotCount);
 constexpr int topMenuReplayEnd = topMenuReplayFirst + topMenuAutomaticSlots + 4;
 constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1, topMenuPractice = topMenuAuto + 1,
@@ -26,8 +28,7 @@ constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1,
     topMenuShowReplays = topMenuContinuous + 1;
 constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFullscreen + 1,
     topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1,
-    topMenuSongMemo = topMenuRefreshSkin + 1, topMenuRandomSettings = topMenuSongMemo + 1,
-    topMenuRules = topMenuRandomSettings + 1, topMenuCourse = topMenuRules + 1;
+    topMenuSongMemo = topMenuRefreshSkin + 1, topMenuRules = topMenuSongMemo + 1, topMenuCourse = topMenuRules + 1;
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
@@ -72,9 +73,10 @@ void closeTopMenu() {
 // The settings pages in the order of the settings window's own list, then the rest of each menu.
 std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
     if (menu == 0)
-        return {{L"빠른 설정", 4}, {L"플레이어 설정", 7}, {L"플레이 설정", 0}, {L"화면 설정", 1},
-                {L"소리 설정", 2}, {L"키 · 입력 설정", 6}, {L"스킨 설정", 5},
-                {L"판정 · 리플레이 자동 저장", topMenuRules, canImportDrop()}, {L"랜덤", topMenuRandomSettings}, {L"시스템 설정", 3},
+        return {{L"빠른 설정", 4}, {L"일반 설정", generalSettingsCategory}, {L"플레이 설정", 0}, {L"입력 설정", 6},
+                {L"오디오 설정", 2}, {L"화면 설정", 1}, {L"그래픽 설정", graphicsSettingsCategory}, {L"스킨 설정", 5},
+                {L"IR 설정", 7}, {L"곡 관리 설정", 3}, {L"고급 설정", advancedSettingsCategory},
+                {L"판정 · 리플레이 자동 저장", topMenuRules, canImportDrop(), true},
                 {L"게임 종료", topMenuQuit, true, true}};
     if (menu == topMenuOptions) {
         std::vector<TopMenuEntry> modes{{L"자동 숨기기", topMenuBarModeFirst}, {L"고정", topMenuBarModeFirst + 1},
@@ -145,10 +147,9 @@ void runTopMenuCommand(int command) {
             setStatus(chartUiText(failure));
     };
     gAudio.triggerEffect(L"click");
-    if ((command >= 0 && command < topMenuSettingsEnd) || command == topMenuRandomSettings) {
+    if (command >= 0 && command < topMenuSettingsEnd) {
         openSettings();
-        if (gSettingsWindow)
-            selectSettingsCategory(command == topMenuRandomSettings ? customRandomSettingsCategory : command);
+        if (gSettingsWindow) selectSettingsCategory(command);
     } else if (command == topMenuRules || command == topMenuCourse) {
         if(canImportDrop()&&!gCourse.active())openPlayEditor(command==topMenuCourse);
     } else if (command == topMenuQuit) {

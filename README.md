@@ -56,7 +56,7 @@ Under **SETTINGS > GAMEPLAY**, **BPM Guide** marks upcoming BPM changes and STOP
 
 ## Discord Rich Presence
 
-**F1 → 시스템(System) → Discord Rich Presence**에서 켜면 Discord 데스크톱 앱의 활동에 선곡·플레이·결과 등의 화면 상태와 플레이 중인 곡 제목이 표시됩니다. 기본값은 꺼짐입니다. Discord의 활동 공유 설정이 켜져 있어야 다른 사람에게 표시됩니다.
+**F1 → 일반(General) → Discord Rich Presence**에서 켜면 Discord 데스크톱 앱의 활동에 선곡·플레이·결과 등의 화면 상태와 플레이 중인 곡 제목이 표시됩니다. 기본값은 꺼짐입니다. Discord의 활동 공유 설정이 켜져 있어야 다른 사람에게 표시됩니다.
 
 ## Internet Ranking
 

@@ -26,8 +26,9 @@ void syncLibrarySettings() {
     gRmlSettingsPage.setText("library-status",settingsStatusText(settingsUtf8(gLibraryIndexStatus)));
 }
 #include "SettingsRmlBindings.inl"
-constexpr std::array<const char*,customRandomSettingsCategory + 1> rmlPageNames{
-    "gameplay","graphics","sound","other","summary","skin","keys","player","random"};
+// By category number; Custom Random is a section of the gameplay page here.
+constexpr std::array<const char*,settingsCategoryCount> rmlPageNames{
+    "gameplay","display","sound","library","summary","skin","keys","ir","","general","graphics","advanced"};
 constexpr std::string_view rmlHelpTogglePrefix = "help-toggle-";
 std::string rmlOpenHelp;
 
@@ -250,8 +251,8 @@ bool showRmlSettingsPage() {
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)
                     if(id==std::string("native-")+rmlPageNames[i]) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_NAVIGATE,i,1); return; }
-                for (const auto& [name, category] : {std::pair{"nav-summary",4}, {"nav-gameplay",0}, {"nav-graphics",1}, {"nav-sound",2}, {"nav-other",3}, {"nav-skin",5}, {"nav-keys",6}, {"nav-player",7}, {"nav-random",customRandomSettingsCategory}})
-                    if (id == name) { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_NAVIGATE, category, 0); return; }
+                for (size_t i = 0; i < rmlPageNames.size(); ++i)
+                    if (*rmlPageNames[i] && id == std::string("nav-") + rmlPageNames[i]) { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_NAVIGATE, i, 0); return; }
             };
             const auto failed = [] { if (gSettingsWindow) PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 0, 0); };
             if (!gRmlSettingsPage.openEmbedded(gSettingsWindow, root / L"settings.rml", changed, failed, false))
@@ -274,9 +275,11 @@ bool showRmlSettingsPage() {
             fillCustomRandomRmlSettings();
             fillLauncherParitySettings();
         }
+        if (gSettingsCategory == customRandomSettingsCategory) gSettingsCategory = 0;
         setRmlSettingsHelp({});
         syncRmlSettingsState();
         for(size_t i=0;i<rmlPageNames.size();++i) {
+            if(!*rmlPageNames[i])continue;
             gRmlSettingsPage.setVisible(std::string("page-")+rmlPageNames[i],int(i)==gSettingsCategory);
             gRmlSettingsPage.setClass(std::string("nav-")+rmlPageNames[i],"active",int(i)==gSettingsCategory);
         }

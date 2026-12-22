@@ -118,8 +118,10 @@ int wmain(int argc, wchar_t** argv) {
         {
             const auto document = std::filesystem::path(argv[1]).parent_path() / L"settings.rml";
             require(host.open(nullptr, document, {}, false), "settings document did not load");
-            require(host.setVisible("page-random", true) && host.setClass("nav-random", "active", true),
-                "Custom Random category is missing");
+            require(host.setVisible("page-gameplay", true), "gameplay category is missing");
+            for (const auto* page : {"summary", "general", "gameplay", "keys", "sound", "display", "graphics", "skin", "ir", "library", "advanced"})
+                require(host.setVisible(std::string("page-") + page, true) && host.setClass(std::string("nav-") + page, "active", true),
+                    "a settings category is missing");
             for (const auto* id : {"random-level-enabled", "random-duration-enabled", "random-artist-enabled", "random-favorite-enabled"}) {
                 require(host.setChecked(id, true) && host.value(id) == "1", "Custom Random toggle is missing");
             }

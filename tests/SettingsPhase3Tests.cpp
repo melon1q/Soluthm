@@ -150,10 +150,10 @@ int wmain(int argc,wchar_t** argv) {
             gStartWaitEnabled=1-wait;loadDisplaySettings();require(gStartWaitEnabled==wait,"start wait did not survive INI reload");
         }
         selectSettingsCategory(3);syncRmlSettingsState(L"Settings error");paintPage();
-        const auto fixedNav=gRmlSettingsPage.bounds("nav-other"),fixedStatus=gRmlSettingsPage.bounds("settings-status");
+        const auto fixedNav=gRmlSettingsPage.bounds("nav-advanced"),fixedStatus=gRmlSettingsPage.bounds("settings-status");
         require(fixedStatus.bottom>fixedStatus.top,"settings feedback has no layout");
         gRmlSettingsPage.focus("library-refresh");paintPage();
-        require(gRmlSettingsPage.bounds("nav-other").top==fixedNav.top && gRmlSettingsPage.bounds("settings-status").top==fixedStatus.top,"body scroll moved fixed navigation/footer");
+        require(gRmlSettingsPage.bounds("nav-advanced").top==fixedNav.top && gRmlSettingsPage.bounds("settings-status").top==fixedStatus.top,"body scroll moved fixed navigation/footer");
         click("nav-sound"); require(gSettingsWindow==settings && gSettingsCategory==2 && gRmlSettingsPageActive,"category switch did not preserve embedded window");
         SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,2,1);
         require(GetWindowLongPtrW(gSettingsBody,GWL_STYLE)&WS_VISIBLE,"native sound page did not return");

@@ -71,7 +71,7 @@ void hideRmlSettingsPage();
 void refreshAllNativeSettings();
 void selectSettingsCategory(int category) {
     if (gCapturingBindings) cancelKeyBindingCapture();
-    gSettingsCategory = std::clamp(category, 0, customRandomSettingsCategory);
+    gSettingsCategory = std::clamp(category, 0, settingsCategoryCount - 1);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gSettingsCategory==5)gLr2SkinsScanned=false;
 #endif
@@ -79,7 +79,7 @@ void selectSettingsCategory(int category) {
     // Prepare the migrated page before replacing the visible native surface.
     if (showRmlSettingsPage()) return;
     hideRmlSettingsPage();
-    if (gSettingsCategory == 7) gSettingsCategory = 4; // the native settings have no Player page
+    gSettingsCategory = nativeSettingsCategory(gSettingsCategory);
     fitNativeSettingsWidth(gSettingsWindow);
     ShowWindow(gSettingsBody, SW_SHOW);
     for (const auto& [control, group] : gSettingsControlCategory)

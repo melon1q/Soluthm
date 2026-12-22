@@ -3,23 +3,23 @@
 // Rows follow the order of Assets/UI/settings.rml. Included after the settings window.
 
 enum class SettingRowKind { Select, Range, Check, Open };
-// category: the settings window page (0 gameplay, 1 graphics, 2 sound, 3 system, 5 skin, 6 keys).
+// category: the settings window page (see customRandomSettingsCategory in Main.cpp).
 struct SettingRow { int category; const wchar_t* name; SettingRowKind kind; int command=0, low=0, high=0, step=1; const wchar_t* unit=L""; };
 struct SettingCategory { int page; const wchar_t* name; };
-constexpr std::array<SettingCategory,6> settingCategories{{{0,L"GAMEPLAY"},{1,L"DISPLAY"},{2,L"SOUND"},{6,L"KEY & INPUT"},{5,L"SKIN"},{3,L"SYSTEM"}}};
+constexpr std::array<SettingCategory,10> settingCategories{{{generalSettingsCategory,L"GENERAL"},{0,L"GAMEPLAY"},{6,L"INPUT"},{2,L"AUDIO"},
+    {1,L"DISPLAY"},{graphicsSettingsCategory,L"GRAPHICS"},{5,L"SKIN"},{7,L"IR"},{3,L"SONG LIBRARY"},{advancedSettingsCategory,L"ADVANCED"}}};
 
 const std::vector<SettingRow>& settingRows() {
     using K=SettingRowKind;
     static const std::vector<SettingRow> rows{
+        {generalSettingsCategory,L"Top Menu Bar",K::Select,ID_TOP_MENU_BAR},
+        {generalSettingsCategory,L"Resource Monitor",K::Check,ID_RESOURCE_USAGE},
+        {generalSettingsCategory,L"Language, Theme & Updates...",K::Open},
         {0,L"Note Speed",K::Select,ID_SPEED},
         {0,L"HI-SPEED FIX",K::Select,ID_HI_SPEED_FIX},
         {0,L"Lane Option (1P)",K::Select,ID_LANE_OPTION},
         {0,L"Auto Scratch (1P)",K::Select,ID_AUTO_SCRATCH},
         {0,L"Auto Scratch (2P, 10K/14K)",K::Select,ID_AUTO_SCRATCH_2P},
-        {0,L"BGA Autoplay Only",K::Select,ID_BGA_AUTO_ONLY},
-        {0,L"BGA Video Resolution Scale",K::Select,ID_BGA_VIDEO_RESOLUTION},
-        {0,L"BGA Sharpening Strength",K::Select,ID_BGA_SHARPENING},
-        {0,L"BGA Video FPS Limit",K::Select,ID_BGA_VIDEO_FPS},
         {0,L"BPM Guide",K::Select,ID_BPM_GUIDE},
         {0,L"Show Hidden Notes",K::Select,ID_HIDDEN_NOTE},
         {0,L"Mark Processed Notes",K::Select,ID_PROCESSED_NOTE},
@@ -33,29 +33,16 @@ const std::vector<SettingRow>& settingRows() {
         {0,L"Judge Line Position",K::Range,ID_JUDGE_POSITION,-4096,4096,1,L" px"},
         {0,L"Lane Cover",K::Range,ID_LANE_COVER,0,100,5,L"%"},
         {0,L"HIDDEN",K::Range,ID_LANE_HIDDEN,0,100,5,L"%"},
-        {0,L"BGA Brightness",K::Range,ID_BGA_DARKNESS,0,100,10,L"%"},
         {0,L"Song Intro",K::Select,ID_INTRO_ENABLE},
         {0,L"3 Second Start Wait",K::Select,ID_START_WAIT},
         {0,L"Ready BPM Beeps",K::Select,ID_READY_BPM_BEEP},
         {0,L"Record Screenshot",K::Select,ID_RECORD_SCREENSHOT},
         {0,L"Play Screen Preview...",K::Open},
-        {1,L"Screen Mode",K::Select,ID_SCREEN_MODE},
-        {1,L"Resolution",K::Select,ID_RESOLUTION},
-        {1,L"LR2 Skin Aspect",K::Select,ID_LR2_ASPECT},
-        {1,L"LR2 SD/HD Upscale Filter",K::Select,ID_LR2_UPSCALE},
-        {1,L"Frame Target",K::Select,ID_FPS},
-        {1,L"Select Screen FPS",K::Select,ID_SELECT_FPS},
-        {1,L"Top Menu Bar",K::Select,ID_TOP_MENU_BAR},
-        {1,L"Select Screen Power Saving",K::Select,ID_SELECT_POWER_SAVING},
-        {1,L"Power Saving Delay",K::Select,ID_SELECT_POWER_DELAY},
-        {1,L"Power Saving FPS",K::Select,ID_SELECT_POWER_FPS},
-        {1,L"Custom FPS (1-1500)",K::Range,ID_FPS,1,1500,10,L" FPS"},
-        {1,L"Low Latency",K::Select,ID_LOW_LATENCY},
-        {1,L"Use GPU",K::Check,ID_COMPOSITION},
-        {1,L"GPU Usage Limit",K::Range,ID_GPU_LIMIT,10,100,5,L"%"},
-        {1,L"DirectComposition",K::Check,ID_DIRECT_COMPOSITION},
-        {1,L"Note Subpixel",K::Check,ID_NOTE_SUBPIXEL},
-        {1,L"Note Antialiasing",K::Check,ID_NOTE_ANTIALIAS},
+        {0,L"Note Display Timing",K::Range,ID_NOTE_DISPLAY_OFFSET,-200,200,1,L" ms"},
+        {0,L"Judge Timing",K::Range,ID_JUDGE_TIMING_OFFSET,-100,100,1,L" ms"},
+        {0,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
+        {6,L"Key Bindings...",K::Open},
+        {6,L"Controller Polling Rate",K::Select,ID_CONTROLLER_POLL_RATE},
         {2,L"Master Volume",K::Range,ID_VOLUME_BASE,0,100,5,L"%"},
         {2,L"Music Volume",K::Range,ID_VOLUME_BASE+1,0,100,5,L"%"},
         {2,L"Key Sound Volume",K::Range,ID_VOLUME_BASE+2,0,100,5,L"%"},
@@ -68,20 +55,36 @@ const std::vector<SettingRow>& settingRows() {
         {2,L"Pitch",K::Check,ID_PITCH},
         {2,L"Sound & BGM Folders...",K::Open},
         {2,L"Audio Latency",K::Range,ID_AUDIO_LATENCY,-200,200,1,L" ms"},
-        {2,L"Note Display Timing",K::Range,ID_NOTE_DISPLAY_OFFSET,-200,200,1,L" ms"},
-        {2,L"Judge Timing",K::Range,ID_JUDGE_TIMING_OFFSET,-100,100,1,L" ms"},
-        {2,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
         {2,L"Audio Output",K::Select,ID_AUDIO_OUTPUT_MODE},
         {2,L"Output Buffer",K::Select,ID_SOUND_BUFFER},
-        {6,L"Key Bindings...",K::Open},
-        {6,L"Controller Polling Rate",K::Select,ID_CONTROLLER_POLL_RATE},
+        {1,L"Screen Mode",K::Select,ID_SCREEN_MODE},
+        {1,L"Resolution",K::Select,ID_RESOLUTION},
+        {1,L"Frame Target",K::Select,ID_FPS},
+        {1,L"Select Screen FPS",K::Select,ID_SELECT_FPS},
+        {1,L"Select Screen Power Saving",K::Select,ID_SELECT_POWER_SAVING},
+        {1,L"Power Saving Delay",K::Select,ID_SELECT_POWER_DELAY},
+        {1,L"Power Saving FPS",K::Select,ID_SELECT_POWER_FPS},
+        {1,L"Custom FPS (1-1500)",K::Range,ID_FPS,1,1500,10,L" FPS"},
+        {graphicsSettingsCategory,L"BGA Autoplay Only",K::Select,ID_BGA_AUTO_ONLY},
+        {graphicsSettingsCategory,L"BGA Video Resolution Scale",K::Select,ID_BGA_VIDEO_RESOLUTION},
+        {graphicsSettingsCategory,L"BGA Sharpening Strength",K::Select,ID_BGA_SHARPENING},
+        {graphicsSettingsCategory,L"BGA Video FPS Limit",K::Select,ID_BGA_VIDEO_FPS},
+        {graphicsSettingsCategory,L"BGA Brightness",K::Range,ID_BGA_DARKNESS,0,100,10,L"%"},
+        {graphicsSettingsCategory,L"LR2 Skin Aspect",K::Select,ID_LR2_ASPECT},
+        {graphicsSettingsCategory,L"LR2 SD/HD Upscale Filter",K::Select,ID_LR2_UPSCALE},
+        {graphicsSettingsCategory,L"Low Latency",K::Select,ID_LOW_LATENCY},
+        {graphicsSettingsCategory,L"Use GPU",K::Check,ID_COMPOSITION},
+        {graphicsSettingsCategory,L"Note Subpixel",K::Check,ID_NOTE_SUBPIXEL},
+        {graphicsSettingsCategory,L"Note Antialiasing",K::Check,ID_NOTE_ANTIALIAS},
         {5,L"LR2 Skin Selection & Options...",K::Open},
-        {3,L"Resource Monitor",K::Check,ID_RESOURCE_USAGE},
-        {3,L"CPU Performance Mode",K::Check,ID_CPU_PERFORMANCE},
-        {3,L"CPU Usage Limit",K::Range,ID_CPU_LIMIT,10,100,5,L"%"},
-        {3,L"Memory Usage Limit",K::Range,ID_MEMORY_LIMIT,10,100,5,L"%"},
+        {7,L"Player & Internet Ranking...",K::Open},
         {3,L"Song Library...",K::Open},
         {3,L"Difficulty Tables...",K::Open},
+        {advancedSettingsCategory,L"GPU Usage Limit",K::Range,ID_GPU_LIMIT,10,100,5,L"%"},
+        {advancedSettingsCategory,L"DirectComposition",K::Check,ID_DIRECT_COMPOSITION},
+        {advancedSettingsCategory,L"CPU Performance Mode",K::Check,ID_CPU_PERFORMANCE},
+        {advancedSettingsCategory,L"CPU Usage Limit",K::Range,ID_CPU_LIMIT,10,100,5,L"%"},
+        {advancedSettingsCategory,L"Memory Usage Limit",K::Range,ID_MEMORY_LIMIT,10,100,5,L"%"},
     };
     return rows;
 }
@@ -214,7 +217,7 @@ bool navigateSettingFolder(int id,bool back) {
         refreshOutputChoices();
         gResolutionOptions=availableResolutions(gWindow); // otherwise filled only by the settings window
     } else if(id<bms::ui::settingsRowId&&id>=bms::ui::settingsRowId-int(settingCategories.size())) {
-        // KEY & INPUT is not a folder: it opens the key config screen, like the LR2 KEY CONFIG button.
+        // INPUT is not a folder: it opens the key config screen, like the LR2 KEY CONFIG button.
         if(settingCategories[static_cast<size_t>(bms::ui::settingsRowId-1-id)].page==6) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             resetLr2SelectControls();

@@ -35,7 +35,7 @@ void paintWelcomeWindow(HWND window, HDC dc) {
 
     struct Section { const wchar_t* label; const wchar_t* text; };
     constexpr Section sections[]{
-        {L"BMS 파일 추가", L"채보(.bms, .bmson)가 들어 있는 폴더를 선곡 화면에 끌어 놓으세요.\n원래 위치에서 사용하려면 F1 → 시스템 → 곡 라이브러리에서 폴더를 등록하세요."},
+        {L"BMS 파일 추가", L"채보(.bms, .bmson)가 들어 있는 폴더를 선곡 화면에 끌어 놓으세요.\n원래 위치에서 사용하려면 F1 → 곡 관리 → 곡 라이브러리에서 폴더를 등록하세요."},
         {L"스킨 추가", L"LR2나 beatoraja 스킨 폴더를 선곡 화면에 끌어 놓으세요.\nF12를 누르면 선곡·플레이·결과 화면별로 스킨을 고를 수 있습니다."},
         {L"Soluthm 기능", L"랜덤 조건을 직접 지정하거나 구간을 골라 연습할 수 있습니다.\nF6으로 화면을 저장하고, 설정에서 기록 갱신 시 자동 저장을 켜거나 끌 수 있습니다."},
         {L"기본 조작", L"선곡은 ↑ / ↓, 시작은 Enter, 플레이 종료는 Esc입니다.\n기본 7키는 Z S X D C F V, 스크래치는 왼쪽 Shift / Ctrl입니다. F1에서 키를 바꿀 수 있습니다."},

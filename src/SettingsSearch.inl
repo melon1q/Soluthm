@@ -53,8 +53,10 @@ const wchar_t* description(const SettingRow& row){
     case ID_RECORD_SCREENSHOT:return L"기록 갱신 시 결과 화면을 자동으로 저장합니다.";
     case ID_SELECT_POWER_SAVING:return L"선곡 화면에서 입력이 없을 때 프레임을 줄여 절전합니다.";
     }
-    constexpr const wchar_t* categories[]={L"게임 플레이 · 판정 · 노트",L"화면 · 그래픽 · 해상도",L"소리 · 음량 · 오디오",
-        L"시스템 · 곡 폴더 · 라이브러리",L"요약",L"스킨",L"키 설정 · 입력"};
+    constexpr const wchar_t* categories[]={L"게임 플레이 · 판정 · 노트",L"화면 · 해상도 · FPS",L"오디오 · 소리 · 음량",
+        L"곡 관리 · 곡 폴더 · 라이브러리 · 난이도표",L"요약",L"스킨",L"키 설정 · 입력",L"IR · 플레이어 · 인터넷 랭킹",L"랜덤",
+        L"일반 · 언어 · 테마 · 업데이트",L"그래픽 · 렌더링 · BGA",L"고급 · 성능 · 실험적 기능"};
+    static_assert(std::size(categories)==settingsCategoryCount);
     return categories[row.category];
 }
 std::wstring formatted(const SettingRow& row,int value){

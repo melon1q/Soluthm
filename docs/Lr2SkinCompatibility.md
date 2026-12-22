@@ -157,7 +157,7 @@ LR2 기본 테마의 패널 1(플레이 옵션)·2(그 밖의 옵션)에 있는 
 - 믹스 전체에 적용된다(키음·BGM·효과음·미리듣기). 출력 장치와 상관없이 모든 오디오 엔진이 같은 설정을 읽고,
   바꾸면 다음 믹스 블록부터 들린다. 꺼져 있거나 모두 0 dB이면 샘플을 건드리지 않는다.
 - 음량을 자동으로 낮추지 않으므로 크게 올리면 클리핑될 수 있다.
-- `[Sound] Equalizer`(0/1), `EqualizerBand0`~`6`(dB)에 저장한다. 설정 화면 "소리"에서도 켜고 끌 수 있다.
+- `[Sound] Equalizer`(0/1), `EqualizerBand0`~`6`(dB)에 저장한다. 설정 화면 "오디오"에서도 켜고 끌 수 있다.
   밴드 값은 이 패널에서만 바꾸며, 켜 둔 채 다른 선곡 스킨으로 바꾸면 저장한 값이 계속 적용된다.
 - 구현: `src/AudioEqualizer.h`, `AudioEngine::fillBuffer`.
 
@@ -177,7 +177,7 @@ EFFECTS 패널의 FX 1~3과 PITCH를 지원한다. 종류·대상의 의미와 �
 - FREQ·BGM SPEED로 속도가 바뀐 플레이는 기록과 리플레이를 저장하지 않는다(기록에 속도를 남기지 않기 때문이다.
   참고한 재구현은 느려진 경우만 막는다). KEY PITCH는 저장한다. 리플레이 감상과 코스에는 피치를 걸지 않는다.
 - `[Sound] Effector`, `Fx1On`·`Type`·`Target`·`P1`·`P2`(2·3도 같음), `Pitch`, `PitchType`, `PitchSemitones`에
-  저장한다. 설정 화면 "소리"에서 이펙터와 피치를 각각 끌 수 있다.
+  저장한다. 설정 화면 "오디오"에서 이펙터와 피치를 각각 끌 수 있다.
 - 구현: `src/AudioEffects.h`, `src/PitchSettings.h`, `AudioEngine::fillBuffer`/`preparePlaybackRate`.
 
 ### HI-SPEED FIX와 선곡 화면 프레임
