@@ -4,6 +4,8 @@
 
 Import your BMS library, preview songs, and browse charts individually or use the **RANDOM** entry in a song folder to play a random chart. Adjust scroll speed, timing difficulty, and gauge settings to suit your play style. Use Practice or Auto Play to get familiar with a chart, and replay your highest EX score, latest play, fewest misses, or longest combo.
 
+[플레이 설정, 리플레이 자동 저장, 커스텀 코스와 IR G-BATTLE 안내](docs/PlayOptions.md)
+
 ## Getting started
 
 1. Download a Windows build from the [Soluthm releases page](https://github.com/melon1q/Soluthm/releases). The installer lets you choose song folders, a skin, and automatic or manual updates during setup. If you use the ZIP, extract it to a folder you can write to and keep `Soluthm.exe`, `SoluthmLauncher.exe`, and the `Assets` folder together.

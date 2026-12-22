@@ -51,6 +51,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gLr2ChartSummaries.erase(index);
     auto& playingChart = gCharts[static_cast<size_t>(index)];
     playingChart.courseJudgeLimit=gCourse.running()?gCourse.constraints().judgeLimit:0;
+    gSpeedTransition={};
     gChartOptions=bms::forcedOptions(playingChart);gAuthoredCoverPercent=0;
     gBgaVideoStartSeconds = bms::bgaVideoStartSeconds(playingChart);
     if (gPractice.enabled) {
@@ -61,6 +62,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     // The 1P lane option rearranges this play's freshly parsed notes; a restart keeps the arrangement.
     // Practice has its own lane options and never changes the saved ones.
     const auto recorded = gReplay ? gReplay : gGhost; // the arrangement of a replay, also when it is a ghost
+    const bool correctSRandom=!recorded||recorded->sRandomCorrection==1;
     gPlayLaneOption = recorded ? bms::laneOptionFromInt(recorded->laneOption) : gRetry ? bms::laneOptionFromInt(gRetry->laneOption) :
         gPractice.enabled ? PracticeMode::laneChoice(gPractice.option1P) : gLaneOption;
     gPlayLaneSeed = recorded ? recorded->laneSeed : gRetry ? gRetry->laneSeed : (uint64_t(std::random_device{}()) << 32) ^ std::random_device{}();
@@ -94,14 +96,14 @@ bool prepareSelectedChartData(bool deferred=false) {
             gPlayLaneOption=bms::LaneOption::Random;
             if(!gGhost)WritePrivateProfileStringW(L"PlayTools",L"Last",gArrangement.c_str(),gSettingsFile.c_str());
         }
-        const auto actual=bms::applyLaneOption(playingChart,gPlayLaneOption,gPlayLaneSeed,0,gArrangement);
+        const auto actual=bms::applyLaneOption(playingChart,gPlayLaneOption,gPlayLaneSeed,0,gArrangement,correctSRandom);
         if(gReplay&&playingChart.mode==bms::ChartMode::SevenKey&&actual.size()==7){
             std::wstring lanes;
             for(auto lane:actual)lanes+=wchar_t(L'0'+lane);
             if(bms::validTrainer(lanes))WritePrivateProfileStringW(L"PlayTools",L"Replay",lanes.c_str(),gSettingsFile.c_str());
         }
         gBeatorajaLaneMap[0]=bms::laneArrangement(playingChart,0,gPlayLaneOption,actual);
-        const auto actual2P=bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1);
+        const auto actual2P=bms::applyLaneOption(playingChart, gPlayLaneOption2P, gPlayLaneSeed, 1,{},correctSRandom);
         gBeatorajaLaneMap[1]=bms::laneArrangement(playingChart,1,gPlayLaneOption2P,actual2P);
     }
     gPlayLayout = bms::replayLayoutFingerprint(playingChart);
@@ -117,6 +119,15 @@ bool prepareSelectedChartData(bool deferred=false) {
         gReplayNotice = L"고스트의 저장된 결과를 재현하지 못해 G-BATTLE을 할 수 없습니다. DP 옵션을 끄고 플레이하세요.";
         setStatus(gReplayNotice);
         return false;
+    }
+    if(gIrBattleRequested){
+        if(gChartOptions.rate==1 && ruleSuffix().empty() && playJudgementProfile()==JudgementProfile::Normal)
+            gIrBattleEx=onlineTarget(static_cast<int>(bms::judgementNoteCount(playingChart)));
+        if(!gIrBattleEx){
+            gReplayNotice=L"IR G-BATTLE: 라이벌 기록이 없습니다. 로그인과 일반 판정·기본 규칙을 확인하고 선곡에서 조회 후 다시 시도하세요.";
+            setStatus(gReplayNotice);
+            return false;
+        }
     }
     gHit.assign(gCharts[static_cast<size_t>(index)].notes.size(), false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();

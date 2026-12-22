@@ -414,6 +414,8 @@ bool replaying() { return gReplay != nullptr; }
 // Ghost battle: the saved replay this play is arranged like and faces (null in every other play), what it did,
 // and whether that is being worked out right now (nothing is heard, saved or shown meanwhile).
 std::shared_ptr<const bms::ReplayData> gGhost;
+std::optional<int> gIrBattleEx;
+bool gIrBattleRequested{};
 bms::GhostTimeline gGhostTimeline;
 bool gGhostPass{};
 std::shared_ptr<const bms::ReplayData> loadGhostReplay(const bms::Chart& chart,std::wstring& notice);
@@ -1073,7 +1075,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption) || gGhost != nullptr, gPlayPitch.speed() != 1.0};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption) || gGhost != nullptr || gIrBattleEx.has_value(), gPlayPitch.speed() != 1.0};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
@@ -1147,6 +1149,24 @@ JudgementProfile gJudgementProfile = JudgementProfile::Normal;
 GrooveGaugeMode gGrooveGaugeMode = GrooveGaugeMode::Normal;
 int gGaugeAutoShift = 0, gGaugeShiftBottom = 0; // gaugeAutoShiftName order; ASSIST EASY, EASY, NORMAL
 int gTimingHintCondition=0;
+int gTimingThresholdMs{};
+std::array<int,4> gReplayRules{};
+struct SpeedTransition {
+    double from{}, target{};
+    std::chrono::steady_clock::time_point start{};
+    double sample(double requested) {
+        const auto now=std::chrono::steady_clock::now();
+        const double t=std::clamp(std::chrono::duration<double>(now-start).count()/0.14,0.0,1.0);
+        const double value=std::lerp(from,target,t*t*(3-2*t));
+        if(target!=requested){
+            from=target>0?value:requested;
+            target=requested;
+            start=now;
+            return from;
+        }
+        return value;
+    }
+} gSpeedTransition;
 AccuracyLimit gAccuracyLimit=AccuracyLimit::None;
 bool gAccuracyRestartPending=false;
 // A practice run has ended and the return to its setup is queued (WM_PRACTICE_END).
@@ -1724,6 +1744,11 @@ void loadDisplaySettings() {
     gShowHiddenNotes=GetPrivateProfileIntW(L"Gameplay",L"ShowHiddenNote",0,gSettingsFile.c_str())!=0;
     gMarkProcessedNotes=GetPrivateProfileIntW(L"Gameplay",L"MarkProcessedNote",0,gSettingsFile.c_str())!=0;
     gPreviewStartMode=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"PreviewStart",0,gSettingsFile.c_str())),0,2);
+    const auto playSetting=[](const std::wstring& key,int limit){
+        return std::clamp(int(GetPrivateProfileIntW(L"Gameplay",key.c_str(),0,gSettingsFile.c_str())),0,limit);
+    };
+    gTimingThresholdMs=playSetting(L"TimingThresholdMs",500);
+    for(size_t i=0;i<gReplayRules.size();++i)gReplayRules[i]=playSetting(L"ReplayRule"+std::to_wstring(i+1),6);
     gTimingHintCondition=std::clamp(int(GetPrivateProfileIntW(L"Gameplay",L"TimingHintCondition",0,gSettingsFile.c_str())),0,3);
     gAccuracyLimit=static_cast<AccuracyLimit>(std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AccuracyLimit",0,gSettingsFile.c_str())),0,4));
     gSkinJudgementMode=std::clamp(int(GetPrivateProfileIntW(L"Skin",L"JudgementMode",1,gSettingsFile.c_str())),-1,1);
@@ -1845,6 +1870,9 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"ShowHiddenNote",std::to_wstring(gShowHiddenNotes).c_str());
     profile.write(L"Gameplay",L"MarkProcessedNote",std::to_wstring(gMarkProcessedNotes).c_str());
     profile.write(L"Gameplay",L"PreviewStart",std::to_wstring(gPreviewStartMode).c_str());
+    profile.write(L"Gameplay",L"TimingThresholdMs",std::to_wstring(gTimingThresholdMs).c_str());
+    for(size_t i=0;i<gReplayRules.size();++i)
+        profile.write(L"Gameplay",(L"ReplayRule"+std::to_wstring(i+1)).c_str(),std::to_wstring(gReplayRules[i]).c_str());
     profile.write(L"Gameplay",L"TimingHintCondition",std::to_wstring(gTimingHintCondition).c_str());
     profile.write(L"Gameplay",L"AccuracyLimit",std::to_wstring(static_cast<int>(gAccuracyLimit)).c_str());
     profile.write(L"Skin",L"JudgementMode",std::to_wstring(gSkinJudgementMode).c_str());
@@ -2188,7 +2216,7 @@ void showEmptyPoor(double signedOffset) {
     setBeatorajaSkinTimer(gBeatorajaJudgementLane==0&&bms::hasScratch(gBeatorajaPlayMode)?243:240,true,true);
     if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile)) {
         (gLr2Play.judgeSide?gLr2Play.judge2P:gLr2Play.judge)=0;
-        gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=early?1:2;
+        gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=gTimingHint==0?0:early?1:2;
         ++(early?gLr2Play.fastCount:gLr2Play.slowCount);
     }
 #endif
@@ -2473,6 +2501,7 @@ std::optional<bms::ReplayData> saveReplayOfPlay(const bms::Chart& chart, bool cl
     data.layout = gPlayLayout;
     data.controlSeed = chart.controlSeed;
     data.optionSeed = chart.optionSeed;
+    data.sRandomCorrection=1;
     data.laneSeed = gPlayLaneSeed;
     data.trainer=_wtoi(gArrangement.c_str());
     // 1 NO MINE, 2 LEGACY, 4 EXPAND JUDGE, 8.. EX NOTE depth (2 bits), 32.. EX LONG NOTE (3 bits)
@@ -3409,6 +3438,7 @@ std::optional<int> onlineTarget(int notes);
 // Said once when a play starts: whether the F7 IR target is in use or the local target stands in for it
 // (offline, not signed in, no answer yet, another rule or rate).
 void announceOnlineTarget() {
+    if(gIrBattleEx){setStatus(L"IR G-BATTLE "+gOnlineTarget+L" EX "+std::to_wstring(*gIrBattleEx));return;}
     if(gGhost){setStatus(L"G-BATTLE: 고스트 EX "+std::to_wstring(gGhost->exScore)+L"과 대전합니다.");return;}
     if(gOnlineTarget.empty()||gReplay||gAutoplay||gActiveChartIndex<0||gActiveChartIndex>=int(gCharts.size()))return;
     const int notes=int(bms::judgementNoteCount(gCharts[size_t(gActiveChartIndex)]));
@@ -3456,6 +3486,7 @@ void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
 }
 #endif
 int currentTargetExScore(std::optional<int> bestExScore, int notes) {
+    if(gIrBattleEx)return *gIrBattleEx;
     if(gGhost)return gGhost->exScore; // a ghost battle's target is the ghost
     if(!gCourse.active()&&rivalProfileId(gOnlineTarget))
         if(auto ex=rivalProfileTarget(notes))return *ex;
@@ -3647,6 +3678,8 @@ void showBrowseView() {
     const bool courseNext = courseLeaving(leavingResult); // the next stage of a course follows this result
     if (gPractice.enabled && gPlaying) savePracticeSettings();
     gPracticeStandby = false;
+    gIrBattleEx.reset();
+    gIrBattleRequested=false;
     gGhost.reset();
     gGhostTimeline.clear();
     gResultRetryKey = 0;
@@ -3816,16 +3849,21 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
         bms::dpOptionBattle(bms::effectiveDpOption(gPlayDpOption, gCharts[static_cast<size_t>(index)].mode)));
     gPlayAutoScratch = gPlayAutoScratch1P || gPlayAutoScratch2P;
     // G-BATTLE leaves the chart as it is: the best replay of it is arranged again and shown beside the player.
+    gIrBattleEx.reset();
+    gIrBattleRequested=false;
     gGhost.reset();
     gGhostTimeline.clear();
     std::wstring ghostNotice;
     if (gPlayDpOption == bms::DpOption::Ghost) {
         if (!gReplay && !practice && !gAutoplay && !gNoInputBenchmark && !gCourse.running())
-            gGhost = loadGhostReplay(gCharts[static_cast<size_t>(index)], ghostNotice);
+        {
+            gIrBattleRequested=gOnlineTarget==L"best"||gOnlineTarget.starts_with(L"@");
+            if(!gIrBattleRequested)gGhost = loadGhostReplay(gCharts[static_cast<size_t>(index)], ghostNotice);
+        }
         gPlayDpOption = bms::DpOption::Off;
     }
     // A replay, a ghost and a course run as recorded or authored, at the original pitch.
-    gPlayPitch = gReplay || gGhost || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
+    gPlayPitch = gReplay || gGhost || gIrBattleRequested || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
     gReplayNotice.clear();
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
     captureBrowseBackdrop();
@@ -4172,7 +4210,30 @@ std::array<std::wstring,resourceLineCount> resourceUsageLines(const SystemResour
     };
 }
 
+void drawIrBattle(HDC dc) {
+    if(!gIrBattleEx||(!gPlaying&&!gShowingResult)||!gBackBufferPixels)return;
+    const int notes=std::max(1,gResultScore.noteCount());
+    int judged=0;
+    for(auto count:gResultScore.judgementCounts())judged+=int(count);
+    const int rival=gShowingResult?*gIrBattleEx:int(int64_t(*gIrBattleEx)*std::min(notes,judged)/notes);
+    const int diff=gResultScore.exScore()-rival;
+    const auto label=gShowingResult?(diff>0?L"WIN":diff<0?L"LOSE":L"DRAW"):L"PACE";
+    const auto line=L"IR  "+gOnlineTarget.substr(0,24)+L"   "+label+L"  "+(diff>=0?L"+":L"")+
+        std::to_wstring(diff)+L"   EX "+std::to_wstring(gResultScore.exScore())+L" / "+std::to_wstring(rival);
+    const RECT bounds{12,36,gBackBufferWidth-12,62};
+    const auto color=diff>=0?RGB(124,255,215):RGB(255,175,135);
+    const TextRasterCache::GpuDraw gpu=gGpuFrame?TextRasterCache::GpuDraw(
+        [](const uint32_t* p,int w,int h,int x,int y,int dw,int dh,uint64_t id){
+            return gCompositionPresenter.sprite(p,w,h,x,y,dw,dh,id|(uint64_t{1}<<61));
+        }):TextRasterCache::GpuDraw{};
+    if(!gGpuFrame)GdiFlush();
+    if(!gResourceTextRaster.draw(gGpuFrame?nullptr:static_cast<uint32_t*>(gBackBufferPixels),
+        gBackBufferWidth,gBackBufferHeight,line,bounds,gSmallFont,color,1.0,drawResourceUsageLine,false,gpu))
+        drawResourceUsageLine(dc,line,bounds,gSmallFont,color);
+}
+
 void drawResourceUsageOverlay(HDC dc) {
+    drawIrBattle(dc);
     if (!gShowResourceUsage || !gBackBufferPixels || gBackBufferWidth <= 0 || gBackBufferHeight <= 0) return;
     BMS_PERF_SCOPE(overlayMs);
     SystemResourceSnapshot values = gSystemResources.sample();
@@ -4251,7 +4312,7 @@ void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
     if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !gPlayExtraAssist && !changedSpeed &&
         !bms::dpOptionBattle(gPlayDpOption))) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : gGhost ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
+    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -6691,6 +6752,7 @@ void captureBeatorajaPlayNumbers(soluthm::skin::SkinDataProvider& provider,const
 }
 // The name of the target currentTargetExScore gives (texts 1 and 3 of the play and result screens).
 std::wstring currentTargetName(int notes) {
+    if(gIrBattleEx)return gOnlineTarget;
     if(gGhost)return L"GHOST";
     if(!gCourse.active()&&rivalProfileId(gOnlineTarget)&&rivalProfileTarget(notes))return gRivalProfile;
     if(!gOnlineTarget.empty()&&ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal&&onlineTarget(notes))return L"IR";

@@ -117,6 +117,10 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const double drawNow = bms::drawSeconds(gPlayhead, gTimingOffsets, playbackTimingScale());
     double pixelsPerSecond = playScrollPixelsPerSecond(chart, canvasHeight);
     gEffectiveSpeed=gChartOptions.hiSpeed>0?gChartOptions.hiSpeed:gNoteSpeed;
+    // Smooth only the user's multiplier. BPM changes still follow the chart immediately.
+    const bool floating=gGreenTarget && gChartOptions.hiSpeed<=0;
+    const double requested=floating?600.0/gGreenTarget:gEffectiveSpeed;
+    const double ratio=gSpeedTransition.sample(requested)/requested;
     // FLOATING: hold the green number (visible time = green/600 s) over the lane left open by SUDDEN+ and
     // HIDDEN. It follows the scroll rate at this moment (current BPM and SCROLL, or 1 under CONSTANT), like
     // IIDX floating. REVERSE draws no cover, so its whole lane counts. A manual chart HI-SPEED wins.
@@ -130,6 +134,8 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         }
     }
 
+    pixelsPerSecond*=ratio;
+    gEffectiveSpeed*=ratio;
     // Built-in gear on the hybrid renderer. REVERSE stays on the CPU: its deck has to cover the notes.
     const bool builtInGpuNotes=gGpuNotes&&hybridRendererEnabled&&gGpuFrame&&!lr2Play&&!beatorajaPlay&&!reverse&&
         dc==gBackBufferDc&&gBackBufferPixels;

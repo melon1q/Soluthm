@@ -131,10 +131,15 @@ void courseCarryGauge() {
 }
 
 // Enter on a course row (its ID's code: table * courseCodeStride + place in the table's list).
+void startResolvedCourse(const bms::course::Course* course);
 void startCourseByCode(int code) {
     if (gPlaying || gLoading || gShowingResult || gSettingsWindow) return;
     const auto* course = tableCourse(code / courseCodeStride, code % courseCodeStride);
-    if (!course) return;
+    startResolvedCourse(course);
+}
+
+void startResolvedCourse(const bms::course::Course* course) {
+    if (!course || course->stages.empty() || gPlaying || gLoading || gShowingResult || gSettingsWindow) return;
     const auto resolved = bms::course::resolve(*course, gCourseLibrary);
     const auto owned = bms::course::ownedStages(resolved);
     if (owned < resolved.size()) {

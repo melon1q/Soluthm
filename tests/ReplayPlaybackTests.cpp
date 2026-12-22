@@ -238,13 +238,19 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
     writeFixture(work,path,lnMode);
     gPlayRecords.clear();gPlayRecordsFile=work/L"records.ini";
     gGrooveGaugeMode=gauge;gLaneOption=lane;gTimingOffsets={};gAutoJudgeMode=bms::AutoJudgeAdjuster::Off;
+    gReplayRules={1,2,3,4};
     const auto played=play(path,pauseAt,quitAt);
+    gReplayRules={};
     require(std::accumulate(played.judgements.begin(),played.judgements.end(),0)>2,name+": the script judged too little to test");
     require(name!="gauge-fail"||(played.failed&&quitAt==0),name+": the gauge did not fail");
     const auto key=chartRecordId(gCharts[0]).key;
     auto saved=replayStore().load(key,bms::ReplaySlot::Last);
     require(saved&&replayStore().load(key,bms::ReplaySlot::Best),name+": the play saved no replay");
     require(saved->exScore==played.exScore&&saved->judgements==played.judgements&&!saved->events.empty(),name+": saved summary differs");
+    if(name=="cn-srandom-pause"){
+        for(int slot=1;slot<=4;++slot)
+            require(replayStore().load(key,bms::ReplaySlot::Last,slot)==saved,"first record did not populate replay slot");
+    }
     require(saved->events.size()<600,name+": idle frames were recorded");
     const auto replay=std::make_shared<const bms::ReplayData>(std::move(*saved));
     const auto record=*gPlayRecordStore.findPlayed(key);
@@ -259,6 +265,24 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
     require(gPlayRecordStore.findPlayed(key)->playCount==record.playCount,name+": watching counted as a play");
     require(replayStore().load(key,bms::ReplaySlot::Last)==*replay,name+": watching rewrote the replay");
     faceGhost(path,replay,played,name);
+    if(name=="cn-srandom-pause"){
+        gIrSessionToken=L"fixture";
+        gIrShown.index=gActiveChartIndex=0;
+        gIrShown.target=IrTarget{L"fixture"};
+        const int notes=int(bms::judgementNoteCount(gCharts[0]));
+        gIrCache[L"fixture"]={nullptr,std::chrono::steady_clock::now()+irFreshFor,{gCharts[0].sha256,notes},notes};
+        gIrBattleRequested=true;
+        require(!onlineTarget(notes),"IR accepted a chart with RANDOM branches");
+        // Model a fixed chart for the positive case. The next test reparses the fixture.
+        gCharts[0].randomSelections.clear();
+        gIrBattleEx=onlineTarget(notes);
+        require(gIrBattleEx==notes&&!playSavesRecord()&&!onlineTarget(notes+1),"IR rival score or record exclusion");
+        gIrBattleRequested=false;
+        gIrBattleEx.reset();
+        gIrSessionToken.clear();
+        gIrCache.clear();
+        gIrShown={};
+    }
 
     // A chart that no longer arranges the same way is refused.
     auto stale=std::make_shared<bms::ReplayData>(*replay);

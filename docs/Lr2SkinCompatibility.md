@@ -441,7 +441,8 @@ beatoraja(`SkinProperty.java`, `IntegerPropertyFactory.java`)를 대조했다. L
 - **FAST/SLOW(플레이 전용)**: 같은 번호가 선곡 화면에서는 IR 순위 값이지만, 플레이 화면에서는 LR2 보조 도구의 번호다
   (Lunatic Vibes F `number.h`의 `LR2IR_REPLACE_PLAY_*`). 210/211은 1P/2P의 마지막 판정(1 FAST, 2 SLOW, 그 밖은 비움),
   212/214는 FAST/SLOW 횟수, 216은 콤보가 끊긴 횟수(BD+PR)다. WMIX_HD는 `//FAST,SLOW` 주석 아래 210/211을 쓰고,
-  FT는 212/214를 `EARLY`/`LATE` 칸에 둔다. FAST/SLOW는 직접 누른 노트가 PGREAT가 아닐 때 누른 시각의 앞뒤로 정한다.
+  FT는 212/214를 `EARLY`/`LATE` 칸에 둔다. 210/211은 [표시 판정과 추가 시간 기준](PlayOptions.md)을 따른다.
+  212/214는 기존대로 직접 누른 PGREAT 미만 판정만 집계한다.
   놓친 노트, 롱노트 끝 판정, 오토플레이와 리플레이 재생에서는 세지 않는다. 결과 화면의 212/214/216도 같은 값이다
   (VibeCity 주석 `fast`/`slow`/`combo break`. beatoraja는 이 번호를 IR 인원으로 읽는다). 값의 정확한 정의는 LR2 원본에서 확인하지 못했다.
 - **302(녹색 숫자)**: LR2HelperG 계열 번호다. 노트가 가리지 않은 레인을 지나는 시간 1초를 600으로 쓴다(2000ms = 1200).

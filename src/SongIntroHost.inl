@@ -458,6 +458,12 @@ bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int
   gCompositionPresenter.setFrameForeground(nullptr);
   gCompositionPresenter.setFrameIntro(nullptr);
   const bool scaled=allowUpscale&&requested&&gCompositionPresenter.setFrameUpscale(*requested,false);
+  if(gShowingResult && gIrBattleEx){
+   const bool previous=std::exchange(gGpuFrame,true);
+   if(scaled)gCompositionPresenter.markOutputOverlayBoundary();
+   drawIrBattle(gBackBufferDc);
+   gGpuFrame=previous;
+  }
   DrawData data{scene,elapsed,select,timers,play,scaled?&*requested:nullptr};
   return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
    {[](void* payload,ID2D1RenderTarget* drawing,int w,int h) {

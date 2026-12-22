@@ -50,10 +50,11 @@ std::chrono::steady_clock::time_point gIrPausedUntil;
 
 std::optional<int> onlineTarget(int notes){
     if(gIrSessionToken.empty()||!gIrShown.target||gIrShown.result)return {};
-    const int index=gPlaying||gShowingResult?gActiveChartIndex:selectedIndex();
+    const int index=gPlaying||gShowingResult||gIrBattleRequested?gActiveChartIndex:selectedIndex();
     if(index<0||index>=int(gCharts.size())||index!=gIrShown.index)return {};
     auto it=gIrCache.find(gIrShown.target->key);
     if(it==gIrCache.end()||it->second.chart.notes!=notes)return {};
+    if(gIrBattleRequested && std::chrono::steady_clock::now()>=it->second.expires)return {};
     auto& chart=gCharts[index];
     if(chart.dpOption||!chart.randomSelections.empty()||it->second.chart.id!=chart.sha256)return {};
     if(gPlaying&&gChartOptions.rate!=1)return {};

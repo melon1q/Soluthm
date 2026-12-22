@@ -365,7 +365,7 @@ void retryPlay(bool sameArrangement) {
         const auto& chart = gCharts[static_cast<std::size_t>(index)];
         same = PlayRetry{chart.controlSeed, chart.optionSeed, gPlayLaneSeed,
             static_cast<int>(gPlayLaneOption), static_cast<int>(gPlayLaneOption2P),
-            static_cast<int>(gGhost ? bms::DpOption::Ghost : gPlayDpOption)}; // a ghost battle is retried as one
+            static_cast<int>((gGhost||gIrBattleEx) ? bms::DpOption::Ghost : gPlayDpOption)}; // a ghost battle is retried as one
     }
     gAutoJudgePending = false; // its question would hold up the next play
     showBrowseView();

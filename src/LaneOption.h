@@ -123,7 +123,7 @@ inline std::array<int, 10> laneArrangement(const Chart& chart, int side, LaneOpt
 // per note, never one a long note is still holding or one another note already uses at the same moment; a note with
 // no such lane keeps its own.
 // The 2P side draws from its own random stream, so the same seed gives the two sides different results.
-inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_t seed, int side = 0, const std::wstring& arrangement = {}) {
+inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_t seed, int side = 0, const std::wstring& arrangement = {}, bool correctSRandom = true) {
     const auto keys = laneOptionKeys(chart, side);
     if (option == LaneOption::Off || keys.size() < 2) return {};
     // The lanes notes may land on: the keys, plus the scratch for ALL-SCR and the two EX options.
@@ -201,10 +201,10 @@ inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_
     }
     // S-RANDOM, H-RANDOM, ALL-SCR, S-RANDOM-EX. Notes are in time order; a lane is busy until its long note's end,
     // and taken for the instant a note lands on it. H-RANDOM also steers clear of the previous timing's lanes;
-    // S-RANDOM-EX of lanes whose last note (or long note end) is not yet 40 ms old.
+    // S-RANDOM and S-RANDOM-EX of lanes whose last note (or long note end) is not yet 40 ms old.
     constexpr double restSeconds = 0.040;
     const bool avoidJacks = option == LaneOption::HRandom;
-    const bool restLanes = option == LaneOption::SRandomEx;
+    const bool restLanes = option == LaneOption::SRandomEx || (correctSRandom && option == LaneOption::SRandom);
     std::vector<double> busyUntil(maxLanes, -1e300), takenAt(maxLanes, -1e300), lastUsed(maxLanes, -1e300);
     double currentTime = -1e300;
     std::vector<int> currentLanes, previousLanes;

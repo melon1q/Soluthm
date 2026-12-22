@@ -181,10 +181,20 @@ void finishPlayback() {
             (!local || (local->bestExScore && gResultScore.exScore() > *local->bestExScore) ||
              (!local->bestExScore && gResultScore.value() > local->bestAccuracyScore) ||
              static_cast<int>(currentClearInfo(gResultGaugeCleared).lamp) > recordLampValue(*local));
+        const bool ex=!local||!local->bestExScore||gResultScore.exScore()>*local->bestExScore;
+        const bool lamp=!local||static_cast<int>(currentClearInfo(gResultGaugeCleared).lamp)>recordLampValue(*local);
+        const bool bp=!local||!local->minMissCount||gResultScore.missCount()<*local->minMissCount;
+        const bool combo=!local||gFeedback.maxCombo()>local->maxCombo;
+        const std::array<bool,7> matches{false,ex,lamp,bp,combo,ex||lamp||bp||combo,true};
         const bool saved = savePlayRecord(playedChart, gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1", playedChart.rank);
         captureRecord = saved && improved;
         const auto replay = saveReplayOfPlay(playedChart, gResultGaugeCleared);
+        if(replay && !playAbandoned){
+            for(size_t slot=0;slot<gReplayRules.size();++slot)
+                if(matches[gReplayRules[slot]]&&!replayStore().saveManual(*replay,int(slot+1)))
+                    setStatus(L"리플레이 자동 저장 실패 #"+std::to_wstring(slot+1));
+        }
         historyRecordPlay(playedChart, before, gResultGaugeCleared, playAbandoned, replay);
     } else if (!gAutoplay && !replaying()) {
         if (const auto timing = timingSummaryText(); !timing.empty()) setStatus(timing);

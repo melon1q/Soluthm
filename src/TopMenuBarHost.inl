@@ -26,7 +26,9 @@ constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1,
     topMenuShowReplays = topMenuContinuous + 1;
 constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFullscreen + 1,
     topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1,
-    topMenuSongMemo = topMenuRefreshSkin + 1, topMenuRandomSettings = topMenuSongMemo + 1;
+    topMenuSongMemo = topMenuRefreshSkin + 1, topMenuRandomSettings = topMenuSongMemo + 1,
+    topMenuRules = topMenuRandomSettings + 1, topMenuCourse = topMenuRules + 1;
+#include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
@@ -72,7 +74,7 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
     if (menu == 0)
         return {{L"빠른 설정", 4}, {L"플레이어 설정", 7}, {L"플레이 설정", 0}, {L"화면 설정", 1},
                 {L"소리 설정", 2}, {L"키 · 입력 설정", 6}, {L"스킨 설정", 5},
-                {L"랜덤", topMenuRandomSettings}, {L"시스템 설정", 3},
+                {L"판정 · 리플레이 자동 저장", topMenuRules, canImportDrop()}, {L"랜덤", topMenuRandomSettings}, {L"시스템 설정", 3},
                 {L"게임 종료", topMenuQuit, true, true}};
     if (menu == topMenuOptions) {
         std::vector<TopMenuEntry> modes{{L"자동 숨기기", topMenuBarModeFirst}, {L"고정", topMenuBarModeFirst + 1},
@@ -101,6 +103,7 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
             }
             return {{L"일반 플레이", topMenuNormal, selected}, {L"오토플레이", topMenuAuto, selected},
                 {L"리플레이", topMenuShowReplays, selected}, {L"구간 연습", topMenuPractice, selected},
+                {L"커스텀 코스 제작", topMenuCourse, onSelect && !gCharts.empty(), true},
                 {L"랜덤 선곡", topMenuRandom, hasSongs, true}, {L"연속 플레이", topMenuContinuous, hasSongs}};
         }
         constexpr std::array labels{L"최고 EX 점수", L"최근 플레이", L"최소 BP", L"최대 콤보",
@@ -146,6 +149,8 @@ void runTopMenuCommand(int command) {
         openSettings();
         if (gSettingsWindow)
             selectSettingsCategory(command == topMenuRandomSettings ? customRandomSettingsCategory : command);
+    } else if (command == topMenuRules || command == topMenuCourse) {
+        if(canImportDrop()&&!gCourse.active())openPlayEditor(command==topMenuCourse);
     } else if (command == topMenuQuit) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
     } else if (command == topMenuImportPackages) {

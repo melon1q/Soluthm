@@ -101,13 +101,17 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
             gBeatorajaPerfectSide=automatic||grade!=TimingJudgement::PGreat||!gBeatorajaJudgeOffsetMs?0:gBeatorajaJudgeOffsetMs>0?1:2;
         }
 #endif
-        gTimingHint=automatic||gTimingHintCondition==3 ? 0 : static_cast<int>(grade)<=gTimingHintCondition ? 0 : signedOffset < -0.000001 ? -1 : signedOffset > 0.000001 ? 1 : 0;
+        const bool beyondThreshold=gTimingThresholdMs>0 && std::abs(signedOffset)*1000/scale+1e-7>=gTimingThresholdMs;
+        const bool showHint=!automatic && gTimingHintCondition!=3 && std::abs(signedOffset)>0.000001 &&
+            (static_cast<int>(grade)>gTimingHintCondition || beyondThreshold);
+        gTimingHint=showHint?(signedOffset<0?-1:1):0;
         setSeparatedTimingHint(lane);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        // The skin's FAST/SLOW (numbers 210-214) covers every grade below PGREAT.
+        // Counters keep the original grade rule even when the display includes PGREAT.
+        if(showHint&&grade==TimingJudgement::PGreat)gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=signedOffset<0?1:2;
         if((gLr2PlayScene||lr2SlotActive(gLr2ResultFile))&&!automatic&&grade!=TimingJudgement::PGreat&&std::abs(signedOffset)>0.000001) {
             const bool early=signedOffset<0;
-            gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=early?1:2;
+            gLr2Play.fastSlow[gLr2Play.judgeSide?1:0]=gTimingHint<0?1:gTimingHint>0?2:0;
             ++(early?gLr2Play.fastCount:gLr2Play.slowCount);
         }
 #endif

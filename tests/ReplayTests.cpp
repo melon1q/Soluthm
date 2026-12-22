@@ -38,9 +38,12 @@ std::string replaced(std::string text, const std::string& from, const std::strin
 void format() {
     auto data = sample();
     data.lr2Judgement = true;
+    data.sRandomCorrection = 1;
     const auto text = bms::serializeReplay(data);
     const auto read = bms::parseReplay(text);
     require(read && *read == data, "a replay does not read back exactly");
+    const auto legacy = bms::parseReplay(replaced(text, "sRandomCorrection=1\n", ""));
+    require(legacy && !legacy->sRandomCorrection, "legacy S-RANDOM layout changed");
     const auto old = bms::parseReplay(replaced(text, "lr2Judgement=1\n", ""));
     require(old && !old->lr2Judgement, "old replays must keep the original judgement rules");
     require(!bms::parseReplay(""), "empty file accepted");

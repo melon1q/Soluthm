@@ -228,6 +228,13 @@ bool playerLaneOptionTests() {
     for (uint64_t seed = 1; seed <= 30; ++seed) {
         std::vector<std::pair<int, double>> stream;
         for (int i = 0; i < 64; ++i) stream.push_back({1 + i % 7, i * 0.01});
+        auto regular = make(ChartMode::SevenKey, stream);
+        applyLaneOption(regular, LaneOption::SRandom, seed);
+        for (size_t i=0;i<regular.notes.size();++i) {
+            expect(regular.notes[i].lane!=0,"S-RANDOM moved a key to scratch");
+            for (size_t back=1;back<=4 && back<=i;++back)
+                expect(regular.notes[i].lane!=regular.notes[i-back].lane,"S-RANDOM short jack");
+        }
         auto fast = make(ChartMode::SevenKey, stream);
         applyLaneOption(fast, LaneOption::SRandomEx, seed);
         bool rested = true;
