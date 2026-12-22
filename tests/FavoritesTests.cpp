@@ -1,5 +1,6 @@
 // Favorite charts: the hash keys, the toggle and the file.
 #include "Favorites.h"
+#include "ChartPlayOptions.h"
 
 #include <filesystem>
 #include <fstream>
@@ -13,7 +14,23 @@ void check(bool ok, const char* what) {
 const std::wstring md5(32, L'a'), md5Upper(32, L'A'), other(32, L'b'), sha(64, L'c');
 } // namespace
 
+void chartPlayOptionTests() {
+    const auto file = std::filesystem::temp_directory_path() / L"soluthm-chart-play-options-test.ini";
+    std::filesystem::remove(file);
+    const std::wstring first = L"sha256:" + sha, second = L"md5:" + md5;
+    const bms::ChartPlayOptions hard{2, 0, 1, 2, 0, 0, 0, 0, 3, 10, 25, 0, 300};
+    auto mirror = hard;
+    mirror[3] = 1;
+    check(!bms::loadChartPlayOptions(file, first), "nothing is saved at first");
+    check(bms::saveChartPlayOptions(file, first, hard) && bms::saveChartPlayOptions(file, second, mirror), "options are saved");
+    check(bms::loadChartPlayOptions(file, first) == hard && bms::loadChartPlayOptions(file, second) == mirror, "each chart loads its own options");
+    check(bms::saveChartPlayOptions(file, first, mirror) && bms::loadChartPlayOptions(file, first) == mirror, "saving again replaces the one slot");
+    check(!bms::saveChartPlayOptions(file, L"", hard) && !bms::loadChartPlayOptions(file, L""), "a chart with no hash has no slot");
+    std::filesystem::remove(file);
+}
+
 int main() {
+    chartPlayOptionTests();
     bms::FavoriteSet set;
     check(!set.contains(md5, sha) && set.size() == 0, "empty at first");
     check(set.toggle(md5, sha) && set.contains(md5, sha) && set.size() == 1, "toggled on, stored once under the SHA-256");

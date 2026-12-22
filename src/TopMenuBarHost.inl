@@ -30,10 +30,12 @@ constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFu
     topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1,
     topMenuSongMemo = topMenuRefreshSkin + 1, topMenuRules = topMenuSongMemo + 1, topMenuCourse = topMenuRules + 1;
 constexpr int topMenuIntegrity = topMenuCourse + 1, topMenuDuplicates = topMenuIntegrity + 1;
+constexpr int topMenuSaveOptions = topMenuDuplicates + 1, topMenuLoadOptions = topMenuSaveOptions + 1;
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
 #include "LibraryToolsHost.inl"
+#include "ChartPlayOptionsHost.inl"
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
 std::vector<TopMenuEntry> gTopMenuReplayEntries;
@@ -134,9 +136,14 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
         }
         return entries;
     }
-    if (menu == 2)
+    if (menu == 2) {
+        const bool onSelect = canImportDrop() && !gCourse.active();
+        const auto key = onSelect ? chartPlayOptionsKey(index) : std::wstring{};
+        const bool saved = bms::loadChartPlayOptions(chartPlayOptionsFile(), key).has_value();
         return {{L"채보 미리보기", topMenuChartPreview, index >= 0}, {L"채보 상세 정보 보기", topMenuChartDetails, index >= 0},
-            {L"곡 메모", topMenuSongMemo, gSongMemoOpen || (index >= 0 && !gShowingResult), true, gSongMemoOpen}};
+            {L"곡 메모", topMenuSongMemo, gSongMemoOpen || (index >= 0 && !gShowingResult), true, gSongMemoOpen},
+            {L"플레이 옵션 저장", topMenuSaveOptions, !key.empty(), true}, {L"플레이 옵션 불러오기", topMenuLoadOptions, saved}};
+    }
     gTopMenuFolder = index >= 0
         ? gCharts[static_cast<std::size_t>(index)].path.parent_path() : std::filesystem::path{};
     gTopMenuDocument = gTopMenuFolder.empty() ? std::filesystem::path{} : soluthm::findSongDocument(gTopMenuFolder);
@@ -160,6 +167,10 @@ void runTopMenuCommand(int command) {
         if(canImportDrop()&&!gCourse.active())openPlayEditor(command==topMenuCourse);
     } else if (command == topMenuIntegrity || command == topMenuDuplicates) {
         if (canImportDrop() && !gCourse.active() && !gCharts.empty()) openLibraryTool(command == topMenuDuplicates);
+    } else if (command == topMenuSaveOptions || command == topMenuLoadOptions) {
+        if (!canImportDrop() || gCourse.active()) return;
+        if (command == topMenuSaveOptions) saveSelectedPlayOptions();
+        else loadSelectedPlayOptions();
     } else if (command == topMenuQuit) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
     } else if (command == topMenuImportPackages) {

@@ -54,6 +54,10 @@ To change key bindings or audio levels, use **SETTINGS > INPUT** or **SETTINGS >
 
 Under **SETTINGS > GAMEPLAY**, **BPM Guide** marks upcoming BPM changes and STOPs. Practice always shows the guide, and courses disable it. On charts with BPM changes, using the guide excludes the run from records and replays. **Show Hidden Notes** and **Mark Processed Notes** let you see hidden keysound notes and already judged tap notes before they reach the judgment line.
 
+## Per-chart play options
+
+On song select, the **채보 (Chart)** menu saves the current play options for the selected chart and loads them again. A chart has one slot: saving replaces it. It holds the gauge (with gauge auto shift), lane, DP and auto scratch options, the scroll speed (hi-speed fix, speed and green number), lane cover and hidden cover. Options are applied only when you load them; F7 options such as NO MINE and LEGACY NOTE are not included.
+
 ## Library tools
 
 The **도구 (Tools)** menu of the top menu bar works on the whole song library from song select.

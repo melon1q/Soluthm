@@ -60,6 +60,12 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"#RANDOM 분기", L"#RANDOM Branch", L"#RANDOM分岐"}, {L"#SWITCH 분기", L"#SWITCH Branch", L"#SWITCH分岐"},
     {L"판정 변화", L"Judge Change", L"判定変化"}, {L"첫 지뢰", L"First Mine", L"最初の地雷"},
     {L"노트/초", L" notes/s", L"ノーツ/秒"}, {L"초", L"s", L"秒"}, {L"마디", L"Bar", L"小節"},
+    // Per-chart play options
+    {L"플레이 옵션 저장", L"Save Play Options", L"プレイオプションを保存"},
+    {L"플레이 옵션 불러오기", L"Load Play Options", L"プレイオプションを読み込む"},
+    {L"플레이 옵션을 저장했습니다.", L"Play options saved.", L"プレイオプションを保存しました。"},
+    {L"플레이 옵션을 저장하지 못했습니다.", L"Could not save the play options.", L"プレイオプションを保存できませんでした。"},
+    {L"플레이 옵션을 불러왔습니다.", L"Play options loaded.", L"プレイオプションを読み込みました。"},
     // Tools menu
     {L"도구", L"Tools", L"ツール"},
     {L"BMS 무결성 검사", L"BMS Integrity Check", L"BMS整合性チェック"},
