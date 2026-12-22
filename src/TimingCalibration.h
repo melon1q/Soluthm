@@ -1,4 +1,6 @@
 #pragma once
+#include "TimingOffsets.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -65,7 +67,6 @@ public:
     static constexpr double deadbandMs = 3.0;
     static constexpr int maxStepMs = 2;
     static constexpr int updateInterval = 20;
-    static constexpr int limitMs = 100;
     void reset() noexcept { estimator_.clear(); sinceUpdate_ = 0; }
     void feed(double rawMs) noexcept { estimator_.add(rawMs); ++sinceUpdate_; }
     size_t samples() const noexcept { return estimator_.size(); }
@@ -77,20 +78,37 @@ public:
         if (!target) return currentMs;
         const int diff = *target - currentMs;
         const int delta = std::clamp(static_cast<int>(std::lround(diff * 0.5)), -maxStepMs, maxStepMs);
-        return std::clamp(currentMs + (delta ? delta : (diff > 0 ? 1 : -1)), -limitMs, limitMs);
+        return clampOffsetMs(currentMs + delta, TimingOffsets::judgeLimitMs);
     }
     // Full-correction target (rounded ms) when the bias is persistent and larger than the deadband.
     std::optional<int> suggestion(int currentMs) const noexcept {
-        const auto t = estimator_.estimate(); const auto h = estimator_.halves();
-        if (!t || !h) return std::nullopt;
-        const double diff = *t - currentMs;
-        if (std::abs(diff) < deadbandMs) return std::nullopt;
-        const double older = h->first - currentMs, newer = h->second - currentMs;
-        if (std::abs(older) < deadbandMs || std::abs(newer) < deadbandMs || (older > 0) != (diff > 0) || (newer > 0) != (diff > 0))
-            return std::nullopt;
-        return std::clamp(static_cast<int>(std::lround(*t)), -limitMs, limitMs);
+        const auto delta = correction(currentMs);
+        if (!delta) return std::nullopt;
+        const int target = clampOffsetMs(currentMs + *delta, TimingOffsets::judgeLimitMs);
+        return target == currentMs ? std::nullopt : std::optional{target};
+    }
+
+    // Each field is an independent alternative. Apply only the field the player selects.
+    TimingOffsets resultTargets(const TimingOffsets& current) const noexcept {
+        const int delta = correction(current.judgeMs).value_or(0);
+        // A and J delay judgement. D advances the notes, so a player following them presses earlier.
+        return {
+            clampOffsetMs(current.audioMs + delta),
+            clampOffsetMs(current.displayMs + delta),
+            clampOffsetMs(current.judgeMs + delta, TimingOffsets::judgeLimitMs)
+        };
     }
 private:
+    std::optional<int> correction(int judgeMs) const noexcept {
+        const auto t = estimator_.estimate(); const auto h = estimator_.halves();
+        if (!t || !h) return std::nullopt;
+        const double diff = *t - judgeMs;
+        if (std::abs(diff) < deadbandMs) return std::nullopt;
+        const double older = h->first - judgeMs, newer = h->second - judgeMs;
+        if (std::abs(older) < deadbandMs || std::abs(newer) < deadbandMs || (older > 0) != (diff > 0) || (newer > 0) != (diff > 0))
+            return std::nullopt;
+        return static_cast<int>(std::lround(*t)) - judgeMs;
+    }
     BiasEstimator estimator_;
     int sinceUpdate_{};
 };

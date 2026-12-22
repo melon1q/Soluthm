@@ -203,6 +203,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #pragma comment(lib, "dwmapi.lib")
 
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 namespace {
 void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
@@ -1396,7 +1397,6 @@ double judgePlayhead() {return gReplayClock?gReplayClock->judge:bms::judgeSecond
 bms::AutoJudgeAdjuster gAutoJudge;
 int gAutoJudgeMode{bms::AutoJudgeAdjuster::Suggest};
 bool gAutoJudgeUsedThisPlay{};
-int gAutoJudgeSuggestion{};
 bool gAutoJudgePending{};
 
 // What a practice run changes in a chart.

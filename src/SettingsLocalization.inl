@@ -278,7 +278,7 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"자동 판정 보정", "Auto Judgment Calibration", "自動判定補正"},
     {"곡 종료 후 제안", "Suggest After Song", "曲終了後に提案"},
     {"실시간", "Live", "リアルタイム"},
-    {"FAST/SLOW 경향을 분석해 판정 타이밍만 조정합니다(화면·소리는 그대로). 실시간은 곡 중 2ms 이내로 천천히 이동하며, 연습 모드·스크래치·BAD 이하 판정은 분석에서 제외됩니다.", "Adjusts judgment timing based on FAST and SLOW hits. Live mode shifts timing gradually by up to 2 ms during play. Practice, scratches and BAD or lower judgments are excluded.", "FAST/SLOWの傾向から判定タイミングだけを調整します。リアルタイムでは曲中に最大2msまで徐々に補正します。練習・スクラッチ・BAD以下は集計対象外です。"},
+    {"FAST/SLOW 경향을 분석합니다. 곡 종료 후 제안은 결과 화면을 나갈 때 오디오 지연·노트 표시·판정 시점 중 하나를 선택합니다. 실시간은 판정 시점만 한 번에 최대 2ms씩 조정합니다. 연습 모드·스크래치·BAD 이하 판정은 분석에서 제외됩니다.", "Analyzes FAST and SLOW hits. In Suggest After Song, choose one of audio delay, note display or judgment timing when leaving the results. Live mode adjusts judgment timing in steps of up to 2 ms. Practice, scratches and BAD or lower judgments are excluded.", "FAST/SLOWの傾向を分析します。曲終了後に提案するモードでは、リザルトを閉じるときに音声遅延・ノーツ表示・判定タイミングのいずれかを選びます。リアルタイムでは判定タイミングを1回につき最大2ms補正します。練習・スクラッチ・BAD以下は集計対象外です。"},
     {"출력 장치", "Audio Output", "音声出力"},
     {"WASAPI 출력 모드", "WASAPI Mode", "WASAPIモード"},
     {"공유", "Shared", "共有"},

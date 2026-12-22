@@ -60,6 +60,21 @@ int main() {
         // Already corrected: judge offset matches bias, so nothing to change (no feedback loop).
         require(!filled(12, 6, 100).suggestion(12), "no change once corrected");
 
+        // Result options are independent, and use the residual after the existing judge offset.
+        const bms::TimingOffsets current{40, -5, 4};
+        const auto lateTargets = filled(12, 0.1, 100).resultTargets(current);
+        require(lateTargets.audioMs == 48 && lateTargets.displayMs == 3 && lateTargets.judgeMs == 12,
+            "late result delays judgement or advances note display by the remaining 8 ms");
+        const auto earlyTargets = filled(-6, 0.1, 100).resultTargets(current);
+        require(earlyTargets.audioMs == 30 && earlyTargets.displayMs == -15 && earlyTargets.judgeMs == -6,
+            "early result reverses each correction");
+        const auto cappedTargets = filled(108, 0.1, 100).resultTargets({195, 25, 100});
+        require(cappedTargets.audioMs == 200 && cappedTargets.displayMs == 33 && cappedTargets.judgeMs == 100,
+            "saturation applies to each result option separately");
+        const auto stableTargets = filled(5, 0.1, 100).resultTargets(current);
+        require(stableTargets.audioMs == current.audioMs && stableTargets.displayMs == current.displayMs &&
+            stableTargets.judgeMs == current.judgeMs, "result options stay hidden inside the deadband");
+
         // Outliers (accidental presses) do not move the estimate much.
         bms::AutoJudgeAdjuster noisy = filled(8, 4, 90);
         for (int i = 0; i < 10; ++i) noisy.feed(i % 2 ? 180.0 : -170.0);

@@ -153,7 +153,7 @@
 <div class="description" id="help-text-note-display-offset">화면이 늦게 보이면 + 값을 올립니다. 노트 위치만 이동하며 판정은 바뀌지 않습니다.</div>
 <div class="row"><label for="judge-timing-offset">판정 시점 보정</label><div class="ctl"><input id="judge-timing-offset" type="range" min="-100" max="100" step="1" value="0" /><div id="judge-timing-offset-value" class="range-value">0 ms</div></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-auto-judge-mode">자동 판정 보정 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="auto-judge-mode" style="display:none"></select><div class="seg"><button id="auto-judge-mode:0">끔</button><button id="auto-judge-mode:1">곡 종료 후 제안</button><button id="auto-judge-mode:2">실시간</button></div></div></div>
-<div class="description" id="help-text-auto-judge-mode">FAST/SLOW 경향을 분석해 판정 타이밍만 조정합니다(화면·소리는 그대로). 실시간은 곡 중 2ms 이내로 천천히 이동하며, 연습 모드·스크래치·BAD 이하 판정은 분석에서 제외됩니다.</div>
+<div class="description" id="help-text-auto-judge-mode">FAST/SLOW 경향을 분석합니다. 곡 종료 후 제안은 결과 화면을 나갈 때 오디오 지연·노트 표시·판정 시점 중 하나를 선택합니다. 실시간은 판정 시점만 한 번에 최대 2ms씩 조정합니다. 연습 모드·스크래치·BAD 이하 판정은 분석에서 제외됩니다.</div>
 <h3>출력 장치</h3>
 <div class="row"><button class="help-toggle" id="help-toggle-audio-output">오디오 출력 방식 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="audio-output"></select></div></div>
 <div class="description" id="help-text-audio-output">독점 모드와 ASIO는 게임 중 지연 감소를 시도합니다. 다른 앱 소리가 중단될 수 있으며, 열 수 없으면 WASAPI 공유 모드로 전환합니다. ASIO는 플레이 중의 소리에만 적용되고, 버퍼 크기는 드라이버가 허용하는 값을 사용합니다.</div>

@@ -204,14 +204,53 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_PLAY_CHART_READY: acceptPlaybackChart(static_cast<std::uintptr_t>(wParam));return 0;
     case WM_AUTO_JUDGE_SUGGEST: {
-        const int current = gTimingOffsets.judgeMs, suggested = gAutoJudgeSuggestion;
-        const std::wstring text = L"이번 플레이의 FAST/SLOW 경향을 분석했습니다.\n\n판정 타이밍 보정을 " + std::to_wstring(current) +
-            L" ms에서 " + std::to_wstring(suggested) + L" ms로 바꾸면 편향이 줄어듭니다.\n적용할까요? (노트 표시 위치는 바뀌지 않습니다)";
-        if (MessageBoxW(gWindow, text.c_str(), L"자동 판정 타이밍 보정", MB_YESNO | MB_ICONQUESTION) == IDYES) {
-            gTimingOffsets.judgeMs = bms::clampOffsetMs(suggested, bms::TimingOffsets::judgeLimitMs);
+        if (gPlaying || gLoading || gShowingResult) return 0;
+        const auto targets = gAutoJudge.resultTargets(gTimingOffsets);
+        gAutoJudge.reset();
+        if (gAutoJudgeMode != bms::AutoJudgeAdjuster::Suggest) return 0;
+
+        struct OffsetChoice {
+            int bms::TimingOffsets::* field;
+            const wchar_t* name;
+            const wchar_t* description;
+        };
+        constexpr std::array choices{
+            OffsetChoice{&bms::TimingOffsets::judgeMs, L"판정 시점", L"판정 기준만 이동"},
+            OffsetChoice{&bms::TimingOffsets::audioMs, L"오디오 지연", L"오디오에 맞춰 판정·노트·BGA 기준을 함께 이동"},
+            OffsetChoice{&bms::TimingOffsets::displayMs, L"노트 표시", L"노트가 판정선에 닿는 시점만 이동"}
+        };
+        constexpr int firstButtonId = 100;
+        std::array<std::wstring, choices.size()> labels;
+        std::array<TASKDIALOG_BUTTON, choices.size()> buttons{};
+        UINT count = 0;
+        for (size_t i = 0; i < choices.size(); ++i) {
+            const auto& choice = choices[i];
+            const int current = gTimingOffsets.*choice.field, target = targets.*choice.field;
+            if (current == target) continue;
+            labels[i] = std::wstring(choice.name) + L" · " + std::to_wstring(current) + L" → " +
+                std::to_wstring(target) + L" ms\n" + choice.description;
+            buttons[count++] = {firstButtonId + static_cast<int>(i), labels[i].c_str()};
+        }
+        if (!count) return 0;
+
+        TASKDIALOGCONFIG dialog{};
+        dialog.cbSize = sizeof(dialog);
+        dialog.hwndParent = gWindow;
+        dialog.dwFlags = TDF_USE_COMMAND_LINKS | TDF_POSITION_RELATIVE_TO_WINDOW;
+        dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+        dialog.pszWindowTitle = L"자동 판정 보정";
+        dialog.pszMainInstruction = L"보정할 오프셋을 선택하세요.";
+        dialog.pszContent = L"이번 플레이의 FAST/SLOW 경향을 바탕으로 계산한 값입니다.";
+        dialog.cButtons = count;
+        dialog.pButtons = buttons.data();
+        dialog.nDefaultButton = IDCANCEL;
+        int selected{};
+        if (SUCCEEDED(TaskDialogIndirect(&dialog, &selected, nullptr, nullptr)) &&
+            selected >= firstButtonId && selected < firstButtonId + static_cast<int>(choices.size())) {
+            const auto field = choices[static_cast<size_t>(selected - firstButtonId)].field;
+            gTimingOffsets.*field = targets.*field;
             saveDisplaySettings();
         }
-        gAutoJudge.reset();
         return 0;
     }
     case WM_LOAD_FINISHED:

@@ -161,12 +161,8 @@ void finishPlayback() {
     loadLr2Result();
 #endif
     if (gAutoJudgeUsedThisPlay) {saveDisplaySettings(); gAutoJudgeUsedThisPlay = false;} // realtime mode moved the offset
-    if (gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled && !gNoInputBenchmark && !gAutoplay && !replaying()) {
-        if (const auto suggestion = gAutoJudge.suggestion(gTimingOffsets.judgeMs)) {
-            gAutoJudgeSuggestion = *suggestion;
-            gAutoJudgePending = true; // asked when the player leaves the result screen
-        }
-    }
+    gAutoJudgePending = gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled &&
+        !gNoInputBenchmark && !gAutoplay && !replaying();
     // Automatic IR submission on a new record compares with the record saved before this play.
     bool beatRecord = false;
     if (gIrResult && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
