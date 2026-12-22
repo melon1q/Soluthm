@@ -597,6 +597,7 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
     auto* state = reinterpret_cast<IrDialog*>(GetWindowLongPtrW(dialog, DWLP_USER));
     switch (message) {
     case WM_INITDIALOG: {
+        themeUtility(dialog);
         state = reinterpret_cast<IrDialog*>(lParam);
         SetDlgItemTextW(dialog, IDC_IR_CHART, state->title.c_str());
         SendDlgItemMessageW(dialog, IDC_IR_ADDRESS, EM_SETLIMITTEXT, 1023, 0);

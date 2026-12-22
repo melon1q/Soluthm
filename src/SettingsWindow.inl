@@ -1,11 +1,11 @@
 LRESULT CALLBACK settingsBodyProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_COMMAND: case WM_NOTIFY: case WM_HSCROLL: case WM_DRAWITEM: case WM_MEASUREITEM:
-    case WM_CTLCOLORSTATIC: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORBTN: case WM_MOUSEWHEEL:
+    case WM_CTLCOLOREDIT: case WM_CTLCOLORSTATIC: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORBTN: case WM_MOUSEWHEEL:
         return SendMessageW(GetParent(window), message, wParam, lParam);
     case WM_ERASEBKGND: {
         RECT client{}; GetClientRect(window, &client);
-        FillRect(reinterpret_cast<HDC>(wParam), &client, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        FillRect(reinterpret_cast<HDC>(wParam), &client, uiBrush());
         return 1;
     }
     }
@@ -172,6 +172,20 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
+        if(wParam==ID_WINDOW_THEME){
+            const bool light=lParam!=0;
+            if(!WritePrivateProfileStringW(L"SettingsWindow",L"LightTheme",light?L"1":L"0",gSettingsFile.c_str())){
+                setBindingStatus(L"테마 설정을 저장할 수 없습니다.");
+                return 0;
+            }
+            gLightUi=light;
+            themeUtility(window);
+            SendDlgItemMessageW(gSettingsBody,ID_WINDOW_THEME,CB_SETCURSEL,light,0);
+            syncRmlSettingsState();
+            InvalidateRect(gWindow,nullptr,FALSE);
+            repaintThemedPopups();
+            return 0;
+        }
         if(wParam==ID_SETTINGS_SEARCH){
             if(!gCapturingBindings)searchSettings();
             return 0;
@@ -508,6 +522,9 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             ID_DISCORD_PRESENCE, 24, 134, 690, 32);
         settingsControl(window, L"BUTTON", L"안내창 다시 보기", WS_TABSTOP | BS_PUSHBUTTON,
             ID_SHOW_WELCOME, 24, 174, 180, 32);
+        auto themeChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_WINDOW_THEME,220,174,180,122);
+        for(auto label:{L"다크 모드",L"라이트 모드"})SendMessageW(themeChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+        SendMessageW(themeChoice,CB_SETCURSEL,gLightUi,0);
         heading(L"시스템 자원 사용량", 24, 520, 710);
         gResourceUsageChoice = settingsControl(window, L"BUTTON", L"시스템 자원 사용량 보기", WS_TABSTOP | BS_AUTOCHECKBOX,
             ID_RESOURCE_USAGE, 24, 556, 420, 32);
@@ -586,12 +603,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             const int category = item->CtlID == customRandomTabId ? customRandomSettingsCategory :
                 static_cast<int>(item->CtlID - ID_CATEGORY_BASE);
             const bool selected = category == gSettingsCategory;
-            fillRect(item->hDC, item->rcItem, selected ? RGB(34, 57, 79) : RGB(25, 32, 43));
+            fillRect(item->hDC, item->rcItem, selected ? RGB(34, 57, 79) : uiBackground());
             HBRUSH border = CreateSolidBrush(selected ? RGB(56, 189, 248) : RGB(68, 78, 92));
             FrameRect(item->hDC, &item->rcItem, border);
             DeleteObject(border);
             SetBkMode(item->hDC, TRANSPARENT);
-            SetTextColor(item->hDC, selected ? RGB(248, 250, 252) : RGB(188, 199, 214));
+            SetTextColor(item->hDC, selected ? RGB(248, 250, 252) : uiForeground());
             HFONT oldFont = static_cast<HFONT>(SelectObject(item->hDC, gSmallFont));
             wchar_t label[32]{};
             GetWindowTextW(item->hwndItem, label, static_cast<int>(std::size(label)));
@@ -603,10 +620,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if (item->CtlID >= ID_COLOR_BASE && item->CtlID < ID_COLOR_BASE + 8 && item->itemID < 2) {
             const auto& color = gPalette[noteColors(item->CtlID - ID_COLOR_BASE)[item->itemID]];
-            fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(34, 57, 79) : RGB(25, 32, 43));
+            fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(34, 57, 79) : uiBackground());
             RECT swatch{ item->rcItem.left + 8, item->rcItem.top + 4, item->rcItem.left + 66, item->rcItem.bottom - 4 };
             fillRect(item->hDC, swatch, color.color);
-            drawText(item->hDC, color.name, item->rcItem.left + 80, item->rcItem.top + 3, RGB(241, 245, 249), gSmallFont);
+            drawText(item->hDC, color.name, item->rcItem.left + 80, item->rcItem.top + 3,
+                (item->itemState & ODS_SELECTED) ? RGB(248, 250, 252) : uiForeground(), gSmallFont);
             if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
             return TRUE;
         }
@@ -631,14 +649,18 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_CTLCOLORLISTBOX:
     case WM_CTLCOLORBTN: {
         HDC dc = reinterpret_cast<HDC>(wParam);
-        SetTextColor(dc, RGB(218, 228, 240));
-        SetBkColor(dc, RGB(0, 0, 0));
-        return reinterpret_cast<LRESULT>(GetStockObject(BLACK_BRUSH));
+        SetTextColor(dc, uiForeground());
+        SetBkColor(dc, uiBackground());
+        return reinterpret_cast<LRESULT>(uiBrush());
     }
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         if (lParam && (HIWORD(wParam) == BN_CLICKED || HIWORD(wParam) == CBN_SELCHANGE))
             gAudio.triggerEffect(L"click");
+        if(id==ID_WINDOW_THEME&&HIWORD(wParam)==CBN_SELCHANGE){
+            PostMessageW(window,WM_RML_SETTINGS_ACTION,ID_WINDOW_THEME,SendMessageW(reinterpret_cast<HWND>(lParam),CB_GETCURSEL,0,0));
+            return 0;
+        }
         if (id == customRandomTabId) {
             selectSettingsCategory(customRandomSettingsCategory);
             return 0;
@@ -731,7 +753,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(window, &ps);
-        drawText(dc, L"설정", 24, 18, RGB(125, 211, 252), gFont);
+        drawText(dc, L"설정", 24, 18, uiForeground(), gFont);
         EndPaint(window, &ps);
         return 0;
     }
@@ -798,8 +820,7 @@ void openSettings() {
         settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS     Ctrl+F  검색 · 기본값 복원",
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr); }
     if (!settings) return;
-    const BOOL darkCaption = TRUE;
-    DwmSetWindowAttribute(settings, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkCaption, sizeof(darkCaption));
+    themeUtility(settings);
     if (gPlaying && !gPracticeStandby) pausePlayback();
     if (!gSettingsPreviewOverlay) {
         DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

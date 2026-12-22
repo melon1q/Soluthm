@@ -515,6 +515,7 @@ void openSkinSelectPopup() {
         MessageBoxW(gWindow, (L"스킨 선택 화면을 열지 못했습니다.\n" + error).c_str(), L"Soluthm", MB_ICONWARNING);
         return;
     }
+    gSkinSelectPage.setClass("shell","light",gLightUi);
     gSkinSelectPage.forwardKeys({VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_PRIOR, VK_NEXT});
     // Open on the screen the player is looking at: the select skin.
     gSkinSelectSlot = 0; gSkinSelectRow = -1; gSkinSelectTheme = -1; gSkinSelectStatus.clear();

@@ -178,6 +178,7 @@ INT_PTR CALLBACK dialogProc(HWND dialog,UINT msg,WPARAM w,LPARAM l) {
         AdjustWindowRect(&r,DWORD(GetWindowLongPtrW(dialog,GWL_STYLE)),FALSE);
         SetWindowPos(dialog,nullptr,0,0,r.right-r.left,r.bottom-r.top,SWP_NOMOVE|SWP_NOZORDER);
         if(ed.course)courseControls(ed);else ed.rules();
+        themeUtility(dialog);
         return TRUE;
     }
     auto ptr=reinterpret_cast<Editor*>(GetWindowLongPtrW(dialog,DWLP_USER));

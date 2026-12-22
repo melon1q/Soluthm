@@ -1,8 +1,15 @@
 /* Soluthm skin select screen. Laid out like beatoraja's: screens on the left, the preview with
    arrows in the middle, the skin's options below. Rows are filled and shown by SkinSelectScreen.inl. */
 head, title, link, style, script { display: none; }
-body { margin: 0; width: 100%; height: 100%; background-color: #000000; color: #e8e8e5; font-family: Bms UI; font-size: 16px; }
+body { margin: 0; width: 100%; height: 100%; background-color: #222222; color: #e8e8e5; font-family: Bms UI; font-size: 16px; }
 div { display: block; }
+#shell.light { background-color: #fafafa; color: #222222; }
+#shell.light .value-box { color: #f0f0f0; }
+#shell.light #footer, #shell.light #skin-author { color: #515961; }
+#shell.light .arrow { color: #222222; }
+#shell.light .arrow:hover { color: #2a6cab; }
+#shell.light scrollbarvertical slidertrack { background-color: #e0e3e6; }
+#shell.light #status { color: #805013; }
 #shell { display: flex; flex-direction: row; width: 100%; height: 100%; }
 #screens { width: 23%; padding-top: 4%; overflow-y: auto; }
 .group { margin-bottom: 4%; }

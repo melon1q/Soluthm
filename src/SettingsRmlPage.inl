@@ -105,6 +105,9 @@ void refreshAllNativeSettings() {
 }
 void syncRmlSettingsState(const std::wstring& status = L"") {
     if (!gRmlSettingsPage.window()) return;
+    gRmlSettingsPage.setClass("settings-shell","light",gLightUi);
+    gRmlSettingsPage.setClass("theme-dark","on",!gLightUi);
+    gRmlSettingsPage.setClass("theme-light","on",gLightUi);
     syncLibrarySettings();
     const int nominal=int(std::lround(gWindowHeight*2.0/3.0));
     gRmlSettingsPage.setRange("judge-position",40-nominal,std::max(40,gWindowHeight-112)-nominal);
@@ -182,6 +185,10 @@ bool showRmlSettingsPage() {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(root / L"settings.rcss", ec)) throw std::runtime_error("Missing settings.rcss");
             const auto changed = [](const std::string& rawId, const std::string& rawValue) {
+                if(rawId=="theme-dark"||rawId=="theme-light"){
+                    PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,ID_WINDOW_THEME,rawId=="theme-light");
+                    return;
+                }
                 if(rawId=="settings-search"){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,ID_SETTINGS_SEARCH,0);return;}
                 if (rawId == "settings-language") {
                     if (rawValue.size() == 1 && rawValue[0] >= '0' && rawValue[0] <= '3')

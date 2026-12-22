@@ -93,10 +93,10 @@ int layoutChartInfo(HDC dc, int width, bool draw) {
         for (const auto& section : list) {
             SelectObject(dc, gFont);
             RECT title{left, top, left + sectionWidth, top + ui(28)};
-            SetTextColor(dc, RGB(255, 255, 255));
+            SetTextColor(dc, uiForeground());
             if (draw) {
                 DrawTextW(dc, section.title.c_str(), -1, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                fillRect(dc, {left, title.bottom + ui(2), left + sectionWidth, title.bottom + ui(3)}, RGB(0x3a, 0x3a, 0x3a));
+                fillRect(dc, {left, title.bottom + ui(2), left + sectionWidth, title.bottom + ui(3)}, uiBorder());
             }
             top = title.bottom + ui(8);
             SelectObject(dc, gSmallFont);
@@ -107,9 +107,9 @@ int layoutChartInfo(HDC dc, int width, bool draw) {
                 value.right = left + sectionWidth;
                 if (draw) {
                     RECT label{left, top, left + labelWidth, value.bottom};
-                    SetTextColor(dc, RGB(150, 150, 150));
+                    SetTextColor(dc, uiMuted());
                     DrawTextW(dc, row.label.c_str(), -1, &label, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-                    SetTextColor(dc, RGB(218, 228, 240));
+                    SetTextColor(dc, uiForeground());
                     DrawTextW(dc, row.value.c_str(), -1, &value, format);
                 }
                 top = value.bottom + ui(5);
@@ -150,7 +150,7 @@ LRESULT CALLBACK chartInfoProc(HWND window, UINT message, WPARAM wParam, LPARAM 
         const HDC dc = BeginPaint(window, &paint);
         RECT client{};
         GetClientRect(window, &client);
-        fillRect(dc, client, RGB(0x22, 0x22, 0x22));
+        fillRect(dc, client, uiBackground());
         SetBkMode(dc, TRANSPARENT);
         const HGDIOBJ previous = SelectObject(dc, gFont);
         layoutChartInfo(dc, client.right, true);
@@ -190,8 +190,7 @@ void createChartWindow(const wchar_t* className, WNDPROC procedure, const std::w
     gChartWindow = CreateWindowExW(extended, className, title.c_str(), style, x, y, width, height,
         gWindow, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!gChartWindow) return;
-    const BOOL darkCaption = TRUE;
-    DwmSetWindowAttribute(gChartWindow, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkCaption, sizeof(darkCaption));
+    themeCaption(gChartWindow);
     EnableWindow(gWindow, FALSE);
     ShowWindow(gChartWindow, SW_SHOW);
     SetFocus(gChartWindow);

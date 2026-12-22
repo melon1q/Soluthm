@@ -116,6 +116,7 @@ INT_PTR CALLBACK proc(HWND dialog,UINT msg,WPARAM w,LPARAM l){
         ui.button(restore,L"선택 항목 기본값 복원",16,400,200);
         ui.button(IDOK,L"설정 페이지 열기",282,400,174);
         ui.button(IDCANCEL,L"닫기",464,400,110);
+        themeUtility(dialog,true);
         update(ui);
         return TRUE;
     }

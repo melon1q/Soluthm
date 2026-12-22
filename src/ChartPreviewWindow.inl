@@ -340,7 +340,7 @@ void paintChartPreview(HDC dc, const ChartPreviewLayout& layout) {
     const auto& preview = gChartPreview;
     const double low = preview.scroll - 1, high = preview.scroll + layout.viewBeats + 1;
     const int left = layout.lanesLeft, right = layout.lanesRight;
-    fillRect(dc, layout.client, RGB(0x22, 0x22, 0x22));
+    fillRect(dc, layout.client, uiBackground());
     SetBkMode(dc, TRANSPARENT);
     SelectObject(dc, gSmallFont);
     const auto laneRect = [&](const ChartPreview::Lane& lane, int top, int bottom) {
@@ -366,7 +366,7 @@ void paintChartPreview(HDC dc, const ChartPreviewLayout& layout) {
         const int y = layout.y(*bar);
         fillRect(dc, {left - ui(6), y, right, y + 1}, RGB(150, 150, 150));
         RECT label{0, y - ui(20), left - ui(8), y + ui(2)};
-        SetTextColor(dc, RGB(150, 150, 150));
+        SetTextColor(dc, uiMuted());
         DrawTextW(dc, std::to_wstring(bar - preview.bars.begin()).c_str(), -1, &label, DT_RIGHT | DT_BOTTOM | DT_SINGLELINE);
     }
 
@@ -380,7 +380,8 @@ void paintChartPreview(HDC dc, const ChartPreviewLayout& layout) {
         const int bottom = std::min(y + ui(9), free);
         if (y - bottom > ui(70)) continue;
         RECT label{right + ui(12), bottom - ui(18), layout.chart.right - ui(4), bottom};
-        SetTextColor(dc, mark->color);
+        // The pastel marks are too pale to read as text on the light background.
+        SetTextColor(dc, gLightUi ? RGB(GetRValue(mark->color) / 2, GetGValue(mark->color) / 2, GetBValue(mark->color) / 2) : mark->color);
         DrawTextW(dc, mark->text.c_str(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         free = bottom - ui(18);
     }
@@ -408,17 +409,17 @@ void paintChartPreview(HDC dc, const ChartPreviewLayout& layout) {
         for (const double beat : {preview.flashBeat, preview.flashEnd})
             fillRect(dc, {left - ui(6), layout.y(beat) - 1, right, layout.y(beat) + 1}, previewFlashColor);
 
-    fillRect(dc, {layout.chartBar.left, 0, layout.client.right, layout.client.bottom}, RGB(0x22, 0x22, 0x22));
+    fillRect(dc, {layout.chartBar.left, 0, layout.client.right, layout.client.bottom}, uiBackground());
     for (std::size_t i = static_cast<std::size_t>(preview.panelScroll / layout.buttonHeight); i < preview.buttons.size(); ++i) {
         RECT box = layout.button(i);
         if (box.top >= layout.client.bottom) break;
         const auto& button = preview.buttons[i];
-        fillRect(dc, box, static_cast<int>(i) == preview.hover ? RGB(0x48, 0x48, 0x48) : RGB(0x30, 0x30, 0x30));
-        SetTextColor(dc, RGB(218, 228, 240));
+        fillRect(dc, box, static_cast<int>(i) == preview.hover ? (gLightUi ? uiHover() : RGB(0x48, 0x48, 0x48)) : uiButton());
+        SetTextColor(dc, uiForeground());
         if (button.branch >= 0) {
             const auto& branch = preview.branches[static_cast<std::size_t>(button.branch)];
             RECT step{box.right - ui(96), box.top, box.right, box.bottom};
-            fillRect(dc, {step.left, step.top, step.left + 1, step.bottom}, RGB(0x22, 0x22, 0x22));
+            fillRect(dc, {step.left, step.top, step.left + 1, step.bottom}, uiBackground());
             const auto state = std::to_wstring(branch.selected) + L"/" + std::to_wstring(branch.choices);
             DrawTextW(dc, state.c_str(), -1, &step, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             RECT arrow{step.left + ui(6), step.top, step.right - ui(6), step.bottom};
@@ -432,18 +433,18 @@ void paintChartPreview(HDC dc, const ChartPreviewLayout& layout) {
     }
     for (const RECT& thumb : {layout.chartThumb(), layout.panelThumb()})
         if (!IsRectEmpty(&thumb)) fillRect(dc, thumb, RGB(0x60, 0x60, 0x60));
-    fillRect(dc, {layout.panel.left, 0, layout.client.right, layout.panel.top}, RGB(34, 34, 34));
+    fillRect(dc, {layout.panel.left, 0, layout.client.right, layout.panel.top}, uiBackground());
     const bool canPractice = preview.practiceAnchor >= 0 && !gCourse.active();
     RECT hint{layout.panel.left + ui(8), 0, layout.panel.right, ui(29)};
     const auto text = gCourse.active() ? chartUiText(L"코스 종료 후 구간 연습 가능") : preview.practiceAnchor < 0
         ? chartUiText(L"레인에서 마디를 드래그하세요")
         : chartUiText(L"마디") + L" " + std::to_wstring(std::min(preview.practiceAnchor, preview.practiceEdge)) +
           L" – " + std::to_wstring(std::max(preview.practiceAnchor, preview.practiceEdge));
-    SetTextColor(dc, RGB(218, 228, 240));
+    SetTextColor(dc, uiForeground());
     DrawTextW(dc, text.c_str(), -1, &hint, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     RECT practice = layout.practiceButton();
-    fillRect(dc, practice, canPractice ? RGB(40, 90, 103) : RGB(51, 51, 51));
-    SetTextColor(dc, canPractice ? RGB(240, 250, 255) : RGB(155, 155, 155));
+    fillRect(dc, practice, canPractice ? RGB(40, 90, 103) : uiButton());
+    SetTextColor(dc, canPractice ? RGB(240, 250, 255) : uiMuted());
     DrawTextW(dc, chartUiText(L"이 구간 연습 (Enter)").c_str(), -1, &practice, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 }
 

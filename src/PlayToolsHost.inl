@@ -10,6 +10,7 @@ INT_PTR CALLBACK playToolsDialog(HWND w,UINT msg,WPARAM wp,LPARAM) {
         for(auto p=keys;*p;p+=wcslen(p)+1)SendDlgItemMessageW(w,3109,CB_ADDSTRING,0,LPARAM(p));
     };
     if(msg==WM_INITDIALOG){
+        themeUtility(w);
         put(3101,std::to_wstring(gGreenTarget));
         CheckDlgButton(w,3102,gNormalizePlay);
         CheckDlgButton(w,3103,gNormalizePreview);

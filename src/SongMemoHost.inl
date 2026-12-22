@@ -3,8 +3,6 @@
 // up and follows the selection. An owned popup like the menu bar, because the game's DirectComposition visual
 // would cover a child window. Unlike the bar it takes the keyboard, so PlayerLoop hands its messages past every
 // game shortcut.
-constexpr COLORREF songMemoBackground = RGB(0x22, 0x22, 0x22);
-constexpr COLORREF songMemoTextColor = RGB(218, 228, 240);
 constexpr std::size_t songMemoDraftLimit = 32;
 
 bms::SongMemoStore gSongMemos;
@@ -12,7 +10,6 @@ bool gSongMemosLoaded = false;
 HWND gSongMemoEdit{};
 HFONT gSongMemoFont{}, gSongMemoIconFont{};
 int gSongMemoFontHeight{};
-HBRUSH gSongMemoBrush{};
 std::wstring gSongMemoSong;                 // the song shown (the path of its first chart), or empty
 std::set<std::string> gSongMemoKeys;        // every key of its charts
 std::vector<std::string> gSongMemoPostKeys; // what a post records, the chart under the cursor first
@@ -190,14 +187,14 @@ void removeSongMemo(std::uint64_t id) {
 }
 
 void paintSongMemo(HDC dc, const RECT& client) {
-    fillRect(dc, client, songMemoBackground);
+    fillRect(dc, client, uiBackground());
     SetBkMode(dc, TRANSPARENT);
     const HGDIOBJ previous = SelectObject(dc, gSongMemoIconFont);
     RECT button = songMemoButtonRect();
-    SetTextColor(dc, GetWindowTextLengthW(gSongMemoEdit) ? songMemoTextColor : RGB(110, 110, 110));
+    SetTextColor(dc, GetWindowTextLengthW(gSongMemoEdit) ? uiForeground() : RGB(110, 110, 110));
     DrawTextW(dc, L"\xE70F", -1, &button, DT_CENTER | DT_VCENTER | DT_SINGLELINE); // the pencil
     const int pad = songMemoPadding(), left = pad, right = client.right - pad;
-    fillRect(dc, {left, gSongMemoDivider, right, gSongMemoDivider + 1}, RGB(0x3a, 0x3a, 0x3a));
+    fillRect(dc, {left, gSongMemoDivider, right, gSongMemoDivider + 1}, uiBorder());
 
     SelectObject(dc, gSongMemoFont);
     constexpr UINT format = DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_EXPANDTABS | DT_NOPREFIX;
@@ -221,7 +218,7 @@ void paintSongMemo(HDC dc, const RECT& client) {
     if (!gSongMemos.readable()) {
         const auto text = chartUiText(L"메모 파일을 읽을 수 없습니다.");
         RECT message{left, top, right, client.bottom};
-        SetTextColor(dc, RGB(150, 150, 150));
+        SetTextColor(dc, uiMuted());
         DrawTextW(dc, text.c_str(), -1, &message, format);
     }
     for (std::size_t i = 0; i < memos.size(); ++i) {
@@ -229,10 +226,10 @@ void paintSongMemo(HDC dc, const RECT& client) {
         if (bottom > listTop && top < client.bottom) {
             const std::wstring date(memos[i]->time.begin(), memos[i]->time.begin() + 10);
             RECT title{left, top, right, top + line};
-            SetTextColor(dc, RGB(150, 150, 150));
+            SetTextColor(dc, uiMuted());
             DrawTextW(dc, date.c_str(), -1, &title, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
             RECT body{left, top + line + ui(2), right, bottom};
-            SetTextColor(dc, songMemoTextColor);
+            SetTextColor(dc, uiForeground());
             DrawTextW(dc, memos[i]->text.c_str(), -1, &body, format);
             gSongMemoRows.push_back({RECT{0, top, client.right, bottom}, memos[i]->id});
         }
@@ -275,9 +272,9 @@ LRESULT CALLBACK songMemoProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     case WM_CTLCOLOREDIT: {
         const HDC dc = reinterpret_cast<HDC>(wParam);
-        SetTextColor(dc, songMemoTextColor);
-        SetBkColor(dc, songMemoBackground);
-        return reinterpret_cast<LRESULT>(gSongMemoBrush);
+        SetTextColor(dc, uiForeground());
+        SetBkColor(dc, uiBackground());
+        return reinterpret_cast<LRESULT>(uiBrush());
     }
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
@@ -340,9 +337,7 @@ LRESULT CALLBACK songMemoProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSongMemoSong.clear();
         if (gSongMemoFont) DeleteObject(gSongMemoFont);
         if (gSongMemoIconFont) DeleteObject(gSongMemoIconFont);
-        if (gSongMemoBrush) DeleteObject(gSongMemoBrush);
         gSongMemoFont = gSongMemoIconFont = nullptr;
-        gSongMemoBrush = nullptr;
         return 0;
     }
     return DefWindowProcW(window, message, wParam, lParam);
@@ -357,7 +352,6 @@ bool createSongMemoWindow() {
     type.lpszClassName = L"SoluthmSongMemo";
     RegisterClassW(&type); // fails harmlessly once registered
     DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    gSongMemoBrush = CreateSolidBrush(songMemoBackground);
     gSongMemoWindow = CreateWindowExW(WS_EX_TOOLWINDOW, type.lpszClassName, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 1, 1,
         gWindow, nullptr, type.hInstance, nullptr);
     if (!gSongMemoWindow) return false;
@@ -421,4 +415,10 @@ void toggleSongMemo() {
     releaseControls(); // the panel takes the keyboard
     SetForegroundWindow(gSongMemoWindow);
     SetFocus(gSongMemoEdit);
+}
+
+// The menu bar and the memo are owned popups, not children of the game window, so a new theme repaints them here.
+void repaintThemedPopups() {
+    for (HWND popup : {gTopMenuBarWindow, gSongMemoWindow})
+        if (popup) RedrawWindow(popup, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }

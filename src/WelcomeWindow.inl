@@ -1,12 +1,11 @@
 // Owned Welcome window available at startup and from system settings.
 int gSetupStep{};
 constexpr int welcomeWidth = 688, welcomeHeight = 492;
-constexpr COLORREF welcomeBackground = RGB(34, 34, 34);
 
 void paintWelcomeWindow(HWND window, HDC dc) {
     RECT client{};
     GetClientRect(window, &client);
-    const HBRUSH background = CreateSolidBrush(welcomeBackground);
+    const HBRUSH background = CreateSolidBrush(uiBackground());
     FillRect(dc, &client, background);
     DeleteObject(background);
 
@@ -30,7 +29,7 @@ void paintWelcomeWindow(HWND window, HDC dc) {
     const auto icon = reinterpret_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON),
         IMAGE_ICON, 40, 40, LR_SHARED));
     if (icon) DrawIconEx(dc, titleLeft, 40, icon, 40, 40, 0, nullptr, DI_NORMAL);
-    SetTextColor(dc, RGB(255, 255, 255));
+    SetTextColor(dc, uiForeground());
     RECT titleRect{titleLeft + 52, 40, welcomeWidth - 36, 80};
     DrawTextW(dc, title, -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
 
@@ -44,11 +43,11 @@ void paintWelcomeWindow(HWND window, HDC dc) {
     int y = 111;
     for (const auto& section : sections) {
         SelectObject(dc, labelFont);
-        SetTextColor(dc, RGB(248, 248, 248));
+        SetTextColor(dc, uiForeground());
         RECT label{42, y, welcomeWidth - 42, y + 24};
         DrawTextW(dc, section.label, -1, &label, DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, bodyFont);
-        SetTextColor(dc, RGB(216, 216, 216));
+        SetTextColor(dc, uiForeground());
         RECT text{42, y + 25, welcomeWidth - 42, y + 74};
         DrawTextW(dc, section.text, -1, &text, DT_WORDBREAK | DT_NOPREFIX);
         y += 80;
@@ -83,7 +82,7 @@ LRESULT CALLBACK welcomeWindowProc(HWND window, UINT message, WPARAM wParam, LPA
         if (item.CtlID != IDCANCEL) break;
         const bool pressed = (item.itemState & ODS_SELECTED) != 0;
         const bool focused = (item.itemState & (ODS_FOCUS | ODS_NOFOCUSRECT)) == ODS_FOCUS;
-        const HBRUSH brush = CreateSolidBrush(pressed ? RGB(62, 62, 62) : welcomeBackground);
+        const HBRUSH brush = CreateSolidBrush(pressed ? uiHover() : uiBackground());
         FillRect(item.hDC, &item.rcItem, brush);
         DeleteObject(brush);
         if (focused) {
@@ -93,7 +92,7 @@ LRESULT CALLBACK welcomeWindowProc(HWND window, UINT message, WPARAM wParam, LPA
         }
         const int x = (item.rcItem.left + item.rcItem.right) / 2;
         const int y = (item.rcItem.top + item.rcItem.bottom) / 2;
-        const auto oldPen = SelectObject(item.hDC, GetStockObject(WHITE_PEN));
+        const auto oldPen = SelectObject(item.hDC, GetStockObject(gLightUi?BLACK_PEN:WHITE_PEN));
         MoveToEx(item.hDC, x - 6, y - 6, nullptr); LineTo(item.hDC, x + 7, y + 7);
         MoveToEx(item.hDC, x + 6, y - 6, nullptr); LineTo(item.hDC, x - 7, y + 7);
         SelectObject(item.hDC, oldPen);
@@ -131,6 +130,7 @@ bool showWelcomeWindow(HWND owner) {
     }
     if (!window) return false;
 
+    themeUtility(window);
     const HWND previousFocus = GetFocus();
     EnableWindow(owner, FALSE);
     ShowWindow(window, SW_SHOW);

@@ -1,9 +1,19 @@
-/* Soluthm key config screen: black, key modes on the left like the skin select screen, and one row
+/* Soluthm key config screen: key modes on the left like the skin select screen, and one row
    per lane with its keyboard key and controller button in red. Click a red text, then press the key or
    button to map. Rows are filled and shown by KeyConfigScreen.inl. */
 head, title, link, style, script { display: none; }
-body { margin: 0; width: 100%; height: 100%; background-color: #000000; color: #e8e8e5; font-family: Bms UI; font-size: 16px; }
+body { margin: 0; width: 100%; height: 100%; background-color: #222222; color: #e8e8e5; font-family: Bms UI; font-size: 16px; }
 div { display: block; }
+#shell.light { background-color: #fafafa; color: #222222; }
+#shell.light #title { color: #222222; }
+#shell.light #heading, #shell.light #device, #shell.light #footer { color: #515961; }
+#shell.light .slot.focused .slot-line { background-color: #e3ebf4; }
+#shell.light .key { color: #a32424; }
+#shell.light .key.unset { color: #c99a9a; }
+#shell.light #heading { border-bottom-color: #d4d4d4; }
+#shell.light scrollbarvertical slidertrack { background-color: #e0e3e6; }
+#shell.light .key:hover, #shell.light .key.listening { background-color: #fadada; }
+#shell.light #status { color: #805013; }
 #shell { display: flex; flex-direction: row; width: 100%; height: 100%; }
 #modes { width: 23%; padding-top: 4%; }
 #title { height: 40px; line-height: 40px; padding-left: 14px; font-size: 20px; white-space: nowrap; overflow: hidden; letter-spacing: 2px; color: #ffffff; margin-bottom: 12px; }

@@ -1,11 +1,30 @@
 head, title, link, style, script { display: none; }
-body { margin: 0; width: 100%; height: 100%; background-color: #101010; color: #ededed; font-family: Bms UI; font-size: 15px; }
+body { margin: 0; width: 100%; height: 100%; background-color: #222222; color: #ededed; font-family: Bms UI; font-size: 15px; }
 div, h3, label { display: block; }
 h3 { font-size: 14px; font-weight: normal; color: #b6b6b6; margin: 22px 0 4px; padding-bottom: 5px; border-bottom: 1px #343434; }
 
+#settings-shell.light { background-color: #fafafa; color: #222222; }
+#settings-shell.light .sidebar { background-color: #fafafa; border-right-color: #d4d4d4; }
+#settings-shell.light .row, #settings-shell.light h3 { border-bottom-color: #dedede; }
+#settings-shell.light button, #settings-shell.light select, #settings-shell.light input,
+#settings-shell.light select selectbox, #settings-shell.light select option {
+    color: #222222; background-color: #ffffff; border-color: #bcbcbc;
+}
+#settings-shell.light .sidebar button, #settings-shell.light .help-toggle, #settings-shell.light input[type=range] {
+    background-color: transparent; border-color: transparent;
+}
+#settings-shell.light h3, #settings-shell.light .hint, #settings-shell.light .description,
+#settings-shell.light .help-marker, #settings-shell.light #settings-status { color: #525252; }
+#settings-shell.light button:hover, #settings-shell.light select option:hover { background-color: #e9edf2; }
+#settings-shell.light .sidebar button.active, #settings-shell.light .seg button.on,
+#settings-shell.light select option:checked { background-color: #dce9fa; color: #143963; }
+#settings-shell.light input[type=checkbox]:checked, #settings-shell.light button:focus-visible,
+#settings-shell.light select:focus-visible, #settings-shell.light input:focus-visible { border-color: #356291; }
+#settings-shell.light input[type=range] sliderbar { background-color: #365c86; }
+
 #settings-shell { display: flex; flex-direction: column; width: 100%; height: 100%; }
 .workspace { display: flex; flex-grow: 1; flex-shrink: 1; flex-basis: 0px; height: 0px; min-height: 0; overflow: hidden; }
-.sidebar { width: 106px; height: 100%; box-sizing: border-box; padding: 8px 0; background-color: #0b0b0b; border-right: 1px #343434; flex-shrink: 0; overflow-y: auto; }
+.sidebar { width: 106px; height: 100%; box-sizing: border-box; padding: 8px 0; background-color: #222222; border-right: 1px #343434; flex-shrink: 0; overflow-y: auto; }
 .content { flex-grow: 1; min-width: 0; height: 100%; box-sizing: border-box; padding: 14px 16px 16px; overflow-y: auto; }
 
 button, select, input[type=text], input[type=password] { display: block; box-sizing: border-box; tab-index: auto; color: #ededed; background-color: #1c1c1c; border: 1px #505050; font-size: 14px; }

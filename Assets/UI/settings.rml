@@ -219,6 +219,7 @@
 </div>
 
 <div id="page-other" style="display:none">
+<div class="row"><label>창 테마</label><div class="ctl"><div class="seg"><button id="theme-dark">다크 모드</button><button id="theme-light">라이트 모드</button></div></div></div>
 <div class="actions"><button id="show-welcome">안내창 다시 보기</button><button id="settings-search">검색 · 기본값 복원 (Ctrl+F)</button></div>
 <h3>곡 라이브러리</h3>
 <div class="row"><button class="help-toggle" id="help-toggle-library-sources">등록된 폴더 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="library-sources" style="white-space: nowrap; overflow: hidden;"></select></div></div>

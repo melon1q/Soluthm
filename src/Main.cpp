@@ -1262,6 +1262,7 @@ void feedController(const bms::controller::State&);
 bool controllerOwnerActive();
 constexpr int ID_CONTROLLER_SETTINGS=1294;
 constexpr int ID_SHOW_WELCOME=1319;
+#include "WindowTheme.inl"
 constexpr int ID_SETTINGS_SEARCH=1495;
 std::map<int,int> gSettingsAtOpen;
 void searchSettings();
@@ -1650,6 +1651,7 @@ void loadDisplaySettings() {
     gBackgroundOpacity = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Browse", L"Opacity", 10, gSettingsFile.c_str())), 0, 100);
     gSongPreviewEnabled = GetPrivateProfileIntW(L"Sound", L"SongPreview", 1, gSettingsFile.c_str()) != 0;
     gPreviewVolume = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"PreviewVolume", 50, gSettingsFile.c_str())), 0, 100);
+    gLightUi=GetPrivateProfileIntW(L"SettingsWindow",L"LightTheme",0,gSettingsFile.c_str())==1;
     gAudioOutputMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Sound", L"OutputMode", 0, gSettingsFile.c_str())), 0, 2);
     {
         wchar_t driver[256]{};

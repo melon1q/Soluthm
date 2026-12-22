@@ -253,17 +253,17 @@ LRESULT CALLBACK topMenuDropdownProc(HWND window, UINT message, WPARAM wParam, L
     case WM_PAINT: {
         PAINTSTRUCT paint{};
         const HDC dc = BeginPaint(window, &paint);
-        fillRect(dc, client, RGB(0x3a, 0x3a, 0x3a));
-        fillRect(dc, {1, 0, client.right - 1, client.bottom - 1}, RGB(0x22, 0x22, 0x22));
+        fillRect(dc, client, uiBorder());
+        fillRect(dc, {1, 0, client.right - 1, client.bottom - 1}, uiBackground());
         SetBkMode(dc, TRANSPARENT);
         const HGDIOBJ previous = SelectObject(dc, gSmallFont);
         for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
             const auto& entry = entries[static_cast<std::size_t>(i)];
             RECT rect = topMenuEntryRect(entries, i, client.right);
-            if (entry.separated) fillRect(dc, {ui(10), rect.top - ui(5), client.right - ui(10), rect.top - ui(4)}, RGB(0x3a, 0x3a, 0x3a));
+            if (entry.separated) fillRect(dc, {ui(10), rect.top - ui(5), client.right - ui(10), rect.top - ui(4)}, uiBorder());
             if (i == hover || (entry.command == topMenuShowReplays && IsWindowVisible(gTopMenuReplayDropdown)))
-                fillRect(dc, {1, rect.top, client.right - 1, rect.bottom}, RGB(0x38, 0x38, 0x38));
-            SetTextColor(dc, entry.enabled ? RGB(218, 228, 240) : RGB(110, 110, 110));
+                fillRect(dc, {1, rect.top, client.right - 1, rect.bottom}, uiHover());
+            SetTextColor(dc, entry.enabled ? uiForeground() : RGB(110, 110, 110));
             rect.left += ui(16);
             DrawTextW(dc, chartUiText(entry.label).c_str(), -1, &rect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             rect.right -= ui(14);
@@ -442,14 +442,14 @@ LRESULT CALLBACK topMenuBarProc(HWND window, UINT message, WPARAM wParam, LPARAM
         const HDC dc = BeginPaint(window, &paint);
         RECT client{};
         GetClientRect(window, &client);
-        fillRect(dc, client, RGB(0x22, 0x22, 0x22));
-        fillRect(dc, {0, client.bottom - 1, client.right, client.bottom}, RGB(0x3a, 0x3a, 0x3a));
+        fillRect(dc, client, uiBackground());
+        fillRect(dc, {0, client.bottom - 1, client.right, client.bottom}, uiBorder());
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(218, 228, 240));
+        SetTextColor(dc, uiForeground());
         const HGDIOBJ previous = SelectObject(dc, gSmallFont);
         for (int i = 0; i < static_cast<int>(topMenuTitles.size()); ++i) {
             RECT rect = topMenuBarItemRect(i);
-            if (i == gTopMenuBarHover || i == gTopMenuOpen) fillRect(dc, rect, RGB(0x38, 0x38, 0x38));
+            if (i == gTopMenuBarHover || i == gTopMenuOpen) fillRect(dc, rect, uiHover());
             DrawTextW(dc, chartUiText(topMenuTitles[static_cast<std::size_t>(i)]).c_str(), -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         }
         SelectObject(dc, previous);

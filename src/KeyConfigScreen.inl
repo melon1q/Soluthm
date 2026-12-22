@@ -349,6 +349,7 @@ void openKeyConfigPopup() {
         openSettings();
         return;
     }
+    gKeyConfigPage.setClass("shell","light",gLightUi);
     gKeyConfigPage.forwardKeys({VK_UP, VK_DOWN, VK_RETURN, VK_PRIOR, VK_NEXT});
     // The controller is read here (the game's own polling pauses), owned by this window while it is in front.
     gControllerConfiguring = true;

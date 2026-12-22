@@ -285,7 +285,7 @@ void openControllerSettings() {
     gControllerConfiguring=true;
     for(int lane=0;lane<bms::maxLanes;++lane){gControllerPressed[lane]=false;if(!gKeyboardPressed[lane])releaseLaneInput(lane);}
     bms::controller::SettingsDialog dialog(gController,gSettingsWindow?gSettingsWindow:gWindow,gSettingsFile.wstring());
-    dialog.show(gWindow);
+    dialog.show(gWindow,[](HWND window){themeUtility(window);});
     gControllerConfiguring=false;
     restartControllerPolling();
 }
