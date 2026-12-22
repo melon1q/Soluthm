@@ -134,7 +134,7 @@ LRESULT CALLBACK chartInfoProc(HWND window, UINT message, WPARAM wParam, LPARAM 
     switch (message) {
     // On release: a press would leave the key's repeat to the game window.
     case WM_KEYUP:
-        if (wParam == VK_ESCAPE) closeChartWindow();
+        if (wParam == VK_ESCAPE || wParam == VK_RETURN) closeChartWindow();
         return 0;
     case WM_CLOSE:
         closeChartWindow();
@@ -215,6 +215,17 @@ void setChartHistoryText(WPARAM request, const std::wstring& text) {
     InvalidateRect(gChartWindow, nullptr, FALSE);
 }
 
+// Shows gChartInfo in a chart window as tall as its text.
+void showChartSections(const std::wstring& title, int width) {
+    DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const HDC screen = GetDC(gWindow);
+    const HGDIOBJ previous = SelectObject(screen, gFont);
+    const int height = layoutChartInfo(screen, width, false);
+    SelectObject(screen, previous);
+    ReleaseDC(gWindow, screen);
+    createChartWindow(L"SoluthmChartInfo", chartInfoProc, title, width, height);
+}
+
 void openChartInfoWindow() {
     const int index = chartWindowIndex();
     if (gChartWindow || index < 0) return;
@@ -224,12 +235,5 @@ void openChartInfoWindow() {
         setStatus(chartUiText(L"채보 정보를 읽을 수 없습니다. 파일 경로와 채보를 확인하세요."));
         return;
     }
-    DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const int width = ui(860);
-    const HDC screen = GetDC(gWindow);
-    const HGDIOBJ previous = SelectObject(screen, gFont);
-    const int height = layoutChartInfo(screen, width, false);
-    SelectObject(screen, previous);
-    ReleaseDC(gWindow, screen);
-    createChartWindow(L"SoluthmChartInfo", chartInfoProc, chartUiText(L"채보 상세 정보"), width, height);
+    showChartSections(chartUiText(L"채보 상세 정보"), ui(860));
 }
