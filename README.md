@@ -54,6 +54,13 @@ To change key bindings or audio levels, use **SETTINGS > INPUT** or **SETTINGS >
 
 Under **SETTINGS > GAMEPLAY**, **BPM Guide** marks upcoming BPM changes and STOPs. Practice always shows the guide, and courses disable it. On charts with BPM changes, using the guide excludes the run from records and replays. **Show Hidden Notes** and **Mark Processed Notes** let you see hidden keysound notes and already judged tap notes before they reach the judgment line.
 
+## Library tools
+
+The **도구 (Tools)** menu of the top menu bar works on the whole song library from song select.
+
+- **BMS 무결성 검사 (BMS Integrity Check)** parses every chart again and lists unplayable charts, missing sounds and images, and chart errors. Only one branch of a `#RANDOM` chart is checked.
+- **중복 채보 관리 (Duplicate Charts)** groups byte-identical chart files. Selected copies go to the Recycle Bin; sounds and folders stay, and at least one file of each group is kept.
+
 ## Discord Rich Presence
 
 **F1 → 일반(General) → Discord Rich Presence**에서 켜면 Discord 데스크톱 앱의 활동에 선곡·플레이·결과 등의 화면 상태와 플레이 중인 곡 제목이 표시됩니다. 기본값은 꺼짐입니다. Discord의 활동 공유 설정이 켜져 있어야 다른 사람에게 표시됩니다.

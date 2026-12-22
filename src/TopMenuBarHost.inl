@@ -11,8 +11,8 @@ int gTopMenuReplayHover = -1;
 constexpr UINT_PTR ID_TOP_MENU_BAR_WATCH = 1; // runs only while a menu is open or an auto-hidden bar is up
 
 // The last one is the display mode button at the right end of the bar.
-constexpr std::array<const wchar_t*, 6> topMenuTitles{L"게임", L"파일", L"채보", L"플레이", L"보기", L"..."};
-constexpr int topMenuPlay = 3, topMenuView = 4, topMenuOptions = 5;
+constexpr std::array<const wchar_t*, 7> topMenuTitles{L"게임", L"파일", L"채보", L"플레이", L"보기", L"도구", L"..."};
+constexpr int topMenuPlay = 3, topMenuView = 4, topMenuTools = 5, topMenuOptions = 6;
 
 // Menu commands. Values below topMenuSettingsEnd open that page of the settings window.
 constexpr int topMenuSettingsEnd = settingsCategoryCount, topMenuQuit = topMenuSettingsEnd,
@@ -29,9 +29,11 @@ constexpr int topMenuNormal = topMenuReplayEnd, topMenuAuto = topMenuNormal + 1,
 constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFullscreen + 1,
     topMenuHistory = topMenuFps + 1, topMenuRefreshSkin = topMenuHistory + 1,
     topMenuSongMemo = topMenuRefreshSkin + 1, topMenuRules = topMenuSongMemo + 1, topMenuCourse = topMenuRules + 1;
+constexpr int topMenuIntegrity = topMenuCourse + 1, topMenuDuplicates = topMenuIntegrity + 1;
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
+#include "LibraryToolsHost.inl"
 struct TopMenuEntry { const wchar_t* label; int command; bool enabled{true}; bool separated{}; bool checked{}; };
 std::vector<TopMenuEntry> gTopMenuEntries; // of the open menu
 std::vector<TopMenuEntry> gTopMenuReplayEntries;
@@ -83,6 +85,10 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
                                         {L"숨기기", topMenuBarModeFirst + 2}};
         modes[static_cast<std::size_t>(gTopMenuBarMode)].checked = true;
         return modes;
+    }
+    if (menu == topMenuTools) {
+        const bool ready = canImportDrop() && !gCourse.active() && !gCharts.empty();
+        return {{L"BMS 무결성 검사", topMenuIntegrity, ready}, {L"중복 채보 관리", topMenuDuplicates, ready}};
     }
     const int index = chartWindowIndex();
     if (menu == topMenuView)
@@ -152,6 +158,8 @@ void runTopMenuCommand(int command) {
         if (gSettingsWindow) selectSettingsCategory(command);
     } else if (command == topMenuRules || command == topMenuCourse) {
         if(canImportDrop()&&!gCourse.active())openPlayEditor(command==topMenuCourse);
+    } else if (command == topMenuIntegrity || command == topMenuDuplicates) {
+        if (canImportDrop() && !gCourse.active() && !gCharts.empty()) openLibraryTool(command == topMenuDuplicates);
     } else if (command == topMenuQuit) {
         PostMessageW(gWindow, WM_CLOSE, 0, 0);
     } else if (command == topMenuImportPackages) {

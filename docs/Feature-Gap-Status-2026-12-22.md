@@ -29,6 +29,7 @@
 | 키 모드 4·6·8·24K | ❌ | ✅ | 실제 채보 플레이 확인 안 함. 48K는 ❌([4·6·8K](KeyModes4K6K8K.md), [24K](Keyboard24Mode.md)) |
 | 압축 파일 | ❌ | 🟡 | 창에 끌어 놓으면 풀어서 가져옴(`src/DropImport.h`). 압축 상태로 직접 실행은 ❌ |
 | 곡 문서 열람 | ❌ | ✅ | 상단 메뉴 `곡 README 열기`(`src/TopMenuBarHost.inl`) |
+| 라이브러리 무결성 검사·중복 채보 관리 | ❌ | ✅ | 2026-12-22 추가. 상단 메뉴 `도구`(`src/LibraryTools.h`, `src/LibraryToolsHost.inl`). Release 빌드와 `BmsLibraryTests` 확인, 창은 실기 확인 안 함. 중복은 파일 내용이 같은 채보만 |
 | ASIO·출력 장치 선택 | ✅ | ✅ | 장치 선택과 복구 추가 |
 | Discord 연동 | ❌ | ✅ | 기본 꺼짐. OBS 연동은 ❌ |
 

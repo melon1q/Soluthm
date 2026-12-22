@@ -1,4 +1,5 @@
 #include "SongLibrary.h"
+#include "LibraryTools.h"
 #include "DropImport.h"
 #include "GoalFolders.h"
 #include "PlayTools.h"
@@ -67,6 +68,33 @@ void dropImportTests(const fs::path& root) {
     require(!imported.songs && !imported.skins && imported.errors.size() == 1, "invalid archive should report a failure");
     for (const auto& item : fs::directory_iterator(install))
         require(!item.path().filename().wstring().starts_with(L".importing-"), "temporary folder leaked");
+}
+
+void libraryToolTests(const fs::path& root) {
+    using namespace bms::tools;
+    const auto a = root / L"a" / L"chart.bms", b = root / L"b" / L"chart.bms", other = root / L"c" / L"other.bms";
+    const std::string text = "#PLAYER 1\n#BPM 120\n#STAGEFILE none.png\n#WAV01 gone.wav\n#00111:01\n";
+    write(a, text); write(b, text); write(other, "#PLAYER 1\n#BPM 130\n#00111:01\n");
+    std::vector<ChartFile> files;
+    for (const auto& path : {a, b, other, a}) {
+        const auto chart = bms::BmsParser().parse(path).chart;
+        files.push_back({path, L"title", chart.md5, chart.sha256});
+    }
+    files.push_back({root / L"unhashed.bms", L"title", {}, {}});
+    const auto groups = duplicateGroups(files);
+    require(groups.size() == 1 && groups.front().size() == 2, "duplicates must be distinct files with equal bytes");
+    require(safeToRemove(groups, {pathKey(b)}), "an identical copy could not be removed");
+    require(!safeToRemove(groups, {pathKey(a), pathKey(b)}), "every copy of a chart could be removed");
+    require(!safeToRemove(groups, {pathKey(other)}) && !safeToRemove(groups, {}), "a file outside the groups could be removed");
+    const auto alias = root / L"A" / L".." / L"a" / L"chart.bms";
+    require(duplicateGroups({{a, L"t", {}, files[0].sha256}, {alias, L"t", {}, files[0].sha256}}).empty(), "one file was counted as its own copy");
+    write(a, "changed");
+    require(!safeToRemove(groups, {pathKey(b)}), "the last unchanged copy could be removed");
+    write(a, text);
+    const auto problems = chartProblems(bms::BmsParser(false, 0, false).parse(a));
+    size_t missing = 0;
+    for (const auto& problem : problems) missing += problem.severity == Severity::MissingResource;
+    require(missing == 2, "missing sound and stage image were not both reported");
 }
 
 void goalFolderTests(const fs::path& root) {
@@ -363,6 +391,7 @@ int wmain(int argc, wchar_t** argv) {
         created = fs::create_directory(root); require(created, "temporary fixture must be unique");
         dropImportTests(root / L"drop-import");
         goalFolderTests(root / L"goal-folders");
+        libraryToolTests(root / L"library-tools");
         const auto source = root / L"원본" / L"Cat's_곡";
         const auto library = root / L"게임" / L"Songs";
         const std::string header = "#PLAYER 1\n#TITLE fixture\n#BPM 120\n#PLAYLEVEL 3\n";

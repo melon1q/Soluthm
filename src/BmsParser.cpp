@@ -863,6 +863,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
             if (readableAssetExists(requested)) return std::filesystem::absolute(requested);
             const auto found = chartDirectory.files.find(toLower(requested.filename().wstring()));
             if (found != chartDirectory.files.end()) return std::filesystem::absolute(found->second);
+            chart.missingImageFiles.push_back(std::filesystem::absolute(requested));
         }
         for (const auto* name : names) {
             for (const auto& candidate : chartDirectory.bgaFiles) {
@@ -933,7 +934,10 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
     for(auto id:neededImages) {
         if(chart.bgaClips.contains(id))id=idKey(chart.bgaClips.at(id).bitmapId);
         const auto found=chart.bitmaps.find(id);
-        if(found==chart.bitmaps.end() || !readableAssetExists(found->second))result.errors.push_back(L"BGA 파일을 찾을 수 없습니다: "+id);
+        if(found==chart.bitmaps.end() || !readableAssetExists(found->second)) {
+            result.errors.push_back(L"BGA 파일을 찾을 수 없습니다: "+id);
+            if(found!=chart.bitmaps.end())chart.missingImageFiles.push_back(found->second);
+        }
     }
     if(headers.contains(L"videofile")) chart.fallbackVideo=std::filesystem::absolute(path.parent_path()/unquote(headers[L"videofile"]));
 

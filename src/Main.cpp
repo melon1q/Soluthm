@@ -93,6 +93,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "RmlSettingsHost.h"
 #include "SongDocument.h"
 #include "TopMenuBar.h"
+#include "LibraryTools.h"
 #include "ProfileUpdate.h"
 #include "SettingsController.h"
 #include "TextMarquee.h"

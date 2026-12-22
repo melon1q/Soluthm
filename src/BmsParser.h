@@ -171,6 +171,8 @@ struct Chart {
     bool sharedSampleDefinitions{};
     std::vector<std::wstring> silentSampleIds;
     std::vector<std::filesystem::path> missingSampleFiles;
+    // Declared #STAGEFILE, #BACKBMP and used #BMP files that are not there. Filled by a BMS parse only.
+    std::vector<std::filesystem::path> missingImageFiles;
     std::wstring partialLoadReason;
     std::wstring blockReason;
     std::vector<Note> notes;
