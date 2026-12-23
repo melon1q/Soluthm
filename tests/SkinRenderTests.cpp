@@ -235,6 +235,56 @@ void verifyLuaCallbacks(const std::filesystem::path& output,D3D_DRIVER_TYPE driv
     std::cout<<"Lua shared text: 3 evaluations across 6 layer updates\n";
 }
 
+// A signed digit set (12 symbols for plus, 12 for minus): the sign stands beside the number unless zeropadding fixes it.
+void verifySignedDigits(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    // Digits white, the back zero blue, the sign red; 4x4 pixels a symbol.
+    Bytes sheet;
+    for(int y=0;y<8;++y)for(int x=0;x<48;++x){
+        const int symbol=x/4;
+        const Bytes pixel=symbol==11?Bytes{0,0,255,255}:symbol==10?Bytes{255,0,0,255}:Bytes{255,255,255,255};
+        sheet.insert(sheet.end(),pixel.begin(),pixel.end());
+    }
+    save(output/"signed-digits.png",sheet,48,8);
+    const auto path=output/"signed-digits.luaskin";
+    std::ofstream(path)<<R"(
+        if not skin_config then return {type=5,w=320,h=180} end
+        local function number(id,padding,value)
+            return {id=id,src=0,w=48,h=8,divx=12,divy=2,digit=7,align=2,zeropadding=padding,value=function() return value end}
+        end
+        return {
+            source={{id=0,path="signed-digits.png"}},
+            value={number("floating",nil,-669),number("zeros",1,-669),number("back",2,-669),number("full",nil,-1234567)},
+            destination={
+                {id="floating",dst={{x=0,y=140,w=10,h=20}}},
+                {id="zeros",dst={{x=0,y=100,w=10,h=20}}},
+                {id="back",dst={{x=0,y=60,w=10,h=20}}},
+                {id="full",dst={{x=0,y=20,w=10,h=20}}}
+            }
+        }
+    )";
+    const auto loaded=beatoraja::convert(path,{},ScreenKind::Select);
+    require(bool(loaded.loaded),"load signed digits fixture");
+    Surface surface(320,180,driver);
+    SkinRenderer renderer;
+    require(!renderer.prepare(loaded.loaded.package,ScreenKind::Select,surface.target.Get()),"prepare signed digits renderer");
+    SkinDataProvider data;data.beginFrame(ScreenKind::Select);data.endFrame();
+    require(!renderer.update(&data.snapshot()),"update signed digits renderer");
+    const auto pixels=surface.render(renderer);
+    // '.' nothing, '-' sign, 'b' back zero, '0' digit: the cells from x on, 10 px each.
+    const auto cells=[&](int x,int y) {
+        std::string out;
+        for(int i=0;i<8;++i){
+            const auto* p=&pixels[std::size_t((y*320+x+i*10+5)*4)];
+            out+=p[0]>127&&p[2]>127?'0':p[0]>127?'b':p[2]>127?'-':'.';
+        }
+        return out;
+    };
+    require(cells(15,30)=="-000....","a signed number keeps its sign beside the digits, centred without filler");
+    require(cells(0,70)=="-000000.","zeropadding 1 fixes the sign in the first cell and fills with zeros");
+    require(cells(0,110)=="-bbb000.","zeropadding 2 fixes the sign in the first cell and fills with the back zero");
+    require(cells(0,150)=="0000000.","a number that fills every cell has no sign");
+}
+
 // Luxez-Flat's SCORE window: a draw condition compares a global that only a hidden number's value function sets.
 void verifyLuaHiddenNumbers(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     const auto path=output/"hidden-number.luaskin";
@@ -781,6 +831,7 @@ int wmain(int argc,wchar_t** argv) {
             verifyLazyDcSurface(output,driver);
             verifyLuaCallbacks(output,driver);
             verifyLuaHiddenNumbers(output,driver);
+            verifySignedDigits(output,driver);
             verifyBeatorajaPlayObjects(output,driver);
             verifyBeatorajaSlideIn(output,driver);
             verifyBeatorajaTimingDistribution(output,driver);

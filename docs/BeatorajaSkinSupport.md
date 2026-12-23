@@ -64,7 +64,7 @@ return {
 | `filepath` + `source` 경로의 `*` | `def` 이름과 같은 파일, 없으면 정렬 후 첫 파일 |
 | `source` | PNG/JPEG 이미지와 동영상(mp4·m4v·wmv·avi·mpg·mpeg·m1v·webm·mkv, 화면당 4개까지). 그 외 형식은 건너뜀. 동영상 이미지는 beatoraja처럼 잘라내기 영역을 무시하고 프레임 전체를 그린다. 화면에 들어온 시점부터 반복 재생하며, 디코딩과 크기 조정(최대 1920×1080)은 별도 스레드가 한다 |
 | `image` (x,y,w,h,divx,divy,cycle,timer) | 일반 이미지와 아틀라스 프레임 애니메이션. `cycle`은 전체 프레임의 반복 시간(ms)이다. 0이면 첫 프레임을 사용한다. |
-| `value`, `floatvalue` | 정수·소수 아틀라스와 지원 ref·Lua 값. 이미지가 없는 숫자는 시스템 폰트로 표시한다. |
+| `value`, `floatvalue` | 정수·소수 아틀라스와 지원 ref·Lua 값. 이미지가 없는 숫자는 시스템 폰트로 표시한다. 부호가 있는 정수 이미지(24칸)는 `zeropadding` 0이면 앞자리를 비우고 부호를 숫자 바로 왼쪽에, 1·2면 부호를 첫 칸에 두고 0 또는 11번째 그림으로 채운다. 부호는 `digit` 자릿수에 포함된다. |
 | `text` | 지원 ref, 고정 텍스트 또는 Lua 값. `align` 1(가운데)·2(오른쪽)는 beatoraja처럼 dst x를 가운데·오른쪽 끝으로 본다. 스킨 폴더의 TTF/OTF를 개별 스킨용 글꼴로 사용할 수 있다. |
 | `image.len/ref`, `imageset` | 지원되는 정수 ref 또는 Lua 콜백 값으로 이미지 변형을 선택한다. |
 | `destination.dst` | 좌하단 원점을 좌상단으로 변환한다. 위치, 크기, RGB, 투명도, 회전과 중심점을 적용하며, 첫 키프레임과 부분 루프 시작점을 반영한다. 필터와 지원되는 블렌드 모드도 적용한다. |
@@ -215,6 +215,10 @@ Soluthm IR에 로그인하면 선곡(선택이 0.6초 멈춘 채보)과 결과 �
 - 선곡 화면의 랭킹 스크롤: `slider` type 8을 끌면 시작 행이 바뀐다. 다른 곡을 고르면 1위로 돌아간다. 마우스 휠은 곡 목록을 움직인다.
 - 서버는 상위 20명만 보내므로 20명이 차면 참가 인원·분포는 비운다. 한 번에 10행씩 보인다.
 - 지원하지 않는 것: IR 라이벌, 갱신까지 남은 시간(220), 코스 순위.
+
+## 확인 상태 (2026-12-23, 부호 있는 숫자)
+
+기준 커밋 `a1df7f3`에 더한 변경: 24칸 정수 이미지의 앞자리와 부호 위치를 beatoraja 공개 소스의 `SkinNumber`·`JsonSkinObjectLoader`에 맞췄다. 근거는 `src/skin/SkinRenderer.cpp`(`Kind::Digits`)와 `src/skin/beatoraja/BeatorajaSkin.cpp`이다. Release 빌드와, 네 경우의 칸 배치 확인을 추가한 `SoluthmSkinRenderTests`, `SoluthmBeatorajaSkinTests`가 통과했다. 게임 화면에서는 확인하지 않았다.
 
 ## 확인 상태 (2026-12-23, 선곡 IR 순위 줄)
 

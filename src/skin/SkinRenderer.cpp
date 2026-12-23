@@ -567,27 +567,34 @@ struct SkinRenderer::Impl {
             const auto magnitude=negative?text.substr(1):text;
             const auto dot=magnitude.find('.');
             auto whole=magnitude.substr(0,dot);
-            if(whole.size()>std::size_t(style.digits))whole.remove_prefix(whole.size()-style.digits);
+            // A signed integer set takes its sign from the digit cells: the first one with zeropadding, else the one
+            // before the number, if it is free.
+            const bool signCell=!decimal&&signedSet;
+            const auto room=std::size_t(std::max(0,style.digits-(signCell&&style.padding>0?1:0)));
+            if(whole.size()>room)whole.remove_prefix(whole.size()-room);
             const auto fraction=dot==std::string_view::npos?std::string_view{}:magnitude.substr(dot+1);
-            const int padding=std::max(0,style.digits-static_cast<int>(whole.size()));
+            const bool sign=signCell&&(style.padding>0||whole.size()<std::size_t(style.digits));
+            const int padding=std::max(0,style.digits-static_cast<int>(whole.size())-(sign?1:0));
             const auto step=destination.width+style.spacing;
-            // Leading positions, as beatoraja 0.8.8 draws them: a set with an 11th symbol always fills them with
-            // it (skins draw a dim "back zero" there, or leave it blank); a 10-symbol set fills with 0 only
-            // for zeropadding 1, otherwise they stay empty and align shifts the digits.
-            const bool backZero=symbols>10&&!(decimal&&symbols==11); // an 11-symbol decimal set uses 10 as its point
+            // Leading positions, as beatoraja 0.8.8 draws them: an 11-symbol set always fills them with the last
+            // symbol (skins draw a dim "back zero" there, or leave it blank); a signed integer set does so only for
+            // zeropadding 2. Other sets fill with 0 for zeropadding 1; otherwise the positions stay empty and align
+            // shifts the digits.
+            const bool backZero=signCell?style.padding==2:
+                symbols>10&&!(decimal&&symbols==11); // an 11-symbol decimal set uses 10 as its point
             const bool fill=backZero||style.padding==1;
             const unsigned fillSymbol=backZero?10u:0u;
             if(style.judgeGroup>=0){
                 // A judgement combo is centred on its origin by the digits it actually shows, as LR2 does and as
                 // the label's shift below assumes; centring the fixed digit count left a gap that grew with it.
-                const int shown=fill?style.digits:static_cast<int>(whole.size());
+                const int shown=fill?style.digits:static_cast<int>(whole.size())+(sign?1:0);
                 destination.x-=shown*step/2.;
             }else if(!fill){
                 if(style.align==0)destination.x+=padding*step;
                 else if(style.align==2)destination.x+=padding*step/2.;
             }
             const auto digit=[&](unsigned symbol){cell(0,destination,base+symbol,opacity);destination.x+=step;};
-            if((!decimal&&signedSet)||(style.signedDigits&&symbols==13))digit(symbols-1);
+            if(sign||(style.signedDigits&&symbols==13))digit(symbols-1);
             if(fill)for(int i=0;i<padding;++i)digit(fillSymbol);
             for(const char ch:whole)if(ch>='0'&&ch<='9')digit(ch-'0');
             if(decimal&&!fraction.empty()){

@@ -1949,7 +1949,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 if(digitAtlas&&digitAtlas->columns*digitAtlas->rows>=10&&digits){
                     visual->kind=BeatorajaLayer::Kind::Digits;
                     visual->atlases.push_back(*digitAtlas);
-                    visual->digits=digits;visual->align=align;visual->padding=integer(def[L"zeropadding"],integer(def[L"padding"]));
+                    visual->digits=digits;visual->align=align;
+                    // beatoraja reads "padding" only for sets without a sign.
+                    const bool signedSet=!decimal&&digitAtlas->columns*digitAtlas->rows%24==0;
+                    visual->padding=integer(def[L"zeropadding"],signedSet?0:integer(def[L"padding"]));
                     e.numberFormat.minDigits=0; // the digit layer fills leading positions itself (see SkinRenderer)
                     visual->spacing=std::clamp(def[L"space"].num(),-10000.,10000.);
                     visual->gain=std::clamp(def[L"gain"].num(1),-1e6,1e6);
