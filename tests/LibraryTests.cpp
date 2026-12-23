@@ -294,6 +294,11 @@ int wmain(int argc, wchar_t** argv) {
         const auto recent=store.recentStats(1000);
         require(recent.plays==bms::history::replaysKeptPerChart+2&&recent.emptyPoors==2*recent.plays&&recent.charts.size()==1&&
             store.recentStats(2000).plays==0,"recent stats");
+        // The analysis list: every chart and rule newest first, migrated rows out; and the play before one.
+        const auto all=store.recentPlays(5);
+        require(all.size()==5&&all.front().id==plays.front().id&&std::none_of(all.begin(),all.end(),[](const auto& p){return p.migrated;})&&
+            store.recentPlays(1000).size()==size_t(bms::history::replaysKeptPerChart)+2,"history list over every chart");
+        require(store.playBefore(all[0])->id==all[1].id&&!store.playBefore(store.recentPlays(1000).back()),"play before");
         bms::history::Play other;other.chart=L"sha256:b";other.playedAt=5000;other.replay="B";
         require(store.insert(other,3)&&store.replay(other.id)&&store.replay(plays[0].id)&&!store.replay(plays[3].id),"replay cap in all");
     }

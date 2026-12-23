@@ -32,7 +32,8 @@ constexpr int topMenuFullscreen = topMenuShowReplays + 1, topMenuFps = topMenuFu
 constexpr int topMenuIntegrity = topMenuCourse + 1, topMenuDuplicates = topMenuIntegrity + 1;
 constexpr int topMenuSaveOptions = topMenuDuplicates + 1, topMenuLoadOptions = topMenuSaveOptions + 1,
     topMenuResetOptions = topMenuLoadOptions + 1;
-constexpr int topMenuGuide = topMenuResetOptions + 1, topMenuAbout = topMenuGuide + 1;
+constexpr int topMenuGuide = topMenuResetOptions + 1, topMenuAbout = topMenuGuide + 1,
+    topMenuPlayAnalysis = topMenuAbout + 1;
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
@@ -115,7 +116,7 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
                     if (ListView_GetItem(gList, &item) && item.lParam >= 0) { hasSongs = true; break; }
                 }
             }
-            return {{L"일반 플레이", topMenuNormal, selected}, {L"오토플레이", topMenuAuto, selected},
+            return {{L"플레이 기록 분석", topMenuPlayAnalysis, onSelect}, {L"일반 플레이", topMenuNormal, selected, true}, {L"오토플레이", topMenuAuto, selected},
                 {L"리플레이", topMenuShowReplays, selected}, {L"구간 연습", topMenuPractice, selected},
                 {L"커스텀 코스 제작", topMenuCourse, onSelect && !gCharts.empty(), true},
                 {L"랜덤 선곡", topMenuRandom, hasSongs, true}, {L"연속 플레이", topMenuContinuous, hasSongs}};
@@ -179,6 +180,8 @@ void runTopMenuCommand(int command) {
         else removeSelectedPlayOptions();
     } else if (command == topMenuGuide) {
         openHelpGuideWindow();
+    } else if (command == topMenuPlayAnalysis) {
+        openPlayAnalysisWindow();
     } else if (command == topMenuAbout) {
         openAboutWindow();
     } else if (command == topMenuQuit) {

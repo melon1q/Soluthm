@@ -125,6 +125,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "NoteDensity.h"
 #include "PlayHistory.h"
 #include "TimingStats.h"
+#include "PlayAnalysis.h"
 #include "TimingOffsets.h"
 #include "TimingCalibration.h"
 #include "UserBackground.h"
@@ -1101,6 +1102,8 @@ ResultScore gResultScore;
 // A battle skin's two panels, and the side (0 = lanes 0-7) of the lane being judged.
 BattleTally gBattleTally;
 int gJudgedSide{};
+int gJudgedLane{};
+bms::PlayAnalysis* gPlayAnalysis{}; // set only while a history replay is worked out (PlayAnalysisHost.inl)
 bool gCapturingBindings = false;
 bool gCaptureAwaitRelease = false;
 bool gTimerResolutionRequested = false;
@@ -2224,6 +2227,7 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     if((judgement==TimingJudgement::Good && (gChartOptions.crazy.contains(L"good2bad") || gChartOptions.crazy.contains(L"great2bad"))) ||
        (judgement==TimingJudgement::Great && gChartOptions.crazy.contains(L"great2bad")))gaugeJudgement=TimingJudgement::Bad;
     if(scoreUnits>0) {gGrooveGauge.apply(gaugeJudgement);gResultScore.apply(judgement,scoreUnits);
+        if(gPlayAnalysis)gPlayAnalysis->judge(gJudgedLane,static_cast<int>(judgement),scoreUnits);
         gBattleTally.judge(gJudgedSide,judgement,scoreUnits);
         countBeatorajaBucket(gBeatorajaJudgeBuckets,gPlayhead,static_cast<std::size_t>(judgement));}
     switch (judgement) {
@@ -2261,6 +2265,7 @@ void showEmptyPoor(double signedOffset) {
     const bool early=signedOffset<0;
     gGrooveGauge.applyEmptyPoor();
     gResultScore.addEmptyPoor(early);
+    if(gPlayAnalysis)gPlayAnalysis->emptyPoor();
     gBattleTally.emptyPoor(gJudgedSide,early);
     setJudgement(L"POOR", RGB(248, 113, 113), true);
     gSkinJudgementGrade=static_cast<int>(TimingJudgement::Poor);gBeatorajaEmptyPoor=true;
@@ -2301,6 +2306,7 @@ void lr2JudgeLane(std::size_t lane) {
     const bool keyboard=gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())&&
         gCharts[static_cast<std::size_t>(gActiveChartIndex)].mode==bms::ChartMode::Keyboard24;
     gJudgedSide=lane>=8&&!keyboard?1:0;
+    gJudgedLane=static_cast<int>(lane);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gBeatorajaJudgementLane=static_cast<int>(lane);
     gLr2Play.judgeSide=keyboard?0:soluthm::skin::lr2::lr2Side(gLr2Play.type,static_cast<int>(lane));
@@ -6397,6 +6403,7 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
 #include "ChartInfoWindow.inl"
 #include "ChartPreviewWindow.inl"
 #include "DropImportHost.inl"
+#include "PlayAnalysisHost.inl"
 #include "TopMenuBarHost.inl"
 #include "SettingsSearch.inl"
 #include "SongMemoHost.inl"

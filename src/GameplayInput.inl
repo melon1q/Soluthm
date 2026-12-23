@@ -93,6 +93,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
                 countBeatorajaBucket(gBeatorajaTimingBuckets,note.timeSeconds,(signedOffset<0?0u:4u)+static_cast<std::size_t>(grade)-1);
         }
         if(!automatic)gTimingStats.add(lane,signedOffset*1000/playbackTimingScale());
+        if(gPlayAnalysis)gPlayAnalysis->time(lane,note.timeSeconds,signedOffset*1000/playbackTimingScale());
         gBeatorajaJudgeOffsetMs=static_cast<int>(std::lround(-signedOffset*1000/playbackTimingScale()));
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         pushBeatorajaRecentJudge(gBeatorajaJudgeOffsetMs);

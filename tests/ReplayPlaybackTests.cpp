@@ -245,6 +245,40 @@ void faceGhost(const std::filesystem::path& path,const std::shared_ptr<const bms
     gPlaybackLoad.reset();gGhost.reset();gReplayNotice.clear();
 }
 
+// The history analysis works the replay out on the select screen, over whatever the last play left behind.
+void analyzeReplay(const std::filesystem::path& path,const std::shared_ptr<const bms::ReplayData>& replay,const Outcome& played,const std::string& name) {
+    gReplay.reset();gShowingResult=gPlaying=gLoading=false;
+    gCharts={bms::BmsParser(false,0).parse(path).chart};
+    const auto library=bms::replayLayoutFingerprint(gCharts[0]);
+    gActiveChartIndex=-1;gAutoplay=gPlayAutoScratch=gPractice.enabled=gPracticeStandby=true;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    const auto ending=std::chrono::steady_clock::now();
+    gLr2Play.endingAt=ending;
+#endif
+    gResultScore.reset(7);gResultScore.apply(TimingJudgement::Good);
+    const auto result=analyzePlay(0,replay,L"");
+    require(result.data!=nullptr,name+": the replay could not be analysed");
+    std::array<std::int64_t,5> units{};
+    for(const auto& lane:result.data->lanes())for(std::size_t i=0;i<units.size();++i)units[i]+=lane.units[i];
+    for(std::size_t i=0;i<units.size();++i)require(units[i]/2==played.judgements[i],name+": the lanes do not add up to the play");
+    require(result.data->gaugePoints().back().value==played.gauge,name+": the analysed gauge ends elsewhere");
+    require(result.data->gaugePoints().size()<=std::size_t(bms::PlayAnalysis::gaugeSlots)+1&&result.data->timing().count>0&&
+        result.data->fast()+result.data->slow()<=result.data->timing().count,name+": analysis samples");
+    const auto bars=result.data->histogram();
+    require(std::accumulate(bars.begin(),bars.end(),0)==std::accumulate(result.data->timing().fine.begin(),result.data->timing().fine.end(),0),name+": histogram");
+    require(gActiveChartIndex==-1&&gAutoplay&&gPlayAutoScratch&&gPractice.enabled&&gPracticeStandby&&!gPlaying&&!gReplay&&!gGhostPass&&!gPlayAnalysis&&
+        gResultScore.judgementCounts()[2]==1&&gResultScore.noteCount()==7&&bms::replayLayoutFingerprint(gCharts[0])==library,name+": the analysis left its play behind");
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    require(gLr2Play.endingAt==ending,name+": the skin state was not put back");
+    gLr2Play.endingAt={};
+#endif
+    gAutoplay=gPlayAutoScratch=gPractice.enabled=gPracticeStandby=false;
+    auto other=std::make_shared<bms::ReplayData>(*replay);
+    ++other->layout;
+    const auto refused=analyzePlay(0,other,L"");
+    require(!refused.data&&refused.reason,name+": a replay of another layout was analysed");
+}
+
 void scenario(const std::filesystem::path& folder,const std::string& name,int lnMode,GrooveGaugeMode gauge,
     bms::LaneOption lane,double pauseAt,double quitAt) {
     const auto work=folder/name;
@@ -281,6 +315,7 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
     require(gPlayRecordStore.findPlayed(key)->playCount==record.playCount,name+": watching counted as a play");
     require(replayStore().load(key,bms::ReplaySlot::Last)==*replay,name+": watching rewrote the replay");
     faceGhost(path,replay,played,name);
+    analyzeReplay(path,replay,played,name);
     if(name=="cn-srandom-pause"){
         gIrSessionToken=L"fixture";
         gIrShown.index=gActiveChartIndex=0;

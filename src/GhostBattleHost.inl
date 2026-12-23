@@ -1,15 +1,19 @@
 // Included after PlaybackFrame.inl: runs the ghost's replay through the play's judgement while loading.
 
-// Judges gGhost's replay from start to end without sound, screen or records and keeps the timeline. The
-// caller resets the play afterwards. False when the result is not the one the replay recorded.
-bool buildGhostTimeline(const bms::Chart& chart) {
+constexpr int ghostNoJudgement=-2; // gSkinJudgementGrade before a step that judges nothing
+
+// Judges a replay from start to end without sound, screen or records. begin runs once everything is set up,
+// observe after each step. The caller resets the play afterwards. False when the result is not the one the
+// replay recorded.
+bool judgeReplaySilently(const bms::Chart& chart,const std::shared_ptr<const bms::ReplayData>& replay,
+                         const std::function<void()>& begin,const std::function<void(const bms::ReplayEvent&)>& observe) {
     const bool showingResult=std::exchange(gShowingResult,false);
     const bool autoScratch=std::exchange(gPlayAutoScratch,false); // the ghost pressed its own scratch
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const auto lr2State=gLr2Play;
 #endif
     gGhostPass=true;
-    gReplay=gGhost;
+    gReplay=replay;
     const auto notes=static_cast<int>(bms::judgementNoteCount(chart));
     gHit.assign(chart.notes.size(),false);
     gLingeringLongNotes.clear();gReleasedLongNotes.clear();
@@ -29,22 +33,39 @@ bool buildGhostTimeline(const bms::Chart& chart) {
     clearAccuracyRestart();
     gMissScanIndex=0;gBenchmarkSoundIndex=0;gPlayhead=0;gPlayAbandoned=false;
     gPlaying=true;gPaused=false;
-    constexpr int noJudgement=-2;
-    gSkinJudgementGrade=noJudgement;
+    gSkinJudgementGrade=ghostNoJudgement;
+    if(begin)begin();
+    runReplayUntil(chart,std::numeric_limits<double>::infinity(),false,observe);
 
+    const bool same=gResultScore.exScore()==replay->exScore&&gResultScore.judgementCounts()==replay->judgements&&
+        static_cast<int>(gFeedback.maxCombo())==replay->maxCombo&&gResultScore.missCount()==replay->missCount;
+
+    gPlaying=false;gPaused=false;
+    gReplay.reset();
+    gReplayCursor.reset(nullptr);
+    gReplayClock.reset();
+    gGhostPass=false;
+    gShowingResult=showingResult;
+    gPlayAutoScratch=autoScratch;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    gLr2Play=lr2State;
+    gBeatorajaRecentJudges.reset();
+#endif
+    gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaEarlyLate={};
+    gBeatorajaJudgeOffsetMs=0;gBeatorajaEmptyPoor=false;gSkinJudgementGrade=-1;
+    gTimingHint=gTimingHintScratch=gTimingHintKeys=0;
+    gTimingStats.reset();
+    gPlayAbandoned=false;
+    resetFailureEnding();
+    return same;
+}
+
+// Judges gGhost's replay and keeps the timeline.
+bool buildGhostTimeline(const bms::Chart& chart) {
     bms::GhostState state;
-    state.time=-std::numeric_limits<double>::infinity();
-    state.side.score=gResultScore;
-    state.gauge=gGrooveGauge.value();
-    state.hardGauge=survivalGauge(shownGaugeMode());
-    gGhostTimeline.begin(chart.notes.size(),state);
-
     std::array<bool,bms::ghostLaneCount> pressed{};
     std::array<double,bms::ghostLaneCount> bomb{};bomb.fill(-1);
     std::array<std::pair<bool,std::size_t>,bms::ghostLaneCount> held{};
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-    for(std::size_t lane=0;lane<bms::ghostLaneCount;++lane)bomb[lane]=gLr2Play.bomb[lane];
-#endif
     std::size_t firstOpen=0,dropped=0;
     const auto capture=[&](const bms::ReplayEvent& event) {
         const double time=event.playhead;
@@ -66,7 +87,7 @@ bool buildGhostTimeline(const bms::Chart& chart) {
         while(firstOpen<chart.notes.size()&&gGhostTimeline.judgedYet(firstOpen))++firstOpen;
         for(;dropped<gLingeringLongNotes.size();++dropped)gGhostTimeline.dropped(gLingeringLongNotes[dropped],time);
 
-        const bool judgedNow=gSkinJudgementGrade!=noJudgement;
+        const bool judgedNow=gSkinJudgementGrade!=ghostNoJudgement;
         const auto combo=static_cast<int>(gFeedback.combo());
         const double gauge=gGrooveGauge.value();
         const bool hard=survivalGauge(shownGaugeMode());
@@ -90,32 +111,21 @@ bool buildGhostTimeline(const bms::Chart& chart) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             state.fastSlow=gLr2Play.fastSlow[0];
 #endif
-            gSkinJudgementGrade=noJudgement;
+            gSkinJudgementGrade=ghostNoJudgement;
         }
         gGhostTimeline.add(state);
     };
-    runReplayUntil(chart,std::numeric_limits<double>::infinity(),false,capture);
-
-    const bool same=gResultScore.exScore()==gGhost->exScore&&gResultScore.judgementCounts()==gGhost->judgements&&
-        static_cast<int>(gFeedback.maxCombo())==gGhost->maxCombo&&gResultScore.missCount()==gGhost->missCount;
-
-    gPlaying=false;gPaused=false;
-    gReplay.reset();
-    gReplayCursor.reset(nullptr);
-    gReplayClock.reset();
-    gGhostPass=false;
-    gShowingResult=showingResult;
-    gPlayAutoScratch=autoScratch;
+    const auto begin=[&] {
+        state.time=-std::numeric_limits<double>::infinity();
+        state.side.score=gResultScore;
+        state.gauge=gGrooveGauge.value();
+        state.hardGauge=survivalGauge(shownGaugeMode());
+        gGhostTimeline.begin(chart.notes.size(),state);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    gLr2Play=lr2State;
-    gBeatorajaRecentJudges.reset();
+        for(std::size_t lane=0;lane<bms::ghostLaneCount;++lane)bomb[lane]=gLr2Play.bomb[lane];
 #endif
-    gBeatorajaJudgeBuckets.clear();gBeatorajaTimingBuckets.clear();gBeatorajaEarlyLate={};
-    gBeatorajaJudgeOffsetMs=0;gBeatorajaEmptyPoor=false;gSkinJudgementGrade=-1;
-    gTimingHint=gTimingHintScratch=gTimingHintKeys=0;
-    gTimingStats.reset();
-    gPlayAbandoned=false;
-    resetFailureEnding();
+    };
+    const bool same=judgeReplaySilently(chart,gGhost,begin,capture);
     if(!same)gGhostTimeline.clear();
     return same;
 }

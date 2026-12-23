@@ -159,6 +159,7 @@ void historyReady(std::unique_ptr<HistorySets> sets) {
         gHistoryFailureShown=true;
         return;
     }
+    gHistoryFailureShown=false; // this profile's file opened
     if(sets->rule!=ruleSuffix())return; // a later attach is on its way
     const bool gaugeGoalsChanged=sets->rule!=gHistorySets.rule||sets->nearGauge!=gHistorySets.nearGauge;
     gHistorySets=std::move(*sets);++gHistoryStatsRevision;

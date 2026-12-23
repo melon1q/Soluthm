@@ -1,0 +1,785 @@
+// The window behind the menu bar's "play history analysis": every saved play as a list, and one play in detail
+// on a second page of the same window. The history file keeps totals and a replay per play; the detail comes
+// from running that replay through the play's own judgement again (judgeReplaySilently), so older plays have
+// it too. It is shown only when the replay reproduces the result it was saved with.
+// Included from Main.cpp after the chart windows, before the top menu bar.
+constexpr UINT WM_PLAY_ANALYSIS_LIST = WM_APP + 133, WM_PLAY_ANALYSIS_DETAIL = WM_APP + 134;
+
+struct PlayAnalysisResult {
+    std::shared_ptr<const bms::PlayAnalysis> data; // null when it could not be worked out
+    double border{};                               // the gauge's clear border, 0 for one that fails when empty
+    bms::ChartMode mode{bms::ChartMode::Unknown};
+    const wchar_t* reason{};                       // why there is no data
+};
+
+// The chart as the play had it: the loading worker's steps, then prepareSelectedChartData's lane options.
+bms::Chart chartOfReplay(const std::filesystem::path& path, const bms::ReplayData& replay, const std::wstring& rule) {
+    bms::BmsParser parser(false, 0, false);
+    parser.useSeeds(replay.controlSeed, replay.optionSeed);
+    auto chart = parser.parse(path).chart;
+    if (const auto mode = bms::selectedLongNoteMode(chart, bms::ruleLongNoteChoice(rule)); mode != chart.longNoteMode) {
+        chart.longNoteMode = mode;
+        for (auto& note : chart.notes) if (note.longNote()) note.mode = mode;
+    }
+    bms::applyAssists(chart, (replay.assists & 1) != 0, (replay.assists & 2) != 0);
+    bms::applyExtraLongNotes(chart, static_cast<bms::ExtraLongNote>(std::min((replay.assists >> 5) & 7, bms::extraLongNoteCount - 1)), chart.optionSeed);
+    bms::applyExtraNotes(chart, (replay.assists >> 3) & 3);
+    chart.expandJudge = (replay.assists & 4) != 0;
+    bms::applyDpOption(chart, bms::dpOptionFromInt(replay.dpOption));
+    chart.courseJudgeLimit = 0;
+    const auto trainer = replay.trainer ? std::to_wstring(replay.trainer) : std::wstring{};
+    if (!bms::validTrainer(trainer)) throw std::runtime_error("bad trainer pattern");
+    const auto lanes = trainer.empty() ? bms::laneOptionFromInt(replay.laneOption) : bms::LaneOption::Random;
+    const bool correctSRandom = replay.sRandomCorrection == 1;
+    bms::applyLaneOption(chart, lanes, replay.laneSeed, 0, trainer, correctSRandom);
+    bms::applyLaneOption(chart, bms::laneOptionFromInt(replay.laneOption2P), replay.laneSeed, 1, {}, correctSRandom);
+    return chart;
+}
+
+// The judgement works on the play's globals. On the select screen they still hold the last play, and the library's
+// own chart is in the list, so the pass gets a clean state and everything is put back when it ends.
+class PlayAnalysisState {
+    int index_, active_ = gActiveChartIndex;
+    bms::Chart chart_;
+    ResultScore score_ = gResultScore;
+    BattleTally tally_ = gBattleTally;
+    PlayFeedback feedback_ = gFeedback;
+    GrooveGauge gauge_ = gGrooveGauge;
+    bms::TimingStats timing_ = gTimingStats;
+    bms::ForcedOptions options_ = gChartOptions;
+    PitchSettings pitch_ = gPlayPitch;
+    std::shared_ptr<const bms::ReplayData> replay_ = gReplay;
+    bool autoplay_ = std::exchange(gAutoplay, false), practice_ = std::exchange(gPractice.enabled, false),
+        standby_ = std::exchange(gPracticeStandby, false), benchmark_ = std::exchange(gNoInputBenchmark, false),
+        playing_ = gPlaying, paused_ = gPaused;
+    double playhead_ = gPlayhead;
+    size_t bgaEvent_ = gBgaEventIndex;
+    int side_ = gJudgedSide, lane_ = gJudgedLane;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    decltype(gLr2Play) lr2_ = gLr2Play;
+#endif
+public:
+    PlayAnalysisState(int index, bms::Chart chart) : index_(index), chart_(std::exchange(gCharts[static_cast<size_t>(index)], std::move(chart))) {
+        const auto& played = gCharts[static_cast<size_t>(index)];
+        gActiveChartIndex = index;
+        gChartOptions = bms::forcedOptions(played);
+        gPlayPitch = PitchSettings{};
+        gBgaEventIndex = played.bga.size(); // no pictures
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        gLr2Play.resetTimers(0); // an ending left over from the last play would stop the replay
+#endif
+    }
+    PlayAnalysisState(const PlayAnalysisState&) = delete;
+    PlayAnalysisState& operator=(const PlayAnalysisState&) = delete;
+    ~PlayAnalysisState() {
+        gPlayAnalysis = nullptr;
+        gGhostPass = false;
+        gReplayClock.reset();
+        gReplayCursor.clear();
+        gCharts[static_cast<size_t>(index_)] = std::move(chart_);
+        gActiveChartIndex = active_;
+        gResultScore = score_; gBattleTally = tally_; gFeedback = std::move(feedback_); gGrooveGauge = gauge_;
+        gTimingStats = timing_; gChartOptions = std::move(options_); gPlayPitch = pitch_; gReplay = std::move(replay_);
+        gAutoplay = autoplay_; gPractice.enabled = practice_; gPracticeStandby = standby_; gNoInputBenchmark = benchmark_;
+        gPlaying = playing_; gPaused = paused_; gPlayhead = playhead_;
+        gBgaEventIndex = bgaEvent_; gJudgedSide = side_; gJudgedLane = lane_;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+        gLr2Play = std::move(lr2_);
+#endif
+        gHit.clear(); gMineHit.clear(); gLingeringLongNotes.clear(); gReleasedLongNotes.clear();
+        gHolds.fill(LongNoteHold{}); gPressed.fill(false);
+        gKeyBeams.reset(); gScratchDisc.reset();
+        gJudgementText.clear(); gJudgementUntil = {};
+    }
+};
+
+// Works out one kept replay of gCharts[index], on the window thread. Select screen only.
+PlayAnalysisResult analyzePlay(int index, const std::shared_ptr<const bms::ReplayData>& replay, const std::wstring& rule) {
+    PlayAnalysisResult out;
+    out.reason = L"채보를 읽을 수 없어 상세 분석을 할 수 없습니다.";
+    if (!replay || index < 0 || index >= static_cast<int>(gCharts.size()) || gPlaying || gLoading) return out;
+    try {
+        auto chart = chartOfReplay(gCharts[static_cast<size_t>(index)].path, *replay, rule);
+        out.mode = chart.mode;
+        if (chart.notes.empty()) return out;
+        if (chartRecordId(chart).key != replay->chartKey || bms::replayLayoutFingerprint(chart) != replay->layout) {
+            out.reason = L"채보 파일이 플레이할 때와 달라 상세 분석을 할 수 없습니다.";
+            return out;
+        }
+        const double duration = std::max(chart.durationSeconds, chart.notes.back().timeSeconds);
+        auto analysis = std::make_shared<bms::PlayAnalysis>();
+        const PlayAnalysisState state(index, std::move(chart));
+        const bool same = judgeReplaySilently(gCharts[static_cast<size_t>(index)], replay,
+            [&] { analysis->begin(duration, gGrooveGauge.value()); gPlayAnalysis = analysis.get(); },
+            [&](const bms::ReplayEvent& event) { analysis->gauge(event.playhead, gGrooveGauge.value()); });
+        gPlayAnalysis = nullptr;
+        out.border = gGrooveGauge.chartBorder();
+        if (same) { out.data = std::move(analysis); out.reason = nullptr; }
+        else out.reason = L"리플레이가 저장된 결과를 재현하지 못해 상세 분석을 할 수 없습니다.";
+    } catch (const std::exception&) {
+        out.data.reset();
+    }
+    return out;
+}
+
+struct PlayAnalysisRow {
+    bms::history::Play play;
+    std::wstring title; // empty when the library has no such chart
+};
+struct PlayAnalysisDetail { std::optional<std::string> replay; std::optional<bms::history::Play> previous; };
+
+struct PlayAnalysisWindow {
+    static constexpr int playLimit = 1000;
+    std::vector<PlayAnalysisRow> rows;
+    std::vector<int> shown; // indices into rows, after the filter
+    bool loaded{}, hideQuits{};
+    int selected{}, listScroll{};
+    int open = -1;          // the row on the detail page, -1 on the list
+    bool working{};
+    int detailScroll{}, detailHeight{};
+    std::optional<bms::history::Play> previous;
+    std::shared_ptr<const bms::ReplayData> replay;
+    PlayAnalysisResult result;
+    POINT mouse{-1, -1};
+    bool escapeDown{};
+    int wheel{};
+};
+PlayAnalysisWindow gPlayAnalysisWindow;
+WPARAM gPlayAnalysisRequest{}; // the latest question to the history worker; older answers are dropped
+
+struct PlayAnalysisLayout {
+    RECT client{}, top{}, back{}, filter{}, replay{}, body{};
+    int rowHeight = ui(28), margin = ui(20);
+    explicit PlayAnalysisLayout(HWND window) {
+        GetClientRect(window, &client);
+        const int height = ui(48), pad = ui(9);
+        top = {0, 0, client.right, height};
+        back = {ui(12), pad, ui(112), height - pad};
+        filter = {margin, pad, ui(270), height - pad};
+        replay = {client.right - ui(152), pad, client.right - ui(12), height - pad};
+        // The list has its column titles above the rows.
+        body = {0, height + (gPlayAnalysisWindow.open < 0 ? rowHeight : 0), client.right, std::max<LONG>(client.bottom, height + rowHeight)};
+    }
+    int visible() const { return body.bottom - body.top; }
+};
+
+int playAnalysisContentHeight(const PlayAnalysisLayout& layout) {
+    const auto& state = gPlayAnalysisWindow;
+    return state.open < 0 ? static_cast<int>(state.shown.size()) * layout.rowHeight : state.detailHeight;
+}
+int& playAnalysisScroll() { return gPlayAnalysisWindow.open < 0 ? gPlayAnalysisWindow.listScroll : gPlayAnalysisWindow.detailScroll; }
+
+void syncPlayAnalysisScroll(HWND window) {
+    const PlayAnalysisLayout layout(window);
+    const int height = playAnalysisContentHeight(layout);
+    int& scroll = playAnalysisScroll();
+    scroll = std::clamp(scroll, 0, std::max(0, height - layout.visible()));
+    SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL, 0, std::max(0, height - 1),
+        static_cast<UINT>(std::max(0, layout.visible())), scroll, 0};
+    SetScrollInfo(window, SB_VERT, &info, TRUE);
+    InvalidateRect(window, nullptr, FALSE);
+}
+void scrollPlayAnalysis(HWND window, int to) { playAnalysisScroll() = to; syncPlayAnalysisScroll(window); }
+
+void filterPlayAnalysis() {
+    auto& state = gPlayAnalysisWindow;
+    const int kept = state.selected >= 0 && state.selected < static_cast<int>(state.shown.size()) ? state.shown[static_cast<size_t>(state.selected)] : 0;
+    state.shown.clear();
+    state.selected = 0;
+    for (int i = 0; i < static_cast<int>(state.rows.size()); ++i) {
+        if (state.hideQuits && state.rows[static_cast<size_t>(i)].play.abandoned) continue;
+        if (i <= kept) state.selected = static_cast<int>(state.shown.size());
+        state.shown.push_back(i);
+    }
+}
+void selectPlayAnalysisRow(HWND window, int row) {
+    auto& state = gPlayAnalysisWindow;
+    if (state.shown.empty()) return;
+    const PlayAnalysisLayout layout(window);
+    state.selected = std::clamp(row, 0, static_cast<int>(state.shown.size()) - 1);
+    const int top = state.selected * layout.rowHeight;
+    int scroll = state.listScroll;
+    if (top < scroll) scroll = top;
+    if (top + layout.rowHeight > scroll + layout.visible()) scroll = top + layout.rowHeight - layout.visible();
+    scrollPlayAnalysis(window, scroll);
+}
+
+// The library's chart for a record key now; the library may have been replaced since the window opened.
+int playAnalysisChart(const std::wstring& key) {
+    for (size_t i = 0; i < gChartRecordKeys.size() && i < gCharts.size(); ++i) {
+        std::error_code error;
+        if (gChartRecordKeys[i] == key && std::filesystem::is_regular_file(gCharts[i].path, error)) return static_cast<int>(i);
+    }
+    return -1;
+}
+
+std::wstring playAnalysisDate(long long at, const wchar_t* format) {
+    wchar_t text[40]{};
+    const time_t seconds = static_cast<time_t>(at);
+    tm local{};
+    if (!localtime_s(&local, &seconds)) wcsftime(text, 40, format, &local);
+    return text;
+}
+std::wstring playAnalysisLamp(const bms::history::Play& play) {
+    if (play.abandoned) return chartUiText(L"중단");
+    constexpr const wchar_t* lamps[]{L"FAILED", L"ASSIST EASY", L"EASY", L"NORMAL", L"HARD", L"EX-HARD", L"FULL COMBO", L"PERFECT", L"MAX"};
+    return play.lamp >= 0 && play.lamp < static_cast<int>(std::size(lamps)) ? lamps[play.lamp] : L"-";
+}
+double playAnalysisExRate(const bms::history::Play& play) { return play.notes > 0 ? play.ex * 50.0 / play.notes : 0; }
+std::wstring signedText(double value, int precision) { return (value >= 0 ? L"+" : L"") + number(value, precision); }
+
+void openPlayAnalysisDetail(HWND window, int row) {
+    auto& state = gPlayAnalysisWindow;
+    if (row < 0 || row >= static_cast<int>(state.shown.size())) return;
+    state.selected = row;
+    state.open = state.shown[static_cast<size_t>(row)];
+    state.detailScroll = state.detailHeight = 0;
+    state.previous.reset(); state.replay.reset(); state.result = {};
+    state.working = true;
+    ++gPlayAnalysisRequest;
+    gHistory.post([play = state.rows[static_cast<size_t>(state.open)].play, request = gPlayAnalysisRequest, target = gWindow](bms::history::Store& store) {
+        auto out = std::make_unique<PlayAnalysisDetail>();
+        out->replay = store.replay(play.id);
+        out->previous = store.playBefore(play);
+        if (PostMessageW(target, WM_PLAY_ANALYSIS_DETAIL, request, reinterpret_cast<LPARAM>(out.get()))) out.release();
+    });
+    syncPlayAnalysisScroll(window);
+}
+void leavePlayAnalysisDetail(HWND window) {
+    auto& state = gPlayAnalysisWindow;
+    state.open = -1;
+    state.working = false;
+    state.previous.reset(); state.replay.reset(); state.result = {};
+    ++gPlayAnalysisRequest;
+    syncPlayAnalysisScroll(window);
+}
+
+void setPlayAnalysisList(WPARAM request, std::vector<bms::history::Play> plays) {
+    auto& state = gPlayAnalysisWindow;
+    if (request != gPlayAnalysisRequest || !gChartWindow || state.loaded) return;
+    std::unordered_map<std::wstring_view, size_t> charts;
+    for (size_t i = 0; i < gChartRecordKeys.size() && i < gCharts.size(); ++i) charts.try_emplace(gChartRecordKeys[i], i);
+    state.rows.reserve(plays.size());
+    for (auto& play : plays) {
+        PlayAnalysisRow row{std::move(play), {}};
+        if (const auto found = charts.find(row.play.chart); found != charts.end()) {
+            const auto& chart = gCharts[found->second];
+            row.title = chart.title.empty() ? chart.path.filename().wstring() : chart.title;
+            if (!chart.subtitle.empty()) row.title += L" " + chart.subtitle;
+            if (row.title.size() > 200) row.title.resize(200);
+        }
+        state.rows.push_back(std::move(row));
+    }
+    state.loaded = true;
+    filterPlayAnalysis();
+    syncPlayAnalysisScroll(gChartWindow);
+}
+
+void setPlayAnalysisDetail(WPARAM request, PlayAnalysisDetail detail) {
+    auto& state = gPlayAnalysisWindow;
+    if (request != gPlayAnalysisRequest || !gChartWindow || state.open < 0 || !state.working) return;
+    UpdateWindow(gChartWindow); // "working" is on screen before the window thread is busy
+    const auto& play = state.rows[static_cast<size_t>(state.open)].play;
+    state.previous = std::move(detail.previous);
+    auto replay = detail.replay ? bms::parseReplay(*detail.replay) : std::nullopt;
+    if (!replay) state.result.reason = L"저장된 리플레이가 없어 요약만 표시합니다.";
+    else if (const int index = playAnalysisChart(play.chart); index < 0) state.result.reason = L"라이브러리에서 채보를 찾을 수 없어 요약만 표시합니다.";
+    else {
+        state.replay = std::make_shared<const bms::ReplayData>(std::move(*replay));
+        state.result = analyzePlay(index, state.replay, play.rule);
+    }
+    state.working = false;
+    syncPlayAnalysisScroll(gChartWindow);
+}
+
+// Only a play that reproduces, under the rule in use: loading takes the LN choice from the current settings.
+bool playAnalysisCanReplay() {
+    const auto& state = gPlayAnalysisWindow;
+    return state.open >= 0 && state.replay && state.result.data && state.rows[static_cast<size_t>(state.open)].play.rule == ruleSuffix();
+}
+void watchPlayAnalysisReplay() {
+    if (!playAnalysisCanReplay()) return;
+    const auto replay = gPlayAnalysisWindow.replay;
+    const int index = playAnalysisChart(replay->chartKey);
+    if (index < 0) return;
+    closeChartWindow();
+    beginSelectedChart(false, false, replay, index);
+}
+
+// ---- Drawing ----
+// Judgement colours, PGREAT to POOR: checked for contrast between neighbours and for colour blindness against each
+// theme's background. The names and counts are always written beside them.
+COLORREF playAnalysisColor(size_t grade) {
+    constexpr COLORREF light[]{RGB(37, 125, 224), RGB(0, 184, 148), RGB(242, 166, 0), RGB(106, 76, 226), RGB(236, 70, 71)};
+    constexpr COLORREF dark[]{RGB(51, 140, 237), RGB(0, 168, 136), RGB(210, 142, 5), RGB(152, 135, 239), RGB(235, 98, 99)};
+    return gLightUi ? light[grade] : dark[grade];
+}
+constexpr const wchar_t* playAnalysisGrades[]{L"PGREAT", L"GREAT", L"GOOD", L"BAD", L"POOR"};
+
+void playAnalysisText(HDC dc, RECT rect, const std::wstring& text, COLORREF color, UINT align = DT_LEFT) {
+    SetTextColor(dc, color);
+    DrawTextW(dc, text.c_str(), -1, &rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+}
+void playAnalysisButton(HDC dc, const RECT& rect, const std::wstring& text, bool enabled) {
+    fillRect(dc, rect, uiBorder());
+    const bool hover = enabled && PtInRect(&rect, gPlayAnalysisWindow.mouse);
+    fillRect(dc, {rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1}, hover ? uiHover() : uiButton());
+    playAnalysisText(dc, rect, text, enabled ? uiForeground() : RGB(130, 130, 130), DT_CENTER);
+}
+
+std::array<RECT, 8> playAnalysisColumns(const PlayAnalysisLayout& layout) {
+    // date, title, lamp, EX, accuracy, BP, gauge, arrangement; the title takes what is left
+    constexpr std::array<int, 8> widths{120, 0, 104, 124, 72, 52, 92, 92};
+    int fixed = 0;
+    for (const int w : widths) fixed += ui(w);
+    std::array<RECT, 8> out{};
+    int x = layout.margin;
+    for (size_t i = 0; i < widths.size(); ++i) {
+        const int width = widths[i] ? ui(widths[i]) : std::max<int>(ui(80), layout.client.right - layout.margin * 2 - fixed);
+        out[i] = {x, 0, x + width - ui(10), layout.rowHeight};
+        x += width;
+    }
+    return out;
+}
+
+void paintPlayAnalysisList(HDC dc, const PlayAnalysisLayout& layout) {
+    const auto& state = gPlayAnalysisWindow;
+    const bool failed = gHistory.file().empty() || gHistoryFailureShown;
+    if (!state.loaded || state.shown.empty()) {
+        playAnalysisText(dc, layout.body, chartUiText(!state.loaded ? failed ? L"플레이 이력 파일을 열 수 없습니다." : L"불러오는 중…" : L"기록 없음"), uiMuted(), DT_CENTER);
+    }
+    const auto columns = playAnalysisColumns(layout);
+    constexpr std::array<UINT, 8> align{DT_LEFT, DT_LEFT, DT_LEFT, DT_RIGHT, DT_RIGHT, DT_RIGHT, DT_LEFT, DT_LEFT};
+    const auto cells = [&](int top, const std::array<std::wstring, 8>& texts, COLORREF color, COLORREF titleColor) {
+        for (size_t i = 0; i < texts.size(); ++i) {
+            RECT rect = columns[i];
+            OffsetRect(&rect, 0, top);
+            playAnalysisText(dc, rect, texts[i], i == 1 ? titleColor : color, align[i]);
+        }
+    };
+    for (int row = state.listScroll / layout.rowHeight; row < static_cast<int>(state.shown.size()); ++row) {
+        const int top = layout.body.top + row * layout.rowHeight - state.listScroll;
+        if (top >= layout.body.bottom) break;
+        const RECT line{0, top, layout.client.right, top + layout.rowHeight};
+        const bool hover = PtInRect(&line, state.mouse) && PtInRect(&layout.body, state.mouse);
+        if (row == state.selected || hover) fillRect(dc, line, uiHover());
+        if (row == state.selected) fillRect(dc, {0, top, ui(4), line.bottom}, playAnalysisColor(0));
+        const auto& [play, title] = state.rows[static_cast<size_t>(state.shown[static_cast<size_t>(row)])];
+        cells(top, {playAnalysisDate(play.playedAt, L"%m/%d %H:%M"), title.empty() ? chartUiText(L"(라이브러리에 없는 채보)") : title, playAnalysisLamp(play),
+            std::to_wstring(play.ex) + L" (" + number(playAnalysisExRate(play), 1) + L"%)", number(bms::judgementAccuracy(play.judgements, play.notes), 2) + L"%",
+            std::to_wstring(play.miss), play.gauge, play.lane}, play.abandoned ? uiMuted() : uiForeground(), title.empty() ? uiMuted() : uiForeground());
+    }
+    // Over the rows: the bar and the column titles stay in place.
+    fillRect(dc, {0, 0, layout.client.right, layout.body.top}, uiBackground());
+    const int box = ui(16), boxTop = (layout.filter.top + layout.filter.bottom - box) / 2;
+    const RECT check{layout.filter.left, boxTop, layout.filter.left + box, boxTop + box};
+    fillRect(dc, check, uiMuted());
+    fillRect(dc, {check.left + 1, check.top + 1, check.right - 1, check.bottom - 1}, state.hideQuits ? playAnalysisColor(0) : uiBackground());
+    if (state.hideQuits) playAnalysisText(dc, check, L"✓", RGB(255, 255, 255), DT_CENTER | DT_NOCLIP);
+    RECT label = layout.filter;
+    label.left = check.right + ui(8);
+    playAnalysisText(dc, label, chartUiText(L"중단한 플레이 숨기기"), uiForeground());
+    if (state.loaded) playAnalysisText(dc, {layout.filter.right, layout.filter.top, layout.client.right - layout.margin, layout.filter.bottom},
+        std::to_wstring(state.shown.size()) + L" / " + std::to_wstring(state.rows.size()), uiMuted(), DT_RIGHT);
+    cells(layout.top.bottom, {chartUiText(L"날짜"), chartUiText(L"곡"), chartUiText(L"클리어"), L"EX SCORE", chartUiText(L"정확도"), L"BP", chartUiText(L"게이지"), chartUiText(L"배치")}, uiMuted(), uiMuted());
+    fillRect(dc, {0, layout.body.top - 1, layout.client.right, layout.body.top}, uiBorder());
+}
+
+// The lanes of a mode as they stand on screen, with their names.
+std::vector<std::pair<int, std::wstring>> playAnalysisLanes(bms::ChartMode mode) {
+    using bms::ChartMode;
+    std::vector<std::pair<int, std::wstring>> out;
+    const auto scratch = chartUiText(L"스크래치");
+    if (mode == ChartMode::Keyboard24) {
+        out = {{24, chartUiText(L"휠") + L" 1"}, {25, chartUiText(L"휠") + L" 2"}};
+        for (int lane = 0; lane < 24; ++lane) out.push_back({lane, std::to_wstring(lane + 1)});
+        return out;
+    }
+    if (const int keys = mode == ChartMode::PopnNine ? 9 : bms::smallModeKeys(mode)) {
+        for (int lane = 0; lane < keys; ++lane) out.push_back({lane, std::to_wstring(lane + 1)});
+        return out;
+    }
+    const int keys = mode == ChartMode::FiveKey || mode == ChartMode::TenKey ? 5 : 7;
+    const bool doubles = mode == ChartMode::TenKey || mode == ChartMode::FourteenKey;
+    const std::wstring first = doubles ? L"1P " : L"", second = L"2P ";
+    out.push_back({0, first + scratch});
+    for (int key = 1; key <= keys; ++key) out.push_back({key, first + std::to_wstring(key)});
+    if (doubles) {
+        for (int key = 1; key <= keys; ++key) out.push_back({8 + key, second + std::to_wstring(key)});
+        out.push_back({8, second + scratch});
+    }
+    return out;
+}
+
+// Draws the detail page from `top` and returns the y below it.
+int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
+    const auto& state = gPlayAnalysisWindow;
+    const auto& play = state.rows[static_cast<size_t>(state.open)].play;
+    const auto* data = state.result.data.get();
+    const int left = layout.margin, right = layout.client.right - layout.margin, line = ui(24), gap = ui(16);
+    const bool hovering = PtInRect(&layout.body, state.mouse) != FALSE;
+    int y = top + ui(12);
+    const std::wstring dot = L"  ·  ";
+
+    std::wstring info = playAnalysisDate(play.playedAt, L"%Y-%m-%d %H:%M") + dot + playAnalysisLamp(play) + dot +
+        chartUiText(L"게이지") + L" " + (play.gauge.empty() ? L"-" : play.gauge) + dot + chartUiText(L"배치") + L" " + (play.lane.empty() ? L"-" : play.lane);
+    if (data) info += dot + L"FAST " + std::to_wstring(data->fast()) + L" / SLOW " + std::to_wstring(data->slow());
+    playAnalysisText(dc, {left, y, right, y + line}, info, uiForeground());
+    y += line;
+    std::wstring change = chartUiText(L"직전 플레이 없음");
+    if (state.previous) {
+        const int ex = play.ex - state.previous->ex, miss = play.miss - state.previous->miss;
+        change = chartUiText(L"직전 플레이 대비") + L"  EX " + signedText(ex, 0) + dot + L"BP " + signedText(miss, 0);
+    }
+    if (!state.working) playAnalysisText(dc, {left, y, right, y + line}, change, uiMuted());
+    y += line + ui(8);
+
+    // Figures
+    const auto timed = [&](double value, bool sign) { return data && data->timing().count ? (sign ? signedText(value, 1) : number(value, 1)) + L" ms" : std::wstring(L"-"); };
+    const std::array<std::array<std::wstring, 3>, 6> tiles{{
+        {L"EX SCORE", std::to_wstring(play.ex), L"/ " + std::to_wstring(play.notes * 2LL) + L" (" + number(playAnalysisExRate(play), 2) + L"%)"},
+        {chartUiText(L"정확도"), number(bms::judgementAccuracy(play.judgements, play.notes), 2) + L"%", {}},
+        {chartUiText(L"평균 타이밍"), timed(data ? data->timing().mean() : 0, true), data && data->timing().count ? (data->timing().mean() < 0 ? L"FAST" : data->timing().mean() > 0 ? L"SLOW" : L"") : L""},
+        {chartUiText(L"표준 편차"), timed(data ? data->timing().deviation() : 0, false), {}},
+        {L"BP", std::to_wstring(play.miss), {}},
+        {chartUiText(L"최대 콤보"), std::to_wstring(play.combo), L"/ " + std::to_wstring(play.notes)}}};
+    const int tileGap = ui(8), tileWidth = (right - left - tileGap * 5) / 6, tileHeight = ui(84);
+    for (size_t i = 0; i < tiles.size(); ++i) {
+        const int x = left + static_cast<int>(i) * (tileWidth + tileGap), pad = ui(10);
+        fillRect(dc, {x, y, x + tileWidth, y + tileHeight}, uiButton());
+        SelectObject(dc, gSmallFont);
+        playAnalysisText(dc, {x + pad, y + ui(6), x + tileWidth - ui(4), y + ui(28)}, tiles[i][0], uiMuted());
+        playAnalysisText(dc, {x + pad, y + ui(56), x + tileWidth - ui(4), y + ui(78)}, tiles[i][2], uiMuted());
+        SelectObject(dc, gFont);
+        playAnalysisText(dc, {x + pad, y + ui(28), x + tileWidth - ui(4), y + ui(56)}, tiles[i][1], uiForeground());
+    }
+    y += tileHeight + gap;
+
+    const auto heading = [&](RECT rect, const std::wstring& title, const std::wstring& readout) {
+        SelectObject(dc, gFont);
+        playAnalysisText(dc, rect, title, uiForeground());
+        SelectObject(dc, gSmallFont);
+        playAnalysisText(dc, rect, readout, uiMuted(), DT_RIGHT);
+    };
+
+    // Judgement counts: the key to the colours below as well.
+    heading({left, y, right, y + ui(28)}, chartUiText(L"판정"), {});
+    y += ui(32);
+    const int unreached = std::max(0, play.notes - std::accumulate(play.judgements.begin(), play.judgements.end(), 0));
+    const int cell = (right - left) / 7;
+    for (int i = 0; i < 7; ++i) {
+        const int x = left + i * cell;
+        if (i < 5) fillRect(dc, {x, y + ui(6), x + ui(12), y + ui(18)}, playAnalysisColor(static_cast<size_t>(i)));
+        const int value = i < 5 ? play.judgements[static_cast<size_t>(i)] : i == 5 ? unreached : data ? data->emptyPoors() : -1;
+        const auto name = i < 5 ? std::wstring(playAnalysisGrades[i]) : chartUiText(i == 5 ? L"미도달" : L"빈 POOR");
+        playAnalysisText(dc, {x + (i < 5 ? ui(18) : 0), y, x + cell - ui(4), y + line}, name, uiMuted());
+        std::wstring count = value < 0 ? L"-" : std::to_wstring(value);
+        if (i < 6 && play.notes > 0) count += L"  (" + number(value * 100.0 / play.notes, 1) + L"%)"; // an empty POOR judges no note
+        playAnalysisText(dc, {x + (i < 5 ? ui(18) : 0), y + line, x + cell - ui(4), y + line * 2}, count, uiForeground());
+    }
+    y += line * 2 + gap;
+
+    if (!data) {
+        playAnalysisText(dc, {left, y, right, y + ui(60)}, chartUiText(state.working ? L"분석 중…" : state.result.reason ? state.result.reason : L"-"), uiMuted(), DT_CENTER);
+        return y + ui(72);
+    }
+
+    const COLORREF ink = playAnalysisColor(0);
+    const int axis = ui(44), label = ui(22);
+    const auto timeAxis = [&](const RECT& plot, int steps) {
+        for (int i = 0; i <= steps; ++i) {
+            const int x = plot.left + MulDiv(plot.right - plot.left, i, steps);
+            playAnalysisText(dc, {x - ui(40), plot.bottom + ui(2), x + ui(40), plot.bottom + label}, chartTime(data->duration() * i / steps), uiMuted(), i == steps ? DT_CENTER : DT_CENTER);
+        }
+    };
+    const auto inPlot = [&](const RECT& plot) { return hovering && PtInRect(&plot, state.mouse); };
+    const auto secondsAt = [&](const RECT& plot, int x) { return data->duration() * (x - plot.left) / std::max(1L, plot.right - plot.left); };
+
+    // Gauge over time. Held level between the steps that moved it; it stops where the play stopped.
+    {
+        const RECT plot{left + axis, y + ui(34), right - ui(16), y + ui(34) + ui(170)};
+        const int height = plot.bottom - plot.top;
+        const auto yOf = [&](double value) { return plot.bottom - static_cast<int>(std::lround(std::clamp(value, 0.0, 100.0) / 100 * height)); };
+        const auto xOf = [&](double seconds) { return plot.left + static_cast<int>(std::lround(std::clamp(seconds / data->duration(), 0.0, 1.0) * (plot.right - plot.left))); };
+        std::wstring readout = state.result.border > 0 ? chartUiText(L"클리어 기준") + L" " + number(state.result.border, 0) + L"%" : chartUiText(L"0%가 되면 실패");
+        for (int value = 0; value <= 100; value += 25) {
+            fillRect(dc, {plot.left, yOf(value), plot.right, yOf(value) + 1}, uiBorder());
+            playAnalysisText(dc, {left, yOf(value) - ui(10), plot.left - ui(8), yOf(value) + ui(10)}, std::to_wstring(value), uiMuted(), DT_RIGHT);
+        }
+        if (state.result.border > 0) {
+            const int borderY = yOf(state.result.border);
+            for (int x = plot.left; x < plot.right; x += ui(10)) fillRect(dc, {x, borderY, std::min<LONG>(x + ui(5), plot.right), borderY + 1}, uiForeground());
+        }
+        std::vector<POINT> points;
+        for (const auto& point : data->gaugePoints()) {
+            if (!points.empty()) points.push_back({xOf(point.time), points.back().y});
+            points.push_back({xOf(point.time), yOf(point.value)});
+        }
+        if (!points.empty()) points.push_back({xOf(data->end()), points.back().y});
+        const HPEN pen = CreatePen(PS_SOLID, std::max(2, ui(2)), ink);
+        const HGDIOBJ previousPen = SelectObject(dc, pen);
+        Polyline(dc, points.data(), static_cast<int>(points.size()));
+        SelectObject(dc, previousPen);
+        DeleteObject(pen);
+        if (inPlot(plot)) {
+            const double seconds = std::min(secondsAt(plot, state.mouse.x), data->end());
+            const double value = data->gaugeAt(seconds);
+            const int x = xOf(seconds), dotSize = ui(4);
+            fillRect(dc, {x, plot.top, x + 1, plot.bottom}, uiMuted());
+            fillRect(dc, {x - dotSize, yOf(value) - dotSize, x + dotSize, yOf(value) + dotSize}, ink);
+            readout = chartTime(seconds) + dot + number(value, 1) + L"%";
+        }
+        heading({left, y, right, y + ui(28)}, chartUiText(L"게이지 변화"), readout);
+        timeAxis(plot, 4);
+        y = plot.bottom + label + gap;
+    }
+
+    // Two halves: how far off the presses were, and when.
+    {
+        const int half = (right - left - gap * 2) / 2, height = ui(150);
+        const RECT histogram{left, y + ui(34), left + half, y + ui(34) + height};
+        const auto bars = data->histogram();
+        const int peak = std::max(1, *std::max_element(bars.begin(), bars.end()));
+        constexpr int range = bms::TimingStats::fineRangeMs, count = bms::PlayAnalysis::bars;
+        const int width = histogram.right - histogram.left;
+        const auto xOfMs = [&](double ms) { return histogram.left + static_cast<int>(std::lround((ms / bms::PlayAnalysis::barMs + count / 2 + .5) * width / count)); };
+        std::wstring readout = chartUiText(L"세로 점선: 평균");
+        for (int i = 0; i < count; ++i) {
+            const int x0 = histogram.left + width * i / count, x1 = histogram.left + width * (i + 1) / count;
+            const int value = bars[static_cast<size_t>(i)];
+            const int tall = value ? std::max(2, MulDiv(value, height, peak)) : 0;
+            const bool hover = inPlot(histogram) && state.mouse.x >= x0 && state.mouse.x < x1;
+            if (hover) {
+                fillRect(dc, {x0, histogram.top, x1, histogram.bottom}, uiHover());
+                readout = signedText((i - count / 2) * bms::PlayAnalysis::barMs, 0) + L" ms" + dot + std::to_wstring(value);
+            }
+            fillRect(dc, {x0, histogram.bottom - tall, std::max(x0 + 1, x1 - 1), histogram.bottom}, ink);
+        }
+        fillRect(dc, {histogram.left, histogram.bottom, histogram.right, histogram.bottom + 1}, uiBorder());
+        fillRect(dc, {xOfMs(0), histogram.top, xOfMs(0) + 1, histogram.bottom}, uiMuted());
+        if (data->timing().count) {
+            const int x = std::clamp<int>(xOfMs(data->timing().mean()), histogram.left, histogram.right);
+            for (int dash = histogram.top; dash < histogram.bottom; dash += ui(8)) fillRect(dc, {x, dash, x + std::max(1, ui(2)), dash + ui(4)}, uiForeground());
+        }
+        for (const int ms : {-100, -50, 0, 50, 100})
+            playAnalysisText(dc, {xOfMs(ms) - ui(30), histogram.bottom + ui(2), xOfMs(ms) + ui(30), histogram.bottom + label}, signedText(ms, 0), uiMuted(), DT_CENTER);
+        playAnalysisText(dc, {histogram.left, histogram.top, histogram.left + ui(60), histogram.top + label}, L"FAST", uiMuted());
+        playAnalysisText(dc, {histogram.right - ui(60), histogram.top, histogram.right, histogram.top + label}, L"SLOW", uiMuted(), DT_RIGHT);
+        static_assert(range == 150);
+        heading({histogram.left, y, histogram.right, y + ui(28)}, chartUiText(L"판정 히스토그램"), readout);
+
+        const RECT plot{histogram.right + gap * 2 + axis, histogram.top, right - ui(16), histogram.bottom};
+        const int middle = (plot.top + plot.bottom) / 2, slots = bms::PlayAnalysis::trendSlots;
+        double largest = 10;
+        for (const auto& slot : data->trend()) largest = std::max(largest, std::abs(slot.mean()));
+        const double scale = std::ceil(largest / 10) * 10;
+        for (int i = -1; i <= 1; ++i) {
+            const int at = middle + i * height / 2;
+            fillRect(dc, {plot.left, at, plot.right, at + 1}, i ? uiBorder() : uiMuted());
+            playAnalysisText(dc, {plot.left - axis, at - ui(10), plot.left - ui(8), at + ui(10)}, signedText(i * scale, 0), uiMuted(), DT_RIGHT);
+        }
+        readout = chartUiText(L"위 FAST · 아래 SLOW (ms)");
+        for (int i = 0; i < slots; ++i) {
+            const auto& slot = data->trend()[static_cast<size_t>(i)];
+            const int x0 = plot.left + MulDiv(plot.right - plot.left, i, slots), x1 = plot.left + MulDiv(plot.right - plot.left, i + 1, slots);
+            if (inPlot(plot) && state.mouse.x >= x0 && state.mouse.x < x1) {
+                fillRect(dc, {x0, plot.top, x1, plot.bottom}, uiHover());
+                readout = chartTime(data->duration() * i / slots) + dot + (slot.count ? signedText(slot.mean(), 1) + L" ms (" + std::to_wstring(slot.count) + L")" : L"-");
+            }
+            if (!slot.count) continue;
+            const int off = static_cast<int>(std::lround(slot.mean() / scale * height / 2));
+            fillRect(dc, {x0, middle + std::min(off, 0), std::max(x0 + 1, x1 - 1), middle + std::max(off, 0) + 1}, ink);
+        }
+        heading({histogram.right + gap * 2, y, right, y + ui(28)}, chartUiText(L"타이밍 추이"), readout);
+        timeAxis(plot, 2);
+        y = histogram.bottom + label + gap;
+    }
+
+    // Lanes: every figure is written out, so this is the table behind the colours too.
+    heading({left, y, right, y + ui(28)}, chartUiText(L"레인별 판정 정확도"), chartUiText(L"판정된 노트 기준"));
+    y += ui(32);
+    const int name = ui(84), accuracy = ui(76), mean = ui(92), split = ui(110), notes = ui(64);
+    const int barLeft = left + name, barRight = right - accuracy - mean - split - notes - ui(8);
+    const auto laneCells = [&](const std::wstring& n, const std::wstring& a, const std::wstring& m, const std::wstring& s, COLORREF color) {
+        int x = barRight + ui(8);
+        for (const auto& [text, width] : {std::pair{n, notes}, std::pair{a, accuracy}, std::pair{m, mean}, std::pair{s, split}}) {
+            playAnalysisText(dc, {x, y, x + width, y + line}, text, color, DT_RIGHT);
+            x += width;
+        }
+    };
+    playAnalysisText(dc, {left, y, barLeft, y + line}, chartUiText(L"레인"), uiMuted());
+    laneCells(chartUiText(L"노트"), chartUiText(L"정확도"), chartUiText(L"평균 타이밍"), L"FAST / SLOW", uiMuted());
+    y += line;
+    for (const auto& [index, text] : playAnalysisLanes(state.result.mode)) {
+        const auto& lane = data->lanes()[static_cast<size_t>(index)];
+        const auto counts = lane.counts();
+        const int total = lane.notes();
+        const RECT row{left, y, right, y + ui(28)};
+        std::wstring shown = text;
+        if (total) {
+            int before = 0;
+            for (size_t grade = 0; grade < counts.size(); ++grade) {
+                const int x0 = barLeft + MulDiv(barRight - barLeft, before, total);
+                before += counts[grade];
+                const int x1 = barLeft + MulDiv(barRight - barLeft, before, total);
+                if (x1 > x0) fillRect(dc, {x0, y + ui(5), before < total && x1 - x0 > ui(3) ? x1 - std::max(1, ui(2)) : x1, y + ui(19)}, playAnalysisColor(grade));
+            }
+        } else fillRect(dc, {barLeft, y + ui(12), barRight, y + ui(12) + 1}, uiBorder());
+        playAnalysisText(dc, {left, y, barLeft - ui(6), y + line}, shown, uiForeground());
+        laneCells(std::to_wstring(total), total ? number(lane.accuracy(), 2) + L"%" : L"-", lane.timed ? signedText(lane.meanMs(), 1) + L" ms" : L"-",
+            lane.timed ? std::to_wstring(lane.fast) + L" / " + std::to_wstring(lane.slow) : L"-", uiForeground());
+        if (hovering && total && PtInRect(&row, state.mouse)) { // the exact counts in place of the bar
+            std::wstring exact;
+            for (size_t grade = 0; grade < counts.size(); ++grade) exact += (grade ? L"  " : L"") + std::wstring(playAnalysisGrades[grade]) + L" " + std::to_wstring(counts[grade]);
+            fillRect(dc, {barLeft, y, barRight, y + line}, uiHover());
+            playAnalysisText(dc, {barLeft + ui(6), y, barRight, y + line}, exact, uiForeground());
+        }
+        y += ui(28);
+    }
+    return y + ui(16);
+}
+
+void paintPlayAnalysis(HWND window, HDC dc) {
+    auto& state = gPlayAnalysisWindow;
+    const PlayAnalysisLayout layout(window);
+    fillRect(dc, layout.client, uiBackground());
+    SetBkMode(dc, TRANSPARENT);
+    SelectObject(dc, gSmallFont);
+    if (state.open < 0) { paintPlayAnalysisList(dc, layout); return; }
+    const int height = paintPlayAnalysisDetail(dc, layout, layout.body.top - state.detailScroll) - (layout.body.top - state.detailScroll);
+    if (height != state.detailHeight) { // known once drawn: put the scroll bar right and draw again
+        state.detailHeight = height;
+        syncPlayAnalysisScroll(window);
+    }
+    SelectObject(dc, gSmallFont);
+    fillRect(dc, layout.top, uiBackground());
+    fillRect(dc, {0, layout.top.bottom - 1, layout.client.right, layout.top.bottom}, uiBorder());
+    playAnalysisButton(dc, layout.back, L"← " + chartUiText(L"목록"), true);
+    if (state.replay) playAnalysisButton(dc, layout.replay, chartUiText(L"리플레이 보기"), playAnalysisCanReplay());
+    const auto& title = state.rows[static_cast<size_t>(state.open)].title;
+    SelectObject(dc, gFont);
+    playAnalysisText(dc, {layout.back.right + ui(16), layout.top.top, layout.replay.left - ui(12), layout.top.bottom},
+        title.empty() ? chartUiText(L"(라이브러리에 없는 채보)") : title, uiForeground());
+}
+
+LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    auto& state = gPlayAnalysisWindow;
+    const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
+    switch (message) {
+    case WM_KEYDOWN: {
+        const PlayAnalysisLayout layout(window);
+        const bool list = state.open < 0;
+        const int page = std::max(1, layout.visible() / layout.rowHeight - 1), step = ui(60);
+        switch (wParam) {
+        case VK_ESCAPE: state.escapeDown = true; break;
+        case VK_RETURN: if (list && !(lParam & (1LL << 30))) openPlayAnalysisDetail(window, state.selected); break;
+        case VK_BACK: if (!list) leavePlayAnalysisDetail(window); break;
+        case VK_UP: list ? selectPlayAnalysisRow(window, state.selected - 1) : scrollPlayAnalysis(window, state.detailScroll - step); break;
+        case VK_DOWN: list ? selectPlayAnalysisRow(window, state.selected + 1) : scrollPlayAnalysis(window, state.detailScroll + step); break;
+        case VK_PRIOR: list ? selectPlayAnalysisRow(window, state.selected - page) : scrollPlayAnalysis(window, state.detailScroll - layout.visible()); break;
+        case VK_NEXT: list ? selectPlayAnalysisRow(window, state.selected + page) : scrollPlayAnalysis(window, state.detailScroll + layout.visible()); break;
+        case VK_HOME: list ? selectPlayAnalysisRow(window, 0) : scrollPlayAnalysis(window, 0); break;
+        case VK_END: list ? selectPlayAnalysisRow(window, static_cast<int>(state.shown.size()) - 1) : scrollPlayAnalysis(window, state.detailHeight); break;
+        }
+        return 0;
+    }
+    // Esc acts on release, as in the chart windows: a press would leave the key's repeat to the game window.
+    case WM_KEYUP:
+        if (wParam == VK_ESCAPE && std::exchange(state.escapeDown, false)) {
+            if (state.open >= 0) leavePlayAnalysisDetail(window);
+            else closeChartWindow();
+        }
+        return 0;
+    case WM_MOUSEMOVE: {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+        TrackMouseEvent(&track);
+        if (point.x != state.mouse.x || point.y != state.mouse.y) { state.mouse = point; InvalidateRect(window, nullptr, FALSE); }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        state.mouse = {-1, -1};
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+    case WM_LBUTTONUP: {
+        const PlayAnalysisLayout layout(window);
+        if (state.open >= 0) {
+            if (PtInRect(&layout.back, point)) leavePlayAnalysisDetail(window);
+            else if (PtInRect(&layout.replay, point)) watchPlayAnalysisReplay();
+        } else if (PtInRect(&layout.filter, point)) {
+            state.hideQuits = !state.hideQuits;
+            filterPlayAnalysis();
+            selectPlayAnalysisRow(window, state.selected);
+            syncPlayAnalysisScroll(window);
+        } else if (PtInRect(&layout.body, point)) {
+            openPlayAnalysisDetail(window, (point.y - layout.body.top + state.listScroll) / layout.rowHeight);
+        }
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        state.wheel += GET_WHEEL_DELTA_WPARAM(wParam);
+        const int pixels = state.wheel * ui(84) / WHEEL_DELTA;
+        if (pixels) { state.wheel = 0; scrollPlayAnalysis(window, playAnalysisScroll() - pixels); }
+        return 0;
+    }
+    case WM_VSCROLL: {
+        SCROLLINFO info{sizeof(info), SIF_ALL};
+        GetScrollInfo(window, SB_VERT, &info);
+        int to = info.nPos;
+        switch (LOWORD(wParam)) {
+        case SB_LINEUP: to -= ui(28); break;
+        case SB_LINEDOWN: to += ui(28); break;
+        case SB_PAGEUP: to -= static_cast<int>(info.nPage); break;
+        case SB_PAGEDOWN: to += static_cast<int>(info.nPage); break;
+        case SB_THUMBTRACK: case SB_THUMBPOSITION: to = info.nTrackPos; break;
+        case SB_TOP: to = 0; break;
+        case SB_BOTTOM: to = info.nMax; break;
+        }
+        scrollPlayAnalysis(window, to);
+        return 0;
+    }
+    case WM_CLOSE:
+        closeChartWindow();
+        return 0;
+    case WM_DESTROY:
+        gChartWindow = nullptr;
+        ++gPlayAnalysisRequest;
+        state = {};
+        return 0;
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT paint{};
+        const HDC screen = BeginPaint(window, &paint);
+        RECT client{};
+        GetClientRect(window, &client);
+        const HDC dc = CreateCompatibleDC(screen);
+        const HBITMAP bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
+        if (dc && bitmap) {
+            const HGDIOBJ oldBitmap = SelectObject(dc, bitmap), oldFont = SelectObject(dc, gSmallFont);
+            paintPlayAnalysis(window, dc);
+            BitBlt(screen, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
+            SelectObject(dc, oldFont);
+            SelectObject(dc, oldBitmap);
+        }
+        if (bitmap) DeleteObject(bitmap);
+        if (dc) DeleteDC(dc);
+        EndPaint(window, &paint);
+        return 0;
+    }
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+void openPlayAnalysisWindow() {
+    if (!canImportDrop() || gCourse.active()) return;
+    DpiContextScope gameDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    gPlayAnalysisWindow = {};
+    createChartWindow(L"SoluthmPlayAnalysis", playAnalysisProc, chartUiText(L"플레이 기록 분석"), ui(980), ui(720));
+    if (!gChartWindow) return;
+    SetWindowTheme(gChartWindow, gLightUi ? L"Explorer" : L"DarkMode_Explorer", nullptr); // its scroll bar
+    syncPlayAnalysisScroll(gChartWindow);
+    ++gPlayAnalysisRequest;
+    gHistory.post([request = gPlayAnalysisRequest, target = gWindow](bms::history::Store& store) {
+        auto out = std::make_unique<std::vector<bms::history::Play>>(store.recentPlays(PlayAnalysisWindow::playLimit));
+        if (PostMessageW(target, WM_PLAY_ANALYSIS_LIST, request, reinterpret_cast<LPARAM>(out.get()))) out.release();
+    });
+}

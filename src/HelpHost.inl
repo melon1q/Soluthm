@@ -101,7 +101,9 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"다른 창으로 전환하면 플레이가 중단됩니다.\n\n"
       L"[연습]\n"
       L"곡에서 3번 건반을 누르면 구간·게이지·판정 폭·속도를 정하고 1번 건반으로 시작합니다.\n"
-      L"메뉴의 채보 → 채보 미리보기에서 마디를 끌어 구간을 고를 수도 있습니다.",
+      L"메뉴의 채보 → 채보 미리보기에서 마디를 끌어 구간을 고를 수도 있습니다.\n\n"
+      L"[기록 분석]\n"
+      L"메뉴의 플레이 → 플레이 기록 분석에서 지난 플레이의 타이밍, 게이지 변화, 레인별 정확도를 봅니다.",
       L"Press each lane's key as its note reaches the judgment line, and hold long notes to their end.\n"
       L"The clear condition depends on the gauge you choose.\n\n"
       L"[Default 7-key bindings]\n"
@@ -116,7 +118,9 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"Switching to another window ends the run.\n\n"
       L"[Practice]\n"
       L"Press key 3 on a chart, set the section, gauge, timing window and speed, then start with key 1.\n"
-      L"You can also drag across bars in Chart > Chart Preview to choose a section.",
+      L"You can also drag across bars in Chart > Chart Preview to choose a section.\n\n"
+      L"[Analysis]\n"
+      L"Play > Play History Analysis shows the timing, gauge and per-lane accuracy of past plays.",
       L"ノーツが判定ラインに重なるときに対応するキーを押します。ロングノーツは最後まで押します。\n"
       L"クリア条件は選んだゲージによって変わります。\n\n"
       L"[初期の7キー配置]\n"
@@ -131,7 +135,9 @@ constexpr std::array<HelpTopic, 6> helpTopics{{
       L"別のウィンドウに切り替えるとプレイは中断されます。\n\n"
       L"[練習]\n"
       L"曲で3鍵を押し、区間・ゲージ・判定幅・速度を決めて1鍵で開始します。\n"
-      L"メニューの譜面 → 譜面プレビューで小節をドラッグして区間を選ぶこともできます。"}},
+      L"メニューの譜面 → 譜面プレビューで小節をドラッグして区間を選ぶこともできます。\n\n"
+      L"[履歴の分析]\n"
+      L"メニューのプレイ → プレイ履歴の分析で、過去のプレイのタイミング、ゲージ推移、レーン別の精度を確認できます。"}},
     {{L"설정 방법", L"Settings", L"設定方法"},
      {L"F1 또는 메뉴의 게임에서 설정을 엽니다. 설정 창에서 Ctrl+F로 항목을 검색할 수 있습니다.\n\n"
       L"플레이 : 게이지, 배속, 판정, 보조 표시\n"

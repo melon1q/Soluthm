@@ -183,6 +183,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         setChartHistoryText(wParam, *text);
         return 0;
     }
+    case WM_PLAY_ANALYSIS_LIST: {
+        const std::unique_ptr<std::vector<bms::history::Play>> plays(reinterpret_cast<std::vector<bms::history::Play>*>(lParam));
+        setPlayAnalysisList(wParam, std::move(*plays));
+        return 0;
+    }
+    case WM_PLAY_ANALYSIS_DETAIL: {
+        const std::unique_ptr<PlayAnalysisDetail> detail(reinterpret_cast<PlayAnalysisDetail*>(lParam));
+        setPlayAnalysisDetail(wParam, std::move(*detail));
+        return 0;
+    }
     case WM_LIBRARY_INDEX: {
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;
