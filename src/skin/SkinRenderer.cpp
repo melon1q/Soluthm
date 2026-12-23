@@ -751,6 +751,10 @@ struct SkinRenderer::Impl {
             layer.luaTextValue=nullptr;
             const auto& e=layer.element;
             const auto& properties=*e.lua;
+            // beatoraja reads a number before it asks whether the number is drawn, and skins keep their state in such
+            // functions: Luxez-Flat's SCORE window compares a rate only a hidden number sets. Play stays lazy.
+            if(e.kind==ElementKind::Number&&properties.value&&(screen==ScreenKind::Select||screen==ScreenKind::Result)&&
+               lua->spareBudget())lua->evaluate(properties.value);
             const bool visible=std::all_of(properties.conditions.begin(),properties.conditions.end(),[&](int ref){
                 const auto& value=lua->evaluate(ref);
                 const auto* flag=std::get_if<bool>(&value);

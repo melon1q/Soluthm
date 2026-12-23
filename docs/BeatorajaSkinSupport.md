@@ -25,10 +25,11 @@ Soluthm 전용 `soluthm` 블록(판정 제한 표시·변경, 곡 메모 표시,
 - **사용자 설정**은 스킨 옆의 `파일명.luaskin.options.json` 또는 `파일명.json.options.json`에서 지정할 수 있다. 아래 예시의 옵션·파일·오프셋 이름은 스킨 헤더의 `property`, `filepath`, `offset` 이름과 일치해야 한다. 옵션 값은 항목 이름 또는 `op` 번호이고, 파일 값은 헤더 와일드카드와 일치하는 파일명이다. `destination.offset`과 `offsets`에는 헤더에서 허용한 축만 적용한다. 생략한 설정에는 헤더 기본값을 사용한다.
 - **런타임 콜백**은 `value.value`, `floatvalue.value`, `text.value`, `imageset.value`, `destination.draw`, `destination.op` 배열의 함수, `destination.timer`, `image.timer`에서 사용할 수 있다. `require("main_state")`는 지원되는 숫자·텍스트 ref, Soluthm 바인딩 이름, 옵션·타이머와 장면 경과 시간을 조회한다. `timer_util`은 `timer_function`, `timer_observe_boolean`, `is_timer_on`, `is_timer_off`, `now_timer`를 제공한다. 타이머 콜백은 마이크로초 단위 시작 시각 또는 `main_state.timer_off_value`를 반환한다.
 - **Lua 실행 환경**은 표준 연산과 제한된 표준 라이브러리를 제공한다. OS·파일 쓰기·네트워크·네이티브 모듈·게임 상태 변경 API는 제공하지 않는다.
-- **LuaJ 호환**(ModernChic 등): `pcall`은 시간·명령 한도와 메모리 오류를 잡지 않는다. `dofile`은 스킨 폴더의 `.lua`만 실행하며, 보통 `skin_config.get_path(...)`로 얻은 경로를 받는다. `unpack`을 쓸 수 있다. 문자열 패턴 함수는 대상 8 KiB, 패턴 128자, 반복자 4개까지만 받는다. `os`는 `time`, `date`, `clock`만 있다. `io.open`은 스킨을 불러오는 동안에만 스킨 폴더 안의 텍스트 파일을 읽는다. 읽을 수 없는 파일은 빈 파일로 열리고 쓰기는 버린다(스킨의 기록·히스토리 저장은 동작하지 않음). `require("event_util")`을 제공한다. `require("luajava")`는 Java를 호출하지 않는 빈 객체를 돌려주고, 그 메서드 호출은 모두 `nil`을 반환한다. VM당 16 MiB, 헤더·본문 각각 200만 명령, 렌더 업데이트당 10만 명령으로 제한한다. 시간 한도 또는 런타임 오류가 발생하면 해당 스킨의 Lua 콜백을 중단하고 정적 레이어와 기존 바인딩을 유지한다.
+- **LuaJ 호환**(ModernChic 등): `pcall`은 시간·명령 한도와 메모리 오류를 잡지 않는다. `dofile`은 스킨 폴더의 `.lua`만 실행하며, 보통 `skin_config.get_path(...)`로 얻은 경로를 받는다. `unpack`을 쓸 수 있다. 문자열 패턴 함수는 대상 8 KiB, 패턴 128자, 반복자 4개까지만 받는다. `os`는 `time`, `date`, `clock`만 있다. `io.open`은 스킨을 불러오는 동안에만 스킨 폴더 안의 텍스트 파일을 읽는다. 읽을 수 없는 파일은 빈 파일로 열리고 쓰기는 버린다(스킨의 기록·히스토리 저장은 동작하지 않음). `require("event_util")`을 제공한다. `require("luajava")`는 Java를 호출하지 않는 빈 객체를 돌려주고, 그 메서드 호출은 모두 `nil`을 반환한다. VM당 16 MiB, 헤더·본문 각각 200만 명령, 렌더 업데이트당 10만 명령으로 제한한다. 시간·명령·메모리 한도를 넘으면 해당 스킨의 Lua 콜백을 모두 중단하고 정적 레이어와 기존 바인딩을 유지한다. 그 밖의 런타임 오류는 beatoraja처럼 그 호출만 빈 값(조건이면 숨김)으로 처리하고 다음 프레임에 다시 부른다.
+- **숨은 숫자의 `value` 함수**: 선곡·결과 화면에서는 beatoraja처럼 표시 조건과 관계없이 실행한다. 이 함수에서 전역 값을 채워 다른 요소의 조건에 쓰는 스킨이 있기 때문이다(Luxez-Flat SCORE 창). 프레임 한도의 절반을 쓰면 남은 숨은 숫자는 그 프레임에 건너뛴다. 플레이 화면에서는 보이는 숫자만 계산한다.
 - **폴더 고르기**(2026-12-21): `filepath`의 와일드카드는 파일뿐 아니라 폴더도 고른다(`customize/dance/*`). 맞는 파일이 있으면 파일이 먼저다. `bomb/*|1|/BOMB.png`처럼 고른 폴더 아래의 파일을 가리키는 경로와, 같은 폴더를 여러 옵션으로 나누는 `|1|` 표시도 받는다. `dofile`은 공백이나 점이 든 폴더 이름의 `.lua`도 연다(1024바이트까지).
 - `main_state.key_pressed(코드)`는 libGDX 키 코드 중 숫자·영문자·방향키만, 게임 창이 앞에 있을 때 답한다. 그 밖의 키는 거짓이다.
-- 선곡 버튼은 실행 중에도 `skin_config.get_path(...)`의 반환 문자열을 음향·설정 API에 전달할 수 있다. 실행 중 경로 조회는 파일에 접근하지 않는다. 버튼 콜백에 오류가 나면 해당 콜백을 중단하고 화면 갱신과 다른 버튼 입력은 계속 처리한다.
+- 선곡 버튼은 실행 중에도 `skin_config.get_path(...)`의 반환 문자열을 음향·설정 API에 전달할 수 있다. 실행 중 경로 조회는 파일에 접근하지 않는다. 버튼 콜백에 오류가 나면 그 클릭만 취소하며, 다음에 누르면 다시 실행한다. 화면 갱신과 다른 버튼 입력은 계속 처리한다.
 
 ```json
 {
@@ -213,6 +214,10 @@ Soluthm IR에 로그인하면 선곡(선택이 0.6초 멈춘 채보)과 결과 �
 - 선곡 화면의 랭킹 스크롤: `slider` type 8을 끌면 시작 행이 바뀐다. 다른 곡을 고르면 1위로 돌아간다. 마우스 휠은 곡 목록을 움직인다.
 - 서버는 상위 20명만 보내므로 20명이 차면 참가 인원·분포는 비운다. 한 번에 10행씩 보인다.
 - 지원하지 않는 것: IR 라이벌, 갱신까지 남은 시간(220), 코스 순위.
+
+## 확인 상태 (2026-12-23, Lua 콜백 오류)
+
+기준 커밋 `6c365ab`에 더한 변경: 숨은 숫자의 `value` 실행과 콜백 오류 격리. 기록이 있는 곡에서 Luxez-Flat의 SCORE 창을 열면 스킨 Lua 전체가 꺼지던 문제를 고치려는 것이다. 근거는 `src/skin/SkinRenderer.cpp`(`updateLua`), `src/skin/beatoraja/LuaExecution.cpp`(`callbackFailed`·`spareBudget`)와 beatoraja 공개 소스의 `SkinNumber`·`SkinLuaAccessor` 동작이다. **정적 소스 확인만 했다.** `tests/SkinRenderTests.cpp`에 재현 확인을 추가했지만 컴파일·실행하지 않았다.
 
 ## 확인 상태 (2026-12-23, 선곡 화면)
 

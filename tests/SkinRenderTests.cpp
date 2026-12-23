@@ -235,6 +235,37 @@ void verifyLuaCallbacks(const std::filesystem::path& output,D3D_DRIVER_TYPE driv
     std::cout<<"Lua shared text: 3 evaluations across 6 layer updates\n";
 }
 
+// Luxez-Flat's SCORE window: a draw condition compares a global that only a hidden number's value function sets.
+void verifyLuaHiddenNumbers(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto path=output/"hidden-number.luaskin";
+    save(output/"callback-pixel.png",Bytes{255,255,255,255},1,1);
+    std::ofstream(path)<<R"(
+        if not skin_config then return {type=5,w=320,h=180} end
+        return {
+            source={{id=0,path="callback-pixel.png"}},
+            image={{id="lamp",src=0,w=1,h=1}},
+            value={{id="rate",value=function() hiddenRate=1; return 1 end}},
+            destination={
+                {id="lamp",draw=function() return hiddenRate>=0.5 end,dst={{x=5,y=150,w=25,h=25}}},
+                {id="rate",draw=function() return false end,dst={{x=200,y=100,w=80,h=24}}}
+            }
+        }
+    )";
+    const auto loaded=beatoraja::convert(path,{},ScreenKind::Select);
+    require(bool(loaded.loaded),"load hidden number fixture");
+    Surface surface(320,180,driver);
+    SkinRenderer renderer;
+    require(!renderer.prepare(loaded.loaded.package,ScreenKind::Select,surface.target.Get()),"prepare hidden number renderer");
+    SkinDataProvider data;
+    const auto update=[&] {
+        data.beginFrame(ScreenKind::Select);data.endFrame();
+        require(!renderer.update(&data.snapshot()),"update hidden number renderer");
+        return surface.render(renderer)[(10*320+10)*4];
+    };
+    require(update()==0,"a draw condition that fails hides its layer");
+    require(update()==255,"a hidden number still runs, and the failed condition runs again");
+}
+
 void verifyOverlayPassCache(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
     const auto path=output/"overlay-passes.json";
     std::ofstream(path)<<R"({
@@ -749,6 +780,7 @@ int wmain(int argc,wchar_t** argv) {
             verifyHiddenMovieUploads(output,driver);
             verifyLazyDcSurface(output,driver);
             verifyLuaCallbacks(output,driver);
+            verifyLuaHiddenNumbers(output,driver);
             verifyBeatorajaPlayObjects(output,driver);
             verifyBeatorajaSlideIn(output,driver);
             verifyBeatorajaTimingDistribution(output,driver);

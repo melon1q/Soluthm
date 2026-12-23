@@ -30,6 +30,8 @@ using Clock=std::chrono::steady_clock;
 constexpr auto callbackKey=L"__soluthm_callback";
 constexpr lua_Integer timerOff=LUA_MININTEGER;
 constexpr int hookInterval=1000;
+constexpr int frameInstructions=100000;
+constexpr std::chrono::milliseconds frameTime{2};
 
 std::atomic<int> gLoadDifficulty=-1; // see setLoadDifficulty
 std::atomic<bool> gLoadOnline=false; // see setLoadOnline
@@ -76,7 +78,7 @@ public:
 
     void hideBmz() {lua_pushnil(lua_.get());lua_setglobal(lua_.get(),"bmz");}
     void finishLoading() {
-        failedActions_.resize(refs_.size());
+        reportedErrors_.resize(refs_.size());
         cacheFrame_.resize(refs_.size());
         cache_.resize(refs_.size());
         reader_=nullptr;
@@ -91,7 +93,7 @@ public:
         ++frame_; // results computed in an earlier frame are stale from here on
         if(sceneSeconds<lastSceneSeconds_)customTimers_.clear(); // the scene restarted
         lastSceneSeconds_=sceneSeconds;
-        if(!disabled_)startBudget(100000,std::chrono::milliseconds(2));
+        if(!disabled_)startBudget(frameInstructions,frameTime);
         if(!disabled_&&snapshot)runCustomTimers();
     }
 
@@ -105,9 +107,9 @@ public:
         if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return empty;}
         auto* l=lua_.get();
         lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
-        if(lua_pcall(l,0,1,0)!=LUA_OK){
-            disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua callback failed");
-            lua_pop(l,1);
+        if(const int status=lua_pcall(l,0,1,0);status!=LUA_OK){
+            callbackFailed(slot,status,"Lua callback failed");
+            cacheFrame_[slot]=frame_;cache_[slot]=SkinValue{};
             return empty;
         }
         SkinValue out;
@@ -136,6 +138,10 @@ public:
         return cache_[slot];
     }
 
+    bool spareBudget() const noexcept override {
+        return !disabled_&&remaining_>frameInstructions/2&&deadline_-Clock::now()>frameTime/2;
+    }
+
     void endFrame() noexcept override {
         lua_sethook(lua_.get(),nullptr,0,0);
         snapshot_=nullptr;
@@ -145,7 +151,6 @@ public:
         if(disabled_||!snapshot_||(snapshot_->screen()!=ScreenKind::Select&&snapshot_->screen()!=ScreenKind::Result)||
            callback<=0||std::size_t(callback)>refs_.size())return {};
         const auto slot=std::size_t(callback)-1;
-        if(failedActions_[slot])return {};
         auto* l=lua_.get();
         volumeWrites_={};
         acceptingInput_=true;
@@ -155,10 +160,10 @@ public:
         const int result=lua_pcall(l,2,0,0);
         acceptingInput_=false;
         if(result==LUA_OK&&Clock::now()<deadline_)return volumeWrites_;
-        failedActions_[slot]=true;
+        // Only this click fails: the next one runs the callback again.
         const auto* error=result==LUA_OK?"Lua input callback time budget exceeded":
             lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua input callback failed";
-        OutputDebugStringA("Beatoraja Lua input callback disabled: ");
+        OutputDebugStringA("Beatoraja Lua input callback failed: ");
         OutputDebugStringA(error);
         OutputDebugStringA("\n");
         if(result!=LUA_OK)lua_pop(l,1);
@@ -745,6 +750,20 @@ return H
         vm.budgetExceeded_=true;
         luaL_error(l,"Lua instruction or time limit exceeded");
     }
+    // Pops the error a callback left. An ordinary error ends only that call: a skin may compare a value that another
+    // callback sets later in the frame (Luxez-Flat's SCORE window). Limits stop the VM.
+    void callbackFailed(std::size_t slot,int status,const char* fallback) noexcept {
+        auto* l=lua_.get();
+        const char* error=lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):fallback;
+        if(budgetExceeded_||status==LUA_ERRMEM)disable(error);
+        else if(!reportedErrors_[slot]){
+            reportedErrors_[slot]=true;
+            OutputDebugStringA("Beatoraja Lua callback error: ");
+            OutputDebugStringA(error);
+            OutputDebugStringA("\n");
+        }
+        lua_pop(l,1);
+    }
     void disable(const char* error) noexcept {
         disabled_=true;
         OutputDebugStringA("Beatoraja Lua callbacks disabled: ");
@@ -994,7 +1013,11 @@ return H
         for(const auto& [id,callback]:customTimerFunctions_){
             if(Clock::now()>=deadline_){disable("Lua custom timer time budget exceeded");return;}
             lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
-            if(lua_pcall(l,0,1,0)!=LUA_OK){disable(lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):"Lua custom timer failed");lua_pop(l,1);return;}
+            if(const int status=lua_pcall(l,0,1,0);status!=LUA_OK){
+                callbackFailed(std::size_t(callback)-1,status,"Lua custom timer failed");
+                if(disabled_)return;
+                continue;
+            }
             if(lua_isinteger(l,-1)){
                 const auto value=lua_tointeger(l,-1);
                 if(value==timerOff)customTimers_.erase(id);else customTimers_[id]=value;
@@ -1086,7 +1109,7 @@ private:
     // each frame by a customTimers function. A timer that is absent is off.
     std::map<int,lua_Integer> customTimers_;
     std::vector<std::pair<int,int>> customTimerFunctions_; // timer id, callback
-    std::vector<bool> failedActions_;
+    std::vector<bool> reportedErrors_; // callbacks whose error is already in the debug output
     std::map<const void*,int> functionIds_;
     std::vector<SkinValue> cache_;
     std::vector<std::uint32_t> cacheFrame_;
