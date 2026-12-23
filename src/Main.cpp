@@ -2186,18 +2186,21 @@ JudgementWindows currentJudgementWindows() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 // Recent presses for the beatoraja timing / hit-error visualizers; replaced (not edited) so snapshots stay valid.
 std::shared_ptr<const soluthm::skin::BeatorajaRecentJudges> gBeatorajaRecentJudges;
+std::array<int,10> beatorajaJudgeArea() {
+    const auto w=currentJudgementWindows();
+    const auto ms=[](double v){return static_cast<int>(std::lround(v));};
+    const int earlyPoor = playUsesLr2Judgement() ? ms(bms::lr2EmptyPoorMs) : ms(w.badMs*2);
+    const int latePoor = playUsesLr2Judgement() ? 0 : ms(w.badMs);
+    return {-ms(w.pGreatMs),ms(w.pGreatMs),-ms(w.greatMs),ms(w.greatMs),-ms(w.goodMs),ms(w.goodMs),
+        -ms(w.badMs),ms(w.badMs),-earlyPoor,latePoor};
+}
 void pushBeatorajaRecentJudge(int offsetMs) {
     static std::uint64_t revision=0;
     auto next=gBeatorajaRecentJudges?std::make_shared<soluthm::skin::BeatorajaRecentJudges>(*gBeatorajaRecentJudges):
         std::make_shared<soluthm::skin::BeatorajaRecentJudges>();
     next->index=(next->index+1)%static_cast<int>(next->offsets.size());
     next->offsets[static_cast<std::size_t>(next->index)]=offsetMs;
-    const auto w=currentJudgementWindows();
-    const auto ms=[](double v){return static_cast<int>(std::lround(v));};
-    const int earlyPoor = playUsesLr2Judgement() ? ms(bms::lr2EmptyPoorMs) : ms(w.badMs*2);
-    const int latePoor = playUsesLr2Judgement() ? 0 : ms(w.badMs);
-    next->area={-ms(w.pGreatMs),ms(w.pGreatMs),-ms(w.greatMs),ms(w.greatMs),-ms(w.goodMs),ms(w.goodMs),
-        -ms(w.badMs),ms(w.badMs),-earlyPoor,latePoor};
+    next->area=beatorajaJudgeArea();
     next->revision=++revision;
     gBeatorajaRecentJudges=std::move(next);
 }
@@ -6424,6 +6427,18 @@ bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();
 struct BeatorajaResultBest {bool played{};int lamp{};std::optional<int> exScore,maxCombo,missCount;};
 BeatorajaResultBest gBeatorajaResultBest;
 soluthm::skin::BeatorajaGraphImage gBeatorajaResultGauge;
+std::shared_ptr<const soluthm::skin::BeatorajaTimingDistribution> gBeatorajaResultTiming;
+// The finished play's timing errors, turned to beatoraja's direction (early positive).
+std::shared_ptr<const soluthm::skin::BeatorajaTimingDistribution> beatorajaResultTiming(std::uint64_t revision) {
+    auto timing=std::make_shared<soluthm::skin::BeatorajaTimingDistribution>();
+    static_assert(std::tuple_size_v<decltype(timing->counts)> ==std::tuple_size_v<decltype(gTimingStats.fine)>);
+    std::reverse_copy(gTimingStats.fine.begin(),gTimingStats.fine.end(),timing->counts.begin());
+    timing->area=beatorajaJudgeArea();
+    // The empty POOR window lies on the early side, which is positive here.
+    timing->area[8]=-std::exchange(timing->area[9],-timing->area[8]);
+    timing->revision=revision;
+    return timing;
+}
 soluthm::skin::BeatorajaGraphImage bakeBeatorajaGaugeGraph(std::span<const float> history,double border,int group,
         const std::vector<std::uint32_t>& colors,std::uint64_t revision) {
     constexpr unsigned width=512,height=200;
@@ -6485,6 +6500,7 @@ void enterBeatorajaResultSkin() {
         gBeatorajaResultGauge=colors.empty()?soluthm::skin::BeatorajaGraphImage{}:
             bakeBeatorajaGaugeGraph(std::span<const float>(gLr2Play.gaugeHistory.data(),samples),gGrooveGauge.chartBorder(),
                 beatorajaGaugeType(shownGaugeMode()),colors,++revision);
+        gBeatorajaResultTiming=beatorajaResultTiming(++revision);
     }
     enterBeatorajaResultSkinScreen();
 }
@@ -7169,6 +7185,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 PlayRecord thisPlay;thisPlay.played=true;thisPlay.cleared=cleared;thisPlay.bestKnownClear=currentClearInfo(cleared);
                 provider.set(BindingId::ResultClearLamp,static_cast<std::int64_t>(beatorajaLamp(&thisPlay)));
                 provider.set(BindingId::ResultBestClearLamp,static_cast<std::int64_t>(best.lamp));
+                provider.setBeatorajaTimingDistribution(courseResult?nullptr:gBeatorajaResultTiming);
                 // No course-wide gauge or judgement history is kept, so the course result has no graphs.
                 if(!courseResult&&gBeatorajaResultSkin.usesBeatorajaGraphs()){
                     captureBeatorajaGraphs(provider,chart,mainBpm,true);

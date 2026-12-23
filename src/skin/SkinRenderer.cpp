@@ -1,4 +1,5 @@
 #include "SkinRenderer.h"
+#include "BeatorajaTimingDistribution.h"
 #include "DrawTransform.h"
 #include "SpriteBatch.h"
 #include "HudFrameProbe.h"
@@ -879,13 +880,17 @@ struct SkinRenderer::Impl {
                 }
                 if(imported.kind==BeatorajaLayer::Kind::Visualizer&&snapshot&&!layer.atlasBitmaps.empty()){
                     const auto& recent=snapshot->beatorajaRecentJudges();
-                    const std::uint64_t recentRevision=recent?recent->revision:0;
+                    const auto& timing=snapshot->beatorajaTimingDistribution();
+                    const bool distribution=imported.visualizer.type==2;
+                    const bool available=distribution?bool(timing):bool(recent);
+                    const std::uint64_t recentRevision=!available?0:distribution?timing->revision:recent->revision;
                     if(recentRevision!=layer.graphRevision){
-                        if(recentRevision<layer.graphRevision||!recent)layer.visualizerEma=0; // a new play
+                        if(recentRevision<layer.graphRevision||!available)layer.visualizerEma=0; // a new play
                         layer.graphRevision=recentRevision;
                         auto& current=layer.atlasBitmaps[0];
-                        if(recent){
-                            bakeVisualizer(imported.visualizer,*recent,layer.visualizerEma,visualizerImage);
+                        if(available){
+                            if(distribution)bakeTimingDistribution(imported.visualizer,*timing,visualizerImage.pixels,visualizerImage.width,visualizerImage.height);
+                            else bakeVisualizer(imported.visualizer,*recent,layer.visualizerEma,visualizerImage);
                             const auto& image=visualizerImage;
                             const bool reused=current&&current->GetPixelSize().width==image.width&&
                                 current->GetPixelSize().height==image.height&&

@@ -144,6 +144,14 @@ struct BeatorajaRecentJudges {
     std::uint64_t revision{};
     BeatorajaRecentJudges() {offsets.fill(INT32_MIN);}
 };
+// One play's timing errors for the result's timingdistributiongraph: presses per ms, early positive, `center` is
+// 0 ms; judge windows as late/early pairs PG, GR, GD, BD, PR.
+struct BeatorajaTimingDistribution {
+    static constexpr int center=150;
+    std::array<int,center*2+1> counts{};
+    std::array<int,10> area{};
+    std::uint64_t revision{};
+};
 // beatoraja select screen song bars, one per skin bar slot (slot 0 first, as the skin's songlist lists them).
 //   type : bar image frame, -1 = empty slot. 0 song, 1 folder, 2 table, 3 grade, 4 missing song, 5 command, 6 search
 //   text : title text index 0..10 (0 normal, 1 new, 2/3 song, 4/5 folder, 6 table, 7 grade, 8 missing, 9 command, 10 search)
@@ -185,6 +193,7 @@ public:
     const std::shared_ptr<const BeatorajaSelectList>& beatorajaSelect() const noexcept {return select_;}
     float beatorajaSelectScroll() const noexcept {return selectScroll_;}
     const std::shared_ptr<const BeatorajaRecentJudges>& beatorajaRecentJudges() const noexcept {return recent_;}
+    const std::shared_ptr<const BeatorajaTimingDistribution>& beatorajaTimingDistribution() const noexcept {return timing_;}
     std::optional<std::int64_t> beatorajaSelectNumber(int ref) const noexcept;
     std::string_view beatorajaSelectText(int ref) const noexcept;
     std::optional<int> beatorajaSelectEventIndex(int ref) const noexcept;
@@ -204,6 +213,7 @@ private:
     std::shared_ptr<const BeatorajaSelectList> select_;
     float selectScroll_{}; // Fractional rows remaining in the current scroll.
     std::shared_ptr<const BeatorajaRecentJudges> recent_;
+    std::shared_ptr<const BeatorajaTimingDistribution> timing_;
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
     std::array<std::string,45> selectTexts_; // see beatorajaSelectTextSlot
     std::array<std::optional<int>,401> selectEvents_{};
@@ -235,6 +245,7 @@ public:
         snapshot_.selectScroll_=scroll;
     }
     void setBeatorajaRecentJudges(std::shared_ptr<const BeatorajaRecentJudges> recent) noexcept {snapshot_.recent_=std::move(recent);}
+    void setBeatorajaTimingDistribution(std::shared_ptr<const BeatorajaTimingDistribution> timing) noexcept {snapshot_.timing_=std::move(timing);}
     void resetBeatorajaSelectRefs() noexcept;
     void setBeatorajaSelectNumber(int ref,std::int64_t value) noexcept;
     void setBeatorajaSelectText(int ref,std::wstring_view value);

@@ -10,7 +10,9 @@
 namespace bms {
 struct TimingStats {
     static constexpr int binMs=5, bins=41;   // -100 .. +100 ms, the outer bins collect the rest
+    static constexpr int fineRangeMs=150;    // one bin per ms, presses further off are left out (beatoraja's range)
     std::array<int,bins> histogram{};
+    std::array<int,fineRangeMs*2+1> fine{};
     std::array<std::array<int,2>,maxLanes> lanes{}; // [lane][0 FAST, 1 SLOW]
     double sum{}, sumSquares{}, sumAbsolute{};
     int count{};
@@ -20,6 +22,7 @@ struct TimingStats {
         ++count;sum+=errorMs;sumSquares+=errorMs*errorMs;sumAbsolute+=std::abs(errorMs);
         const int bin=std::clamp(int(std::lround(errorMs/binMs))+bins/2,0,bins-1);
         ++histogram[size_t(bin)];
+        if(std::abs(errorMs)<fineRangeMs+.5)++fine[size_t(std::clamp(int(std::lround(errorMs)),-fineRangeMs,fineRangeMs)+fineRangeMs)];
         if(lane>=0&&lane<maxLanes&&errorMs!=0)++lanes[size_t(lane)][errorMs<0?0:1];
     }
     double mean() const { return count?sum/count:0; }

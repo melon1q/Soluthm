@@ -1,3 +1,4 @@
+#include "skin/BeatorajaTimingDistribution.h"
 #include "skin/beatoraja/BeatorajaSkin.h"
 #include "skin/beatoraja/LuaExecution.h"
 #include "skin/SkinData.h"
@@ -1077,10 +1078,25 @@ return {type = 5, name = "Bmz", w = 1280, h = 720, destination = {}})");
             // A skin built by running Lua keeps the same objects as a declarative one.
             write(root / L"executed-result.luaskin", R"(if not skin_config then return {type=7} end
 return { type = 7, w = 1280, h = 720, gaugegraph = { { id = "gauge" } },
-  destination = { { id = "gauge", dst = { { x = 0, y = 0, w = 100, h = 50 } } } } })");
+  timingdistributiongraph = { { id = "timing", graphColor = "f5f5f5", drawDev = 0 } },
+  destination = { { id = "gauge", dst = { { x = 0, y = 0, w = 100, h = 50 } } }, { id = "timing", dst = { { x = 0, y = 60, w = 100, h = 50 } } } } })");
             const auto executedResult = beatoraja::convert(root / L"executed-result.luaskin", {}, ScreenKind::Result);
             check(executedResult.loaded && executedResult.notes.empty() &&
-                executedResult.loaded.package->screens.at(ScreenKind::Result).elements.size() == 1, "gaugegraph from an executed Lua skin");
+                executedResult.loaded.package->screens.at(ScreenKind::Result).elements.size() == 2, "result graphs from an executed Lua skin");
+            {
+                const auto& timing = executedResult.loaded.package->screens.at(ScreenKind::Result).elements.at(1).beatoraja->visualizer;
+                check(timing.type == 2 && timing.colors[0] == 0xf5f5f5ffu && timing.colors[2] == 0x000088ffu &&
+                    timing.drawAverage && !timing.drawDeviation, "timingdistributiongraph settings");
+                BeatorajaTimingDistribution play;
+                play.area = {-20,20,-60,60,-100,100,-200,200,0,1000};
+                play.counts[BeatorajaTimingDistribution::center + 30] = 12; // twelve presses 30 ms early
+                std::vector<std::uint32_t> pixels; unsigned width{}, height{};
+                bakeTimingDistribution(timing, play, pixels, width, height);
+                const auto at = [&](unsigned x, unsigned y) { return pixels[y * width + x]; };
+                check(width == 301 && height == 20, "timing distribution size");
+                check(at(180, 19) == 0xfff5f5f5u && at(180, 8) == 0xfff5f5f5u && at(180, 7) == 0xffffffffu, "early bar over the average line, right of the centre");
+                check(at(150, 19) == 0xff000088u && at(121, 19) == 0xff008800u && at(1, 19) == 0xff880000u, "judge bands behind the bars");
+            }
             write(root / L"executed-play.luaskin", R"(if not skin_config then return {type=0} end
 return { type = 0, w = 1280, h = 720, timingvisualizer = { { id = "timing" } }, hiterrorvisualizer = { { id = "error" } },
   destination = { { id = "timing", dst = { { x = 0, y = 0, w = 100, h = 20 } } }, { id = "error", dst = { { x = 0, y = 30, w = 100, h = 20 } } } },

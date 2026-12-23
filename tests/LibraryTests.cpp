@@ -273,6 +273,7 @@ int wmain(int argc, wchar_t** argv) {
         for(int i=0;i<30;++i){t.add(1,-10);t.add(2,i%2?5:-5);}
         require(t.count==60&&std::abs(t.mean()+5)<1e-9&&t.mostUneven()==1&&t.lanes[1][0]==30&&t.sparkline().size()==11,"timing stats");
         t.add(1,1e9);require(t.histogram.back()==1,"timing outlier bin");
+        require(t.fine[140]==30&&t.fine[145]==15&&t.fine[155]==15&&t.fine.back()==0,"timing bins of 1 ms leave out far presses");
     }
     {
         bms::history::Store store(L":memory:");

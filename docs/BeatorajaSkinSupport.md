@@ -5,7 +5,7 @@
 동봉 스킨은 [BeatorajaDefaultSkin.md](BeatorajaDefaultSkin.md)에서 설명한다.
 
 2026-12-22에 `e475b96` 기준 작업 트리의 `src/skin/beatoraja/BeatorajaSkin.cpp`에서 이미지 경로의 와일드카드 후보에 폴더가 포함되던 문제를 수정했다. `SoluthmBeatorajaSkinTests`에서 같은 패턴의 폴더와 파일을 함께 둔 경우를 검증했다. 외부 스킨 실기 확인은 하지 않았다.
-2026-12-23에 `7edd23b` 기준으로, 실행형 Lua 스킨에서 버려지던 `gaugegraph`·`timingvisualizer`·`hiterrorvisualizer`·`soluthm`을 읽도록 고쳤다(`src/skin/beatoraja/LuaExecution.cpp`의 `loadDocument`). `SoluthmBeatorajaSkinTests`로 변환 결과를 확인했고 게임 화면은 확인하지 않았다. `timingdistributiongraph`는 지원하지 않는다.
+2026-12-23에 `7edd23b` 기준으로, 실행형 Lua 스킨에서 버려지던 `gaugegraph`·`timingvisualizer`·`hiterrorvisualizer`·`soluthm`을 읽도록 고쳤다(`src/skin/beatoraja/LuaExecution.cpp`의 `loadDocument`). `SoluthmBeatorajaSkinTests`로 변환 결과를 확인했고 게임 화면은 확인하지 않았다. 같은 날 `b0e215d` 기준 작업 트리에서 `timingdistributiongraph`도 추가했다(아래 "결과 화면").
 Soluthm 전용 `soluthm` 블록(판정 제한 표시·변경, 곡 메모 표시, 이름 `ref`를 쓰는 `imageset`)은 [SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)를 본다.
 
 ## 사용법
@@ -97,6 +97,7 @@ return {
 - 결과 그래프:
   - `gaugegraph`: 플레이 중 256칸으로 기록한 게이지를 그린다. `color` 24개는 게이지 종류(어시스트 이지, 이지, 노멀, 하드, EX 하드, 해저드) 순으로 4개씩이며, 보더 이상 선·영역, 보더 미만 선·영역 순서다. `delay`가 있으면 그 시간 동안 왼쪽부터 드러난다.
   - `judgegraph` type 0/1/2(노트·판정·FAST/SLOW 분포)를 결과 화면에서도 그린다. 재생 위치 선은 그리지 않는다.
+  - `timingdistributiongraph`: 이번 플레이의 판정 오차를 1ms 단위로 세어 그린다(±149ms, 이른 입력이 오른쪽). 판정 범위 띠, 10ms 눈금, 평균 선(`drawAverage`), 평균 ± 표준편차 선(`drawDev`), 막대 순으로 겹친다. `width`, `lineWidth`, `graphColor`, `averageColor`, `devColor`, `PGColor`~`PRColor`를 따르고 기본값은 JsonSkin과 같다. 원본 클래스가 읽지 않는 `backTexOff`는 여기서도 무시한다. 오차는 노트를 친 입력만 세며, CN·HCN의 끝 판정과 LR2 판정에서 한 입력이 함께 BAD로 만든 앞 노트는 넣지 않는다. 한 칸이 1024개를 넘으면 높이를 줄여 그린다. 구현은 `src/skin/BeatorajaTimingDistribution.h`, 확인은 `SoluthmBeatorajaSkinTests`·`SoluthmSkinRenderTests`이며 게임 화면은 미확인이다.
 - IR 값은 아래 "인터넷 랭킹"을 따른다.
 - 점수율: 155/156 → 이번 플레이, 183/184 → 이번 플레이 전 최고(기록이 없으면 비움), 122/123과 157/158 → 타깃. 407 → 게이지 소수부, 350~354 → 종류별 노트 수, 368 → TOTAL, 372/373 → 평균 판정 오차(절댓값, ms 정수·소수 둘째 자리까지).
 
@@ -110,7 +111,7 @@ return {
 - 결과 화면(type 7)과 같은 ref를 쓰고, 값은 코스 전체 합계에서 가져온다: 판정 수, EX 점수, 정확도, 최대 콤보, 미스 카운트, 총 노트 수. 텍스트 10/12는 코스 이름이다.
 - 텍스트 150~159는 코스에 든 곡 제목이다(없는 곡은 "미보유 채보"). 곡 하나에만 해당하는 값(350~354, 368, 372/373, 1001~1003)은 비운다.
 - 최고 기록 비교(150/152)는 이번 코스를 저장하기 전의 코스 기록을 쓴다. 클리어 op 90/91은 코스 클리어 여부를 따른다.
-- 코스 전체의 게이지·판정 기록이 없어 `gaugegraph`와 `judgegraph`는 비워 둔다. 불러오기에 실패하면 `skin-render.log`에 `beatoraja course result:` 줄이 남는다.
+- 코스 전체의 게이지·판정 기록이 없어 `gaugegraph`와 `judgegraph`는 비워 둔다. `timingdistributiongraph`는 beatoraja도 곡 결과에서만 그리므로 비운다. 불러오기에 실패하면 `skin-render.log`에 `beatoraja course result:` 줄이 남는다.
 
 ## 스킨 선택 화면 (type 9)
 - 설정의 화면별 스킨 **스킨 선택** 슬롯에서 `[beatoraja]` type 9 스킨(예: 기본 `skinselect/skinselect.luaskin`)을 고르면, 선곡 화면의 스킨 설정 버튼이 이 스킨으로 열린다. 상태와 저장은 LR2 스킨 선택 화면과 같다.

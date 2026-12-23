@@ -63,11 +63,11 @@ struct SkinAtlas {
     double cycle{};
     int timer{};
 };
-// beatoraja timingvisualizer (type 0) / hiterrorvisualizer (type 1) settings. colors are RGBA:
-// line, center, PG, GR, GD, BD, PR, EMA.
+// beatoraja timingvisualizer (type 0) / hiterrorvisualizer (type 1) / timingdistributiongraph (type 2) settings.
+// colors are RGBA: line, center, PG, GR, GD, BD, PR, EMA; type 2 uses them as graph, average, PG..PR, deviation.
 struct BeatorajaVisualizer {
     int type{},width=301,judgeMs=150,lineWidth=1,colorMode=1,hiterrorMode=1,emaMode=1,window=30;
-    bool transparent{},decay=true;
+    bool transparent{},decay=true,drawAverage=true,drawDeviation=true;
     double alpha=.1;
     std::array<std::uint32_t,8> colors{};
 };

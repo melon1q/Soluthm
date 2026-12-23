@@ -1292,6 +1292,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
         std::map<std::wstring, std::pair<const J*,int>> visualizers;
         for (const auto& item : root[L"timingvisualizer"].array) visualizers[key(item[L"id"])] = {&item,0};
         for (const auto& item : root[L"hiterrorvisualizer"].array) visualizers[key(item[L"id"])] = {&item,1};
+        for (const auto& item : root[L"timingdistributiongraph"].array) visualizers[key(item[L"id"])] = {&item,2};
         for (const auto& item : root[L"judgegraph"].array) judgeGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"bpmgraph"].array) bpmGraphs[key(item[L"id"])] = &item;
         for (const auto& item : root[L"image"].array) images[key(item[L"id"])] = &item;
@@ -1731,16 +1732,18 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->ref=4;
                 visual->cycle=std::clamp(def[L"delay"].num(0)/1000.,0.,60.);
                 e.kind=ElementKind::Box;
-            } else if(const auto viz=visualizers.find(id);viz!=visualizers.end()&&target==ScreenKind::Play){
+            } else if(const auto viz=visualizers.find(id);viz!=visualizers.end()&&target==(viz->second.second==2?ScreenKind::Result:ScreenKind::Play)){
                 // timingvisualizer / hiterrorvisualizer: the renderer bakes the recent judges with these settings
                 // (beatoraja SkinTimingVisualizer / SkinHitErrorVisualizer; JsonSkin defaults).
+                // timingdistributiongraph: the same, from the whole play on the result (SkinTimingDistributionGraph).
                 const J& def=*viz->second.first;
                 auto& v=visual->visualizer;
                 v.type=viz->second.second;
-                const bool hit=v.type==1;
+                const bool hit=v.type==1,distribution=v.type==2;
                 v.width=std::clamp(integer(def[L"width"],301),1,4096);
                 v.judgeMs=std::clamp(integer(def[L"judgeWidthMillis"],150),1,2000);
-                v.lineWidth=std::clamp(integer(def[L"lineWidth"],1),1,4);
+                v.lineWidth=std::clamp(integer(def[L"lineWidth"],1),1,distribution?v.width:4);
+                v.drawAverage=integer(def[L"drawAverage"],1)==1;v.drawDeviation=integer(def[L"drawDev"],1)==1;
                 v.colorMode=integer(def[L"colorMode"],1);v.hiterrorMode=integer(def[L"hiterrorMode"],1);
                 v.emaMode=integer(def[L"emaMode"],1);v.window=std::clamp(integer(def[L"windowLength"],30),1,100);
                 v.transparent=integer(def[L"transparent"])==1;v.decay=integer(def[L"drawDecay"],1)==1;
@@ -1756,7 +1759,10 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                     rgba(L"PGColor",hit?L"99CCFF80":L"000088FF"),rgba(L"GRColor",hit?L"F2CB3080":L"008800FF"),
                     rgba(L"GDColor",hit?L"14CC8f80":L"888800FF"),rgba(L"BDColor",hit?L"FF1AB380":L"880000FF"),
                     rgba(L"PRColor",hit?L"CC292980":L"000000FF"),rgba(L"emaColor",L"FF0000FF")};
-                if(v.transparent)v.colors[6]=0;
+                if(distribution){
+                    v.colors[0]=rgba(L"graphColor",L"00FF00FF");v.colors[1]=rgba(L"averageColor",L"FFFFFFFF");
+                    v.colors[7]=rgba(L"devColor",L"FFFFFFFF");
+                }else if(v.transparent)v.colors[6]=0;
                 visual->kind=BeatorajaLayer::Kind::Visualizer;
                 e.kind=ElementKind::Box;
             } else if(const auto jg=judgeGraphs.find(id),bg=bpmGraphs.find(id);

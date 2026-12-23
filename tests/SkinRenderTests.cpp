@@ -139,6 +139,32 @@ void verifyBeatorajaAdditiveBlend(const std::filesystem::path& output,D3D_DRIVER
     }
 }
 
+// The result's timing distribution is drawn from the host's data and stays empty without it (course result).
+void verifyBeatorajaTimingDistribution(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
+    const auto path=output/"timing-distribution.json";
+    std::ofstream(path)<<R"({"type":7,"w":320,"h":180,"timingdistributiongraph":[{"id":"timing","graphColor":"ff0000"}],
+        "destination":[{"id":"timing","dst":[{"x":0,"y":0,"w":301,"h":100}]}]})";
+    const auto loaded=beatoraja::convert(path,{},ScreenKind::Result);
+    require(bool(loaded.loaded),"load timing distribution fixture");
+    Surface surface(320,180,driver,true);
+    SkinRenderer renderer;
+    require(!renderer.prepare(loaded.loaded.package,ScreenKind::Result,surface.target.Get()),"prepare timing distribution fixture");
+    SkinDataProvider provider;
+    const auto red=[&](std::shared_ptr<const BeatorajaTimingDistribution> timing){
+        provider.beginFrame(ScreenKind::Result);
+        provider.setBeatorajaTimingDistribution(std::move(timing));
+        provider.endFrame();
+        require(!renderer.update(&provider.snapshot()),"update timing distribution fixture");
+        const auto pixels=surface.render(renderer);
+        return int(pixels[(std::size_t(170)*320+200)*4+2]);
+    };
+    auto timing=std::make_shared<BeatorajaTimingDistribution>();
+    timing->revision=1;
+    for(int i=45;i<=55;++i)timing->counts[static_cast<std::size_t>(BeatorajaTimingDistribution::center+i)]=9;
+    require(red(timing)>200,"early presses draw bars right of the centre");
+    require(red(nullptr)==0,"no timing data draws nothing");
+}
+
 // Full-screen art that slides in from off screen (Luxez-Flat option panels: x -1920 -> 0) is clipped by its
 // own rectangle, which must move with the animation instead of staying off screen.
 void verifyBeatorajaSlideIn(const std::filesystem::path& output,D3D_DRIVER_TYPE driver) {
@@ -725,6 +751,7 @@ int wmain(int argc,wchar_t** argv) {
             verifyLuaCallbacks(output,driver);
             verifyBeatorajaPlayObjects(output,driver);
             verifyBeatorajaSlideIn(output,driver);
+            verifyBeatorajaTimingDistribution(output,driver);
             verifyBeatorajaAdditiveBlend(output,driver);
         }
         if(preview) {
