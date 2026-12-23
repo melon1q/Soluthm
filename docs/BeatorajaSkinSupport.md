@@ -217,11 +217,11 @@ Soluthm IR에 로그인하면 선곡(선택이 0.6초 멈춘 채보)과 결과 �
 
 ## 확인 상태 (2026-12-23, Lua 콜백 오류)
 
-기준 커밋 `6c365ab`에 더한 변경: 숨은 숫자의 `value` 실행과 콜백 오류 격리. 기록이 있는 곡에서 Luxez-Flat의 SCORE 창을 열면 스킨 Lua 전체가 꺼지던 문제를 고치려는 것이다. 근거는 `src/skin/SkinRenderer.cpp`(`updateLua`), `src/skin/beatoraja/LuaExecution.cpp`(`callbackFailed`·`spareBudget`)와 beatoraja 공개 소스의 `SkinNumber`·`SkinLuaAccessor` 동작이다. **정적 소스 확인만 했다.** `tests/SkinRenderTests.cpp`에 재현 확인을 추가했지만 컴파일·실행하지 않았다.
+기준 커밋 `6c365ab`에 더한 변경: 숨은 숫자의 `value` 실행과 콜백 오류 격리. 기록이 있는 곡에서 Luxez-Flat의 SCORE 창을 열면 스킨 Lua 전체가 꺼지던 문제를 고치려는 것이다. 근거는 `src/skin/SkinRenderer.cpp`(`updateLua`), `src/skin/beatoraja/LuaExecution.cpp`(`callbackFailed`·`spareBudget`)와 beatoraja 공개 소스의 `SkinNumber`·`SkinLuaAccessor` 동작이다. Release 빌드와, 같은 상황을 만든 합성 스킨 확인을 추가한 `SoluthmSkinRenderTests`가 통과했다. 게임에서 실제 Luxez-Flat의 SCORE 창은 확인하지 않았다.
 
 ## 확인 상태 (2026-12-23, 선곡 화면)
 
-기준 커밋 `d8d98ec`에 더한 변경: 위 "선곡 화면"의 라이벌·채보 숫자와 텍스트, 옵션, 코스 제약, 레벨 그래프, 랭킹 스크롤, `act` 211·212. 근거는 `src/Lr2SelectHost.inl`(`captureBeatorajaSelectRival`·`selectRankingView`), `src/Main.cpp`(`fillBeatorajaChartOptions`·`captureBeatorajaSelectAnalysis`), `src/skin/SkinData.cpp`, `src/skin/beatoraja/`이다. **정적 소스 확인만 했다.** `tests/BeatorajaSkinTests.cpp`에 확인을 추가했지만 컴파일·실행하지 않았다.
+기준 커밋 `d8d98ec`에 더한 변경: 위 "선곡 화면"의 라이벌·채보 숫자와 텍스트, 옵션, 코스 제약, 레벨 그래프, 랭킹 스크롤, `act` 211·212. 근거는 `src/Lr2SelectHost.inl`(`captureBeatorajaSelectRival`·`selectRankingView`), `src/Main.cpp`(`fillBeatorajaChartOptions`·`captureBeatorajaSelectAnalysis`), `src/skin/SkinData.cpp`, `src/skin/beatoraja/`이다. Release 빌드와 확인을 추가한 `SoluthmBeatorajaSkinTests`(ref 변환, 옵션, 코스 제약, 레벨 비율)가 통과했다. 라이벌 값, 랭킹 스크롤, `act` 211·212는 게임 화면에서 확인하지 않았다.
 
 ## 확인 상태 (2026-12-21)
 
