@@ -1653,7 +1653,7 @@ void pressBeatorajaSelectButton(int id,bool forward) {
         const auto folder=gCharts[static_cast<std::size_t>(index)].path.parent_path();
         if(folder.empty())return;
         if(id==212)ShellExecuteW(gWindow,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
-        else {gSongPreview.clearCache();gBrowseAudioKey.clear();startLibraryValidation(folder);}
+        else if(!gLoading){gSongPreview.clearCache();gBrowseAudioKey.clear();startLibraryValidation(folder);}
         return;
     }
     case 19:startSelectedReplay(bms::ReplaySlot::Best);return;
