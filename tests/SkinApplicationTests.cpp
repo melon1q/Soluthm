@@ -1188,6 +1188,18 @@ int wmain(int argc,wchar_t** argv) {
         std::filesystem::copy_file(external,output/(L"missing-"+std::to_wstring(GetCurrentProcessId())+L".semaskin"),std::filesystem::copy_options::overwrite_existing);
         SendMessageW(gWindow,WM_TIMER,ID_SKIN_RETRY,0);require(gSkinApplication.active()&&!gSkinRetryPending,"Retry did not recover restored package");
         WritePrivateProfileStringW(L"Skin",L"PackagePath",L"",config.c_str());restoreSkinSelection();
+        {
+            // A play slot skin that fails to load gives the screens back to the main skin at once.
+            const auto broken=output/L"broken-slot.json";{std::ofstream file(broken);file<<"{ \"type\": 0, ";}
+            const auto slotBefore=gLr2PlayFile;
+            gLr2PlayFile=broken;syncBeatorajaSkinSlots();
+            require(gSkinApplication.active()&&!gSkinRetryPending&&!gBeatorajaPlayFromSlot&&gSkinSource==defaultSkinPath(),"broken slot skin blanked the main skin");
+            const auto tried=gSkinStatus;gSkinStatus=L"untouched";syncBeatorajaSkinSlots(false);
+            require(gSkinStatus==L"untouched"&&gSkinApplication.active(),"a song start loaded the broken slot skin again");
+            require(tried.starts_with(L"플레이 스킨을"),"slot failure was not explained");
+            gLr2PlayFile=slotBefore;syncBeatorajaSkinSlots();
+            require(gSkinApplication.active()&&gSkinSource==defaultSkinPath(),"clearing the slot lost the main skin");
+        }
         SendMessageW(settings,WM_RML_SETTINGS_NAVIGATE,0,1);require(!gRmlSettingsPageActive&&IsWindow(gSkinNativeStatus),"Native skin fallback controls missing");
         require(!gSkinJudgementChoice&&!gSkinComboChoice,"Game exposed launcher-owned HUD controls");
         const auto handles=GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS);

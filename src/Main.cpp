@@ -4023,12 +4023,12 @@ std::filesystem::path& lr2PlayFile(soluthm::skin::lr2::ScreenType screen) {
 // Defined in Lr2SelectHost.inl: the chart's fixed play-screen state, and its texts and pictures.
 void fillLr2PlayChartState(soluthm::skin::lr2::PlayFrame& frame,const bms::Chart& chart);
 soluthm::skin::lr2::ScreenData lr2PlayScreenData(const bms::Chart& chart);
-void syncBeatorajaSkinSlots(); // SkinApplicationHost.inl
+void syncBeatorajaSkinSlots(bool retryFailed); // SkinApplicationHost.inl
 void loadLr2PlaySkin(const bms::Chart& chart) {
     using namespace soluthm::skin::lr2;
     // A Beatoraja skin in this key mode's play slot replaces the play skin before loading starts.
     const bool battle=lr2BattleChart(chart);
-    if(beatorajaKeyMode(chart.mode)>=0){gBeatorajaPlayMode=chart.mode;gBeatorajaPlayBattle=battle;syncBeatorajaSkinSlots();} // also on the first song: startup may restore the main skin before the LR2 slots are read
+    if(beatorajaKeyMode(chart.mode)>=0){gBeatorajaPlayMode=chart.mode;gBeatorajaPlayBattle=battle;syncBeatorajaSkinSlots(false);} // also on the first song: startup may restore the main skin before the LR2 slots are read
     gLr2PlayScene.reset();
     gLr2Play=Lr2PlayState{};
     gLr2GpuFailed=false;

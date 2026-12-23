@@ -181,8 +181,7 @@ bool loadBeatorajaDecide(const bms::Chart& chart) {
   const auto error=gBeatorajaDecideSkin.load(gLr2DecideFile,std::max(1,gWindowWidth),std::max(1,gWindowHeight),ScreenKind::SongIntro);
   soluthm::skin::beatoraja::setLoadDifficulty(-1);
   if(error) {
-   std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
-   log<<"beatoraja decide: "<<error->path<<": "<<error->message<<'\n';
+   appendSkinLog("beatoraja decide: "+error->path+": "+error->message);
    gBeatorajaDecideSkin.clear();
    reportLr2Failure(lr2::ScreenType::Decide,gLr2DecideFile,L"불러오기 실패");
   } else for(const auto& warning:gBeatorajaDecideSkin.warnings())logSkinWarning(warning);

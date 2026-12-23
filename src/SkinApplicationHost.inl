@@ -1,11 +1,18 @@
 ﻿// Included inside Main.cpp's UI owner namespace, with BMS_ENABLE_SKIN_BINDINGS.
 constexpr int ID_SKIN_ANIMATION=1292, ID_SKIN_RETRY=1293;
+// Appends one line to skin-render.log. Past 1 MiB the log starts over and one older file is kept.
+void appendSkinLog(const std::string& line) {
+    const auto file = gSettingsFile.parent_path() / L"skin-render.log";
+    std::error_code ec;
+    if (const auto size = std::filesystem::file_size(file, ec); !ec && size > (1u << 20))
+        MoveFileExW(file.c_str(), (gSettingsFile.parent_path() / L"skin-render.old.log").c_str(), MOVEFILE_REPLACE_EXISTING);
+    std::ofstream(file, std::ios::app) << line << '\n';
+}
 void logSkinWarning(const std::wstring& text) {
     const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
     std::string line(static_cast<std::size_t>(std::max(size, 0)), '\0');
     if (size > 0) WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), line.data(), size, nullptr, nullptr);
-    std::ofstream log(gSettingsFile.parent_path() / L"skin-render.log", std::ios::app);
-    log << line << '\n';
+    appendSkinLog(line);
     OutputDebugStringA((line + "\n").c_str());
 }
 std::map<int, TurntableImage> gSkinHitEffects;
@@ -82,6 +89,19 @@ std::wstring gSkinStatus=L"기본 화면 사용 중";
 HWND gSkinNativeStatus{};
 std::filesystem::path gSkinWanted;
 bool gSkinRetryPending=false;
+// The skin file as it was when it failed to load, to tell whether a retry can end differently.
+struct SkinFileStamp {
+    std::uintmax_t size{};std::filesystem::file_time_type time{};
+    bool operator==(const SkinFileStamp&) const=default;
+};
+SkinFileStamp skinFileStamp(const std::filesystem::path& file){
+    std::error_code ec;SkinFileStamp stamp;
+    stamp.size=std::filesystem::file_size(file,ec);
+    if(ec)return {};
+    stamp.time=std::filesystem::last_write_time(file,ec);
+    return stamp;
+}
+SkinFileStamp gSkinRetryStamp;int gSkinRetryTicks{};
 std::filesystem::path defaultSkinPath(){
     const auto skins=executableFolder()/L"Assets/Skins";
     const auto current=skins/L"DefaultSkin/DefaultReference.semaskin";
@@ -150,8 +170,7 @@ void rebuildBeatorajaResultSkin(bool course) {
     const soluthm::skin::beatoraja::LoadStateScope play(&gSkinData.snapshot());
     const auto error=skin.load(file,std::max(1,gWindowWidth),std::max(1,gWindowHeight),soluthm::skin::ScreenKind::Result);
     if(error){
-        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
-        log<<"beatoraja result (this play): "<<error->path<<": "<<error->message<<'\n';
+        appendSkinLog("beatoraja result (this play): "+error->path+": "+error->message);
         return;
     }
     if(!course)gBeatorajaResultBuiltOnline=online;
@@ -174,7 +193,7 @@ bool applyBeatorajaResultSkin(const std::filesystem::path& file,bool persist=tru
         gBeatorajaResultReadsState=soluthm::skin::beatoraja::loadReadState();
     }
     if(error){
-        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<"beatoraja result: "<<error->path<<": "<<error->message<<'\n';
+        appendSkinLog("beatoraja result: "+error->path+": "+error->message);
         gBeatorajaResultSkin.clear();return false;
     }
     for(const auto& warning:gBeatorajaResultSkin.warnings())logSkinWarning(warning);
@@ -196,12 +215,12 @@ void enterBeatorajaResultSkinScreen() {
 bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
     if(ec){gSkinStatus=L"스킨 경로를 읽을 수 없습니다. 기존 선택을 유지합니다.";return false;}
-    gSkinWanted=absolute;
+    gSkinWanted=absolute;gSkinRetryStamp=skinFileStamp(absolute);gSkinRetryTicks=0;
     auto error=gSkinApplication.setHudModes(gSkinJudgementMode,gSkinComboMode);
     if(!error)error=gSkinApplication.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight));
     if(error) {
         static std::string lastLoggedError;const auto message=error->path+": "+error->message;
-        if(message!=lastLoggedError){std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<message<<'\n';OutputDebugStringA(message.c_str());lastLoggedError=message;}
+        if(message!=lastLoggedError){appendSkinLog(message);OutputDebugStringA(message.c_str());lastLoggedError=message;}
         gSkinApplication.clear();gNoteImages.clear();loadSkinHitEffects({});gSkinRetryPending=true;skinVisibility(false);SetTimer(gWindow,ID_SKIN_RETRY,1000,nullptr);InvalidateRect(gWindow,nullptr,FALSE);
         gSkinStatus=L"스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다.\n"+skinWide(error->path)+L": "+skinWide(error->message);
         return false;
@@ -220,8 +239,7 @@ bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     gSkinSource=absolute;gSkinData.clear();KillTimer(gWindow,ID_SKIN_ANIMATION);if(gSkinApplication.animating())SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
     gSkinStatus=L"적용 중: "+skinWide(gSkinApplication.manifest()->name);
     if(!gSkinApplication.diagnostics().empty()){
-        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
-        for(const auto& warning:gSkinApplication.diagnostics())log<<warning.element<<" / "<<warning.binding<<": "<<warning.message<<'\n';
+        for(const auto& warning:gSkinApplication.diagnostics())appendSkinLog(warning.element+" / "+warning.binding+": "+warning.message);
         gSkinStatus+=L" (리소스 경고: skin-render.log 확인)";
     }
     if(persist&&!saveSkinSelection())gSkinStatus+=L" (설정을 저장하지 못했습니다.)";
@@ -231,7 +249,7 @@ void clearSkinSelection(bool persist=true) {
     unloadSkinSelection();gSkinSource.clear();if(persist)saveSkinSelection();
     applySkinFile(defaultSkinPath(),false);
 }
-void syncBeatorajaSkinSlots();
+void syncBeatorajaSkinSlots(bool retryFailed=true);
 void restoreMainSkinSelection() {
     unloadSkinSelection();gSkinSource.clear();const auto path=readSkinSelection();
     if(path&&!path->empty()&&std::filesystem::path(*path).is_absolute()){
@@ -249,17 +267,34 @@ void restoreSkinSelection() {
 // Beatoraja skins chosen on the skin select screen live in the LR2 7KEY play / result slots. They override the
 // launcher's skin package and result skin for this run without rewriting those settings; choosing an LR2 skin
 // or the Soluthm skin again restores them.
+// A play slot skin that cannot be loaded leaves the main skin on screen; it is tried again when a skin setting
+// changes or its file does, not at every song start.
+std::filesystem::path gBeatorajaPlayFailed;SkinFileStamp gBeatorajaPlayFailedStamp;
 bool gBeatorajaPlayFromSlot=false,gBeatorajaResultFromSlot=false;
 bool sameSkinPath(const std::filesystem::path& a,const std::filesystem::path& b) {
     return _wcsicmp(a.lexically_normal().make_preferred().c_str(),b.lexically_normal().make_preferred().c_str())==0;
 }
 void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem::path& source,const std::filesystem::path& file,
         soluthm::skin::ScreenKind screen,const char* tag);
-void syncBeatorajaSkinSlots() {
+void syncBeatorajaSkinSlots(bool retryFailed) {
     const auto screen=lr2PlayScreen(gBeatorajaPlayMode,gBeatorajaPlayBattle);
     const auto& playFile=screen?lr2PlayFile(*screen):gLr2PlayFile;
     if(beatorajaSkinFile(playFile)) {
-        if(!gBeatorajaPlayFromSlot||!sameSkinPath(gSkinSource,playFile))gBeatorajaPlayFromSlot=applySkinFile(playFile,false);
+        const auto stamp=skinFileStamp(playFile);
+        const bool failedBefore=!retryFailed&&!gBeatorajaPlayFailed.empty()&&sameSkinPath(gBeatorajaPlayFailed,playFile)&&stamp==gBeatorajaPlayFailedStamp;
+        if(failedBefore) {
+            if(gBeatorajaPlayFromSlot){gBeatorajaPlayFromSlot=false;restoreMainSkinSelection();} // another key mode's slot skin was up
+        } else if(!gBeatorajaPlayFromSlot||!sameSkinPath(gSkinSource,playFile)) {
+            gBeatorajaPlayFromSlot=applySkinFile(playFile,false);
+            if(gBeatorajaPlayFromSlot)gBeatorajaPlayFailed.clear();
+            else {
+                const auto failure=gSkinStatus;
+                gBeatorajaPlayFailed=playFile;gBeatorajaPlayFailedStamp=stamp;
+                restoreMainSkinSelection();
+                if(gSkinApplication.active())
+                    gSkinStatus=L"플레이 스킨을 불러오지 못해 메인 스킨을 표시합니다."+(failure.find(L'\n')==std::wstring::npos?std::wstring{}:failure.substr(failure.find(L'\n')));
+            }
+        }
     } else if(gBeatorajaPlayFromSlot) {
         gBeatorajaPlayFromSlot=false;
         restoreMainSkinSelection();
@@ -283,13 +318,28 @@ void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem:
     const auto error=ec?std::optional<soluthm::skin::SkinError>{soluthm::skin::SkinError{soluthm::skin::ErrorCode::Io,"","Cannot resolve the skin path"}}:
         skin.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight),screen);
     if(error){
-        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<"beatoraja "<<tag<<": "<<error->path<<": "<<error->message<<'\n';
+        appendSkinLog(std::string("beatoraja ")+tag+": "+error->path+": "+error->message);
         skin.clear();return;
     }
     if(&skin==&gBeatorajaCourseResultSkin)gBeatorajaCourseResultReadsState=soluthm::skin::beatoraja::loadReadState();
     for(const auto& warning:skin.warnings())logSkinWarning(warning);
 }
-void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
+// Once a second: loads at once when the file changed, otherwise only every tenth time (a file it uses may have been
+// restored), because a full load runs on the UI thread.
+void retrySkinSelection(){
+    if(!gSkinRetryPending||gSkinWanted.empty()||(skinFileStamp(gSkinWanted)==gSkinRetryStamp&&++gSkinRetryTicks<10))return;
+    const auto path=gSkinWanted;applySkinFile(path,false);
+}
+std::string settingsText(std::string_view source); // SettingsLocalization.inl
+void drawSkinFailureNotice(HDC dc,RECT area){
+    if(!gSkinRetryPending)return;
+    const auto text=skinWide(settingsText("스킨을 불러오지 못했습니다. 설정에서 다른 스킨을 선택하거나 스킨 파일을 확인하세요."));
+    InflateRect(&area,-24,0);area.top=(area.top+area.bottom)/2-24;
+    const auto font=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(200,200,200));
+    DrawTextW(dc,text.c_str(),-1,&area,DT_CENTER|DT_TOP|DT_WORDBREAK|DT_NOPREFIX);
+    SelectObject(dc,font);
+}
 bool drawAppliedSkinDc(HDC dc,soluthm::skin::SkinDrawPass pass=soluthm::skin::SkinDrawPass::All);
 void releaseBeatorajaResultGpu() {
     gBeatorajaResultSkin.releaseGpu();

@@ -4,6 +4,8 @@ struct SettingsTranslation {
 };
 
 constexpr SettingsTranslation settingsTranslations[] = {
+    {"스킨을 불러오지 못했습니다. 설정에서 다른 스킨을 선택하거나 스킨 파일을 확인하세요.", "The skin could not be loaded. Choose another skin in Settings or check the skin files.", "スキンを読み込めませんでした。設定で別のスキンを選ぶか、スキンファイルを確認してください。"},
+    {"플레이 스킨을 불러오지 못해 메인 스킨을 표시합니다.", "The play skin could not be loaded, so the main skin is shown.", "プレイスキンを読み込めなかったため、メインスキンを表示しています。"},
     {"기존 방식", "Legacy", "従来方式"},
     {"Bicubic (쌍입방)", "Bicubic", "バイキュービック"},
     {"Nearest neighbor (최근접)", "Nearest Neighbor", "最近傍"},

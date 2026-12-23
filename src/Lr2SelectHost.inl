@@ -1213,8 +1213,7 @@ bool presentLr2Select(int width,int height) {
             gBeatorajaSelectReadsOnline=soluthm::skin::beatoraja::loadReadOnline();
             soluthm::skin::beatoraja::setLoadOnline(false);
             if(error) {
-                std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
-                log<<"beatoraja select: "<<error->path<<": "<<error->message<<'\n';
+                appendSkinLog("beatoraja select: "+error->path+": "+error->message);
                 gBeatorajaSelectSkin.clear();
             } else {
                 for(const auto& warning:gBeatorajaSelectSkin.warnings())logSkinWarning(warning);

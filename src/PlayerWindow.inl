@@ -743,7 +743,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         if((gSkinRetryPending||!gSkinApplication.active())&&!lr2PlayPending&&
            !(gLoading&&gLoadResult.playback&&waitingForLr2Play())) {
-            gCompositionPresenter.reset();fillRect(dc,client,RGB(0,0,0));skinVisibility(false);
+            gCompositionPresenter.reset();fillRect(dc,client,RGB(0,0,0));drawSkinFailureNotice(dc,client);skinVisibility(false);
             EndPaint(window,&ps);
             return 0;
         }
