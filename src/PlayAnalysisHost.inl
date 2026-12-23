@@ -125,6 +125,7 @@ PlayAnalysisResult analyzePlay(int index, const std::shared_ptr<const bms::Repla
 struct PlayAnalysisRow {
     bms::history::Play play;
     std::wstring title; // empty when the library has no such chart
+    std::wstring words; // title and artist in lower case, for the search
 };
 struct PlayAnalysisDetail { std::optional<std::string> replay; std::optional<bms::history::Play> previous; };
 
@@ -133,6 +134,8 @@ struct PlayAnalysisWindow {
     std::vector<PlayAnalysisRow> rows;
     std::vector<int> shown; // indices into rows, after the filter
     bool loaded{}, hideQuits{};
+    HWND search{};
+    std::vector<std::wstring> query; // every word has to be found
     int selected{}, listScroll{};
     int open = -1;          // the row on the detail page, -1 on the list
     bool working{};
@@ -148,14 +151,16 @@ PlayAnalysisWindow gPlayAnalysisWindow;
 WPARAM gPlayAnalysisRequest{}; // the latest question to the history worker; older answers are dropped
 
 struct PlayAnalysisLayout {
-    RECT client{}, top{}, back{}, filter{}, replay{}, body{};
+    RECT client{}, top{}, back{}, search{}, filter{}, count{}, replay{}, body{};
     int rowHeight = ui(28), margin = ui(20);
     explicit PlayAnalysisLayout(HWND window) {
         GetClientRect(window, &client);
         const int height = ui(48), pad = ui(9);
         top = {0, 0, client.right, height};
         back = {ui(12), pad, ui(112), height - pad};
-        filter = {margin, pad, ui(270), height - pad};
+        count = {client.right - margin - ui(110), pad, client.right - margin, height - pad};
+        filter = {count.left - ui(200), pad, count.left, height - pad};
+        search = {margin, pad, filter.left - ui(20), height - pad};
         replay = {client.right - ui(152), pad, client.right - ui(12), height - pad};
         // The list has its column titles above the rows.
         body = {0, height + (gPlayAnalysisWindow.open < 0 ? rowHeight : 0), client.right, std::max<LONG>(client.bottom, height + rowHeight)};
@@ -187,7 +192,9 @@ void filterPlayAnalysis() {
     state.shown.clear();
     state.selected = 0;
     for (int i = 0; i < static_cast<int>(state.rows.size()); ++i) {
-        if (state.hideQuits && state.rows[static_cast<size_t>(i)].play.abandoned) continue;
+        const auto& row = state.rows[static_cast<size_t>(i)];
+        if (state.hideQuits && row.play.abandoned) continue;
+        if (!std::all_of(state.query.begin(), state.query.end(), [&](const auto& word) { return row.words.find(word) != std::wstring::npos; })) continue;
         if (i <= kept) state.selected = static_cast<int>(state.shown.size());
         state.shown.push_back(i);
     }
@@ -202,6 +209,55 @@ void selectPlayAnalysisRow(HWND window, int row) {
     if (top < scroll) scroll = top;
     if (top + layout.rowHeight > scroll + layout.visible()) scroll = top + layout.rowHeight - layout.visible();
     scrollPlayAnalysis(window, scroll);
+}
+
+void searchPlayAnalysis(HWND window) {
+    auto& state = gPlayAnalysisWindow;
+    wchar_t text[128]{};
+    GetWindowTextW(state.search, text, static_cast<int>(std::size(text)));
+    std::wistringstream words(bms::toLower(text));
+    state.query.assign(std::istream_iterator<std::wstring, wchar_t>(words), {});
+    filterPlayAnalysis();
+    state.selected = state.listScroll = 0; // the first match
+    syncPlayAnalysisScroll(window);
+}
+// The search box has the keyboard, but the keys that move through and open the list still do so.
+LRESULT CALLBACK playAnalysisSearchProc(HWND edit, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR) {
+    const HWND window = GetParent(edit);
+    if (message == WM_KEYDOWN) {
+        switch (wParam) {
+        case VK_ESCAPE: // clears the search first; only another press closes the window
+            if (lParam & (1LL << 30)) return 0;
+            if (GetWindowTextLengthW(edit)) { SetWindowTextW(edit, L""); return 0; }
+            return SendMessageW(window, message, wParam, lParam);
+        case VK_UP: case VK_DOWN: case VK_PRIOR: case VK_NEXT: case VK_RETURN: return SendMessageW(window, message, wParam, lParam);
+        case VK_TAB: SetFocus(window); return 0;
+        }
+    }
+    if (message == WM_KEYUP && wParam == VK_ESCAPE) return SendMessageW(window, message, wParam, lParam);
+    if (message == WM_CHAR && (wParam == VK_RETURN || wParam == VK_ESCAPE || wParam == VK_TAB)) return 0; // no beep
+    if (message == WM_NCDESTROY) RemoveWindowSubclass(edit, playAnalysisSearchProc, id);
+    return DefSubclassProc(edit, message, wParam, lParam);
+}
+// A plain edit control inside the rounded box that the list page draws.
+void createPlayAnalysisSearch(HWND window) {
+    auto& state = gPlayAnalysisWindow;
+    SetWindowLongPtrW(window, GWL_STYLE, GetWindowLongPtrW(window, GWL_STYLE) | WS_CLIPCHILDREN);
+    const RECT box = PlayAnalysisLayout(window).search;
+    TEXTMETRICW metrics{};
+    const HDC dc = GetDC(window);
+    const HGDIOBJ previous = SelectObject(dc, gSmallFont);
+    GetTextMetricsW(dc, &metrics);
+    SelectObject(dc, previous);
+    ReleaseDC(window, dc);
+    const int height = std::min<int>(metrics.tmHeight, box.bottom - box.top - 2), pad = ui(10);
+    state.search = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, box.left + pad, (box.top + box.bottom - height) / 2,
+        box.right - box.left - pad * 2, height, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!state.search) return;
+    SendMessageW(state.search, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), FALSE);
+    SendMessageW(state.search, EM_SETLIMITTEXT, 100, 0);
+    SendMessageW(state.search, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(chartUiText(L"곡명, 아티스트 검색 (Ctrl+F)").c_str()));
+    SetWindowSubclass(state.search, playAnalysisSearchProc, 1, 0);
 }
 
 // The library's chart for a record key now; the library may have been replaced since the window opened.
@@ -231,6 +287,8 @@ std::wstring signedText(double value, int precision) { return (value >= 0 ? L"+"
 void openPlayAnalysisDetail(HWND window, int row) {
     auto& state = gPlayAnalysisWindow;
     if (row < 0 || row >= static_cast<int>(state.shown.size())) return;
+    SetFocus(window); // the search box is on the list page only
+    ShowWindow(state.search, SW_HIDE);
     state.selected = row;
     state.open = state.shown[static_cast<size_t>(row)];
     state.detailScroll = state.detailHeight = 0;
@@ -251,6 +309,7 @@ void leavePlayAnalysisDetail(HWND window) {
     state.working = false;
     state.previous.reset(); state.replay.reset(); state.result = {};
     ++gPlayAnalysisRequest;
+    ShowWindow(state.search, SW_SHOWNA);
     syncPlayAnalysisScroll(window);
 }
 
@@ -261,11 +320,12 @@ void setPlayAnalysisList(WPARAM request, std::vector<bms::history::Play> plays) 
     for (size_t i = 0; i < gChartRecordKeys.size() && i < gCharts.size(); ++i) charts.try_emplace(gChartRecordKeys[i], i);
     state.rows.reserve(plays.size());
     for (auto& play : plays) {
-        PlayAnalysisRow row{std::move(play), {}};
+        PlayAnalysisRow row{std::move(play), {}, {}};
         if (const auto found = charts.find(row.play.chart); found != charts.end()) {
             const auto& chart = gCharts[found->second];
             row.title = chart.title.empty() ? chart.path.filename().wstring() : chart.title;
             if (!chart.subtitle.empty()) row.title += L" " + chart.subtitle;
+            row.words = bms::toLower(row.title + L"\n" + chart.artist);
             if (row.title.size() > 200) row.title.resize(200);
         }
         state.rows.push_back(std::move(row));
@@ -320,10 +380,37 @@ void playAnalysisText(HDC dc, RECT rect, const std::wstring& text, COLORREF colo
     SetTextColor(dc, color);
     DrawTextW(dc, text.c_str(), -1, &rect, align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
+// A filled box with the soft corners of the system's own buttons; without a mask, all four.
+enum PlayAnalysisCorners { topLeft = 1, topRight = 2, bottomRight = 4, bottomLeft = 8, allCorners = 15 };
+void playAnalysisBox(HDC dc, const RECT& rect, COLORREF color, int radius = ui(4), int corners = allCorners) {
+    const int width = rect.right - rect.left, height = rect.bottom - rect.top;
+    if (width <= 0 || height <= 0) return;
+    const int size = std::min({radius * 2, width, height});
+    Gdiplus::Graphics graphics(dc);
+    if (!corners || size < 2 || graphics.GetLastStatus() != Gdiplus::Ok) { fillRect(dc, rect, color); return; }
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf); // whole numbers are pixel edges, as in fillRect
+    Gdiplus::GraphicsPath path;
+    const auto corner = [&](int which, int x, int y, int arcX, int arcY, float angle) {
+        if (corners & which) path.AddArc(arcX, arcY, size, size, angle, 90.0f);
+        else path.AddLine(x, y, x, y);
+    };
+    const int left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
+    corner(topLeft, left, top, left, top, 180.0f);
+    corner(topRight, right, top, right - size, top, 270.0f);
+    corner(bottomRight, right, bottom, right - size, bottom - size, 0.0f);
+    corner(bottomLeft, left, bottom, left, bottom - size, 90.0f);
+    path.CloseFigure();
+    const Gdiplus::SolidBrush brush(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)));
+    graphics.FillPath(&brush, &path);
+}
+void playAnalysisOutlined(HDC dc, const RECT& rect, COLORREF fill, COLORREF border) {
+    playAnalysisBox(dc, rect, border);
+    playAnalysisBox(dc, {rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1}, fill, ui(4) - 1);
+}
 void playAnalysisButton(HDC dc, const RECT& rect, const std::wstring& text, bool enabled) {
-    fillRect(dc, rect, uiBorder());
     const bool hover = enabled && PtInRect(&rect, gPlayAnalysisWindow.mouse);
-    fillRect(dc, {rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1}, hover ? uiHover() : uiButton());
+    playAnalysisOutlined(dc, rect, hover ? uiHover() : uiButton(), uiBorder());
     playAnalysisText(dc, rect, text, enabled ? uiForeground() : RGB(130, 130, 130), DT_CENTER);
 }
 
@@ -346,7 +433,7 @@ void paintPlayAnalysisList(HDC dc, const PlayAnalysisLayout& layout) {
     const auto& state = gPlayAnalysisWindow;
     const bool failed = gHistory.file().empty() || gHistoryFailureShown;
     if (!state.loaded || state.shown.empty()) {
-        playAnalysisText(dc, layout.body, chartUiText(!state.loaded ? failed ? L"플레이 이력 파일을 열 수 없습니다." : L"불러오는 중…" : L"기록 없음"), uiMuted(), DT_CENTER);
+        playAnalysisText(dc, layout.body, chartUiText(!state.loaded ? failed ? L"플레이 이력 파일을 열 수 없습니다." : L"불러오는 중…" : state.rows.empty() ? L"기록 없음" : L"조건에 맞는 기록 없음"), uiMuted(), DT_CENTER);
     }
     const auto columns = playAnalysisColumns(layout);
     constexpr std::array<UINT, 8> align{DT_LEFT, DT_LEFT, DT_LEFT, DT_RIGHT, DT_RIGHT, DT_RIGHT, DT_LEFT, DT_LEFT};
@@ -362,9 +449,9 @@ void paintPlayAnalysisList(HDC dc, const PlayAnalysisLayout& layout) {
         if (top >= layout.body.bottom) break;
         const RECT line{0, top, layout.client.right, top + layout.rowHeight};
         const bool hover = PtInRect(&line, state.mouse) && PtInRect(&layout.body, state.mouse);
-        if (row == state.selected || hover) fillRect(dc, line, uiHover());
-        if (row == state.selected) fillRect(dc, {0, top, ui(4), line.bottom}, playAnalysisColor(0));
-        const auto& [play, title] = state.rows[static_cast<size_t>(state.shown[static_cast<size_t>(row)])];
+        if (row == state.selected || hover) playAnalysisBox(dc, {ui(8), top + 1, line.right - ui(8), line.bottom - 1}, uiHover());
+        if (row == state.selected) playAnalysisBox(dc, {ui(8), top + ui(6), ui(11), line.bottom - ui(6)}, playAnalysisColor(0), ui(2));
+        const auto& [play, title, words] = state.rows[static_cast<size_t>(state.shown[static_cast<size_t>(row)])];
         cells(top, {playAnalysisDate(play.playedAt, L"%m/%d %H:%M"), title.empty() ? chartUiText(L"(라이브러리에 없는 채보)") : title, playAnalysisLamp(play),
             std::to_wstring(play.ex) + L" (" + number(playAnalysisExRate(play), 1) + L"%)", number(bms::judgementAccuracy(play.judgements, play.notes), 2) + L"%",
             std::to_wstring(play.miss), play.gauge, play.lane}, play.abandoned ? uiMuted() : uiForeground(), title.empty() ? uiMuted() : uiForeground());
@@ -373,13 +460,13 @@ void paintPlayAnalysisList(HDC dc, const PlayAnalysisLayout& layout) {
     fillRect(dc, {0, 0, layout.client.right, layout.body.top}, uiBackground());
     const int box = ui(16), boxTop = (layout.filter.top + layout.filter.bottom - box) / 2;
     const RECT check{layout.filter.left, boxTop, layout.filter.left + box, boxTop + box};
-    fillRect(dc, check, uiMuted());
-    fillRect(dc, {check.left + 1, check.top + 1, check.right - 1, check.bottom - 1}, state.hideQuits ? playAnalysisColor(0) : uiBackground());
+    playAnalysisOutlined(dc, check, state.hideQuits ? playAnalysisColor(0) : uiBackground(), state.hideQuits ? playAnalysisColor(0) : uiMuted());
+    playAnalysisOutlined(dc, layout.search, uiBackground(), GetFocus() == state.search ? playAnalysisColor(0) : uiBorder());
     if (state.hideQuits) playAnalysisText(dc, check, L"✓", RGB(255, 255, 255), DT_CENTER | DT_NOCLIP);
     RECT label = layout.filter;
     label.left = check.right + ui(8);
     playAnalysisText(dc, label, chartUiText(L"중단한 플레이 숨기기"), uiForeground());
-    if (state.loaded) playAnalysisText(dc, {layout.filter.right, layout.filter.top, layout.client.right - layout.margin, layout.filter.bottom},
+    if (state.loaded) playAnalysisText(dc, layout.count,
         std::to_wstring(state.shown.size()) + L" / " + std::to_wstring(state.rows.size()), uiMuted(), DT_RIGHT);
     cells(layout.top.bottom, {chartUiText(L"날짜"), chartUiText(L"곡"), chartUiText(L"클리어"), L"EX SCORE", chartUiText(L"정확도"), L"BP", chartUiText(L"게이지"), chartUiText(L"배치")}, uiMuted(), uiMuted());
     fillRect(dc, {0, layout.body.top - 1, layout.client.right, layout.body.top}, uiBorder());
@@ -446,7 +533,7 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
     const int tileGap = ui(8), tileWidth = (right - left - tileGap * 5) / 6, tileHeight = ui(84);
     for (size_t i = 0; i < tiles.size(); ++i) {
         const int x = left + static_cast<int>(i) * (tileWidth + tileGap), pad = ui(10);
-        fillRect(dc, {x, y, x + tileWidth, y + tileHeight}, uiButton());
+        playAnalysisBox(dc, {x, y, x + tileWidth, y + tileHeight}, uiButton());
         SelectObject(dc, gSmallFont);
         playAnalysisText(dc, {x + pad, y + ui(6), x + tileWidth - ui(4), y + ui(28)}, tiles[i][0], uiMuted());
         playAnalysisText(dc, {x + pad, y + ui(56), x + tileWidth - ui(4), y + ui(78)}, tiles[i][2], uiMuted());
@@ -469,7 +556,7 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
     const int cell = (right - left) / 7;
     for (int i = 0; i < 7; ++i) {
         const int x = left + i * cell;
-        if (i < 5) fillRect(dc, {x, y + ui(6), x + ui(12), y + ui(18)}, playAnalysisColor(static_cast<size_t>(i)));
+        if (i < 5) playAnalysisBox(dc, {x, y + ui(6), x + ui(12), y + ui(18)}, playAnalysisColor(static_cast<size_t>(i)), ui(3));
         const int value = i < 5 ? play.judgements[static_cast<size_t>(i)] : i == 5 ? unreached : data ? data->emptyPoors() : -1;
         const auto name = i < 5 ? std::wstring(playAnalysisGrades[i]) : chartUiText(i == 5 ? L"미도달" : L"빈 POOR");
         playAnalysisText(dc, {x + (i < 5 ? ui(18) : 0), y, x + cell - ui(4), y + line}, name, uiMuted());
@@ -526,7 +613,7 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
             const double value = data->gaugeAt(seconds);
             const int x = xOf(seconds), dotSize = ui(4);
             fillRect(dc, {x, plot.top, x + 1, plot.bottom}, uiMuted());
-            fillRect(dc, {x - dotSize, yOf(value) - dotSize, x + dotSize, yOf(value) + dotSize}, ink);
+            playAnalysisBox(dc, {x - dotSize, yOf(value) - dotSize, x + dotSize, yOf(value) + dotSize}, ink, dotSize);
             readout = chartTime(seconds) + dot + number(value, 1) + L"%";
         }
         heading({left, y, right, y + ui(28)}, chartUiText(L"게이지 변화"), readout);
@@ -553,7 +640,7 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
                 fillRect(dc, {x0, histogram.top, x1, histogram.bottom}, uiHover());
                 readout = signedText((i - count / 2) * bms::PlayAnalysis::barMs, 0) + L" ms" + dot + std::to_wstring(value);
             }
-            fillRect(dc, {x0, histogram.bottom - tall, std::max(x0 + 1, x1 - 1), histogram.bottom}, ink);
+            playAnalysisBox(dc, {x0, histogram.bottom - tall, std::max(x0 + 1, x1 - 1), histogram.bottom}, ink, ui(2), topLeft | topRight);
         }
         fillRect(dc, {histogram.left, histogram.bottom, histogram.right, histogram.bottom + 1}, uiBorder());
         fillRect(dc, {xOfMs(0), histogram.top, xOfMs(0) + 1, histogram.bottom}, uiMuted());
@@ -588,7 +675,8 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
             }
             if (!slot.count) continue;
             const int off = static_cast<int>(std::lround(slot.mean() / scale * height / 2));
-            fillRect(dc, {x0, middle + std::min(off, 0), std::max(x0 + 1, x1 - 1), middle + std::max(off, 0) + 1}, ink);
+            playAnalysisBox(dc, {x0, middle + std::min(off, 0), std::max(x0 + 1, x1 - 1), middle + std::max(off, 0) + 1}, ink, ui(2),
+                off < 0 ? topLeft | topRight : bottomLeft | bottomRight);
         }
         heading({histogram.right + gap * 2, y, right, y + ui(28)}, chartUiText(L"타이밍 추이"), readout);
         timeAxis(plot, 2);
@@ -622,7 +710,8 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
                 const int x0 = barLeft + MulDiv(barRight - barLeft, before, total);
                 before += counts[grade];
                 const int x1 = barLeft + MulDiv(barRight - barLeft, before, total);
-                if (x1 > x0) fillRect(dc, {x0, y + ui(5), before < total && x1 - x0 > ui(3) ? x1 - std::max(1, ui(2)) : x1, y + ui(19)}, playAnalysisColor(grade));
+                if (x1 > x0) playAnalysisBox(dc, {x0, y + ui(5), before < total && x1 - x0 > ui(3) ? x1 - std::max(1, ui(2)) : x1, y + ui(19)}, playAnalysisColor(grade), ui(4),
+                    (x0 == barLeft ? topLeft | bottomLeft : 0) | (before == total ? topRight | bottomRight : 0)); // the ends of the whole bar
             }
         } else fillRect(dc, {barLeft, y + ui(12), barRight, y + ui(12) + 1}, uiBorder());
         playAnalysisText(dc, {left, y, barLeft - ui(6), y + line}, shown, uiForeground());
@@ -631,7 +720,8 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
         if (hovering && total && PtInRect(&row, state.mouse)) { // the exact counts in place of the bar
             std::wstring exact;
             for (size_t grade = 0; grade < counts.size(); ++grade) exact += (grade ? L"  " : L"") + std::wstring(playAnalysisGrades[grade]) + L" " + std::to_wstring(counts[grade]);
-            fillRect(dc, {barLeft, y, barRight, y + line}, uiHover());
+            fillRect(dc, {barLeft, y, barRight, y + line}, uiBackground());
+            playAnalysisBox(dc, {barLeft, y, barRight, y + line}, uiHover());
             playAnalysisText(dc, {barLeft + ui(6), y, barRight, y + line}, exact, uiForeground());
         }
         y += ui(28);
@@ -672,6 +762,8 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         const int page = std::max(1, layout.visible() / layout.rowHeight - 1), step = ui(60);
         switch (wParam) {
         case VK_ESCAPE: state.escapeDown = true; break;
+        case 'F': if (list && (GetKeyState(VK_CONTROL) & 0x8000)) { SetFocus(state.search); SendMessageW(state.search, EM_SETSEL, 0, -1); } break;
+        case VK_TAB: if (list) SetFocus(state.search); break;
         case VK_RETURN: if (list && !(lParam & (1LL << 30))) openPlayAnalysisDetail(window, state.selected); break;
         case VK_BACK: if (!list) leavePlayAnalysisDetail(window); break;
         case VK_UP: list ? selectPlayAnalysisRow(window, state.selected - 1) : scrollPlayAnalysis(window, state.detailScroll - step); break;
@@ -700,6 +792,21 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         state.mouse = {-1, -1};
         InvalidateRect(window, nullptr, FALSE);
         return 0;
+    case WM_COMMAND:
+        if (state.search && reinterpret_cast<HWND>(lParam) == state.search) {
+            if (HIWORD(wParam) == EN_CHANGE) searchPlayAnalysis(window);
+            else if (HIWORD(wParam) == EN_SETFOCUS || HIWORD(wParam) == EN_KILLFOCUS) InvalidateRect(window, nullptr, FALSE); // its outline
+        }
+        return 0;
+    case WM_CTLCOLOREDIT:
+        SetTextColor(reinterpret_cast<HDC>(wParam), uiForeground());
+        SetBkColor(reinterpret_cast<HDC>(wParam), uiBackground());
+        return reinterpret_cast<LRESULT>(uiBrush());
+    case WM_LBUTTONDOWN: {
+        const PlayAnalysisLayout layout(window);
+        SetFocus(state.open < 0 && PtInRect(&layout.search, point) ? state.search : window);
+        return 0;
+    }
     case WM_LBUTTONUP: {
         const PlayAnalysisLayout layout(window);
         if (state.open >= 0) {
@@ -777,6 +884,7 @@ void openPlayAnalysisWindow() {
     if (!gChartWindow) return;
     SetWindowTheme(gChartWindow, gLightUi ? L"Explorer" : L"DarkMode_Explorer", nullptr); // its scroll bar
     syncPlayAnalysisScroll(gChartWindow);
+    createPlayAnalysisSearch(gChartWindow); // after the scroll bar has taken its width
     ++gPlayAnalysisRequest;
     gHistory.post([request = gPlayAnalysisRequest, target = gWindow](bms::history::Store& store) {
         auto out = std::make_unique<std::vector<bms::history::Play>>(store.recentPlays(PlayAnalysisWindow::playLimit));

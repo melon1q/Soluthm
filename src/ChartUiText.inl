@@ -35,6 +35,7 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     // Play history analysis
     {L"플레이 기록 분석", L"Play History Analysis", L"プレイ履歴の分析"}, {L"플레이 이력 파일을 열 수 없습니다.", L"Could not open the play history file.", L"プレイ履歴ファイルを開けませんでした。"},
     {L"불러오는 중…", L"Loading…", L"読み込み中…"}, {L"분석 중…", L"Analyzing…", L"分析中…"}, {L"중단", L"Quit", L"中断"},
+    {L"곡명, 아티스트 검색 (Ctrl+F)", L"Search title or artist (Ctrl+F)", L"曲名・アーティストを検索 (Ctrl+F)"}, {L"조건에 맞는 기록 없음", L"No matching plays", L"条件に合う記録なし"},
     {L"중단한 플레이 숨기기", L"Hide quit plays", L"中断したプレイを隠す"}, {L"(라이브러리에 없는 채보)", L"(chart not in the library)", L"（ライブラリにない譜面）"},
     {L"날짜", L"Date", L"日付"}, {L"정확도", L"Accuracy", L"精度"}, {L"게이지", L"Gauge", L"ゲージ"}, {L"배치", L"Arrange", L"配置"},
     {L"목록", L"List", L"一覧"}, {L"리플레이 보기", L"Watch Replay", L"リプレイを見る"},
