@@ -1,5 +1,6 @@
 #pragma once
 #include "SongLibrary.h"
+#include "DirectoryWalk.h"
 #include "SongLibrarySources.h"
 #include "SongMetadataCache.h"
 #include <set>
@@ -37,19 +38,23 @@ inline SongIndexUpdate scanSongLibraries(const SongLibrarySources& sources,const
         const auto& root=roots[i];std::error_code ec;
         if(!std::filesystem::is_directory(root,ec)) {update.warnings.push_back(L"연결되지 않은 라이브러리: "+root.wstring());continue;}
         try {
-            auto charts=scanSongFolder(root,cancelled,[&](size_t done,size_t total){if(progress)progress(i*1000+(total?done*1000/total:0),roots.size()*1000);},0,true,sources.cacheDirectory(root));
+            std::vector<std::filesystem::path> unreadable;
+            auto charts=scanSongFolder(root,cancelled,[&](size_t done,size_t total){if(progress)progress(i*1000+(total?done*1000/total:0),roots.size()*1000);},0,true,sources.cacheDirectory(root),&unreadable);
             if(cancelled&&cancelled->load())return {};
             SongMetadataCache(root,0,sources.cacheDirectory(root)).saveStartupSnapshot(charts);
             appendUniqueCharts(update.charts,std::move(charts),seen);
+            for(const auto& folder:unreadable)update.warnings.push_back(L"읽지 못한 폴더: "+folder.wstring());
         } catch(const LibraryError& error) {if(cancelled&&*cancelled)return {};update.warnings.push_back(error.message);}
-        for(std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)) {
-            if(cancelled&&*cancelled)return {};
-            if(ec){ec.clear();continue;}
-            if(!it->is_directory(ec))continue;
-            const auto attributes=GetFileAttributesW(it->path().c_str());
-            if(it->path().filename()==L".soluthm-index"||it->path().filename()==L".sevenmania-index"||(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT))){it.disable_recursion_pending();continue;}
-            update.folders.push_back(it->path());
-        }
+        walkDirectory(root,[&](const std::filesystem::directory_entry& entry,int) {
+            if(cancelled&&*cancelled)return WalkStep::Stop;
+            std::error_code status;
+            if(!entry.is_directory(status))return WalkStep::Skip;
+            const auto attributes=GetFileAttributesW(entry.path().c_str());
+            if(entry.path().filename()==L".soluthm-index"||entry.path().filename()==L".sevenmania-index"||(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT)))return WalkStep::Skip;
+            update.folders.push_back(entry.path());
+            return WalkStep::Enter;
+        },[](const std::filesystem::path&){}); // reported by the chart scan above
+        if(cancelled&&*cancelled)return {};
         if(progress)progress((i+1)*1000,roots.size()*1000);
     }
     return update;

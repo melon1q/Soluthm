@@ -79,21 +79,20 @@ void scanSkinCatalog() {
     for (const auto& root : {base / L"Assets/Skins", base / L"Theme"}) {
         for (auto& entry : soluthm::skin::lr2::findSkins(root))
             skinCatalog.push_back({entry.file, L"[LR2] " + wideUtf8(entry.header.name), entry.header.type});
-        std::error_code error;
-        std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, error);
         std::size_t entries = 0, found = 0;
-        for (; !error && it != std::filesystem::recursive_directory_iterator{}; it.increment(error)) {
-            if (++entries > 50000 || found >= 256) break;
-            if (it.depth() >= 8) it.disable_recursion_pending();
-            const auto& path = it->path();
-            if (_wcsicmp(path.extension().c_str(), L".json") != 0 && _wcsicmp(path.extension().c_str(), L".luaskin") != 0) continue;
+        bms::walkDirectory(root, [&](const std::filesystem::directory_entry& item, int) {
+            using bms::WalkStep;
+            if (++entries > 50000 || found >= 256) return WalkStep::Stop;
+            const auto& path = item.path();
+            if (_wcsicmp(path.extension().c_str(), L".json") != 0 && _wcsicmp(path.extension().c_str(), L".luaskin") != 0) return WalkStep::Enter;
             std::error_code status;
-            if (!it->is_regular_file(status) || !soluthm::skin::beatoraja::isBeatorajaSkin(path)) continue;
+            if (!item.is_regular_file(status) || !soluthm::skin::beatoraja::isBeatorajaSkin(path)) return WalkStep::Enter;
             const auto header = soluthm::skin::beatoraja::readHeader(path);
-            if (!header || !soluthm::skin::lr2::beatorajaScreenType(header->type)) continue;
+            if (!header || !soluthm::skin::lr2::beatorajaScreenType(header->type)) return WalkStep::Enter;
             skinCatalog.push_back({path, wideUtf8(soluthm::skin::beatoraja::formatTag(*header) + header->name), header->type});
             ++found;
-        }
+            return WalkStep::Enter;
+        }, [](const std::filesystem::path&) {}, 8);
     }
     // LR2 sound sets live in the Sound folder of the LR2 installation the BGM / sound paths point into.
     std::vector<std::filesystem::path> searched;

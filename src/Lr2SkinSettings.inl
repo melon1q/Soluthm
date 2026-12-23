@@ -238,35 +238,34 @@ std::vector<soluthm::skin::lr2::SkinEntry> scanSkinRoot(const std::filesystem::p
     if(root.empty())return skins;
     struct Candidate {std::filesystem::path file;SkinHeaderEntry entry;bool read{};};
     std::vector<Candidate> candidates;
-    std::error_code error;
-    std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::skip_permission_denied,error);
     std::size_t entries=0;
-    for(;!error&&it!=std::filesystem::recursive_directory_iterator{}&&!stop.stop_requested();it.increment(error)) {
-        if(++entries>limits.entries)break;
-        if(it.depth()>=limits.depth)it.disable_recursion_pending();
-        const auto& path=it->path();
+    bms::walkDirectory(root,[&](const std::filesystem::directory_entry& found,int) {
+        using bms::WalkStep;
+        if(stop.stop_requested()||++entries>limits.entries)return WalkStep::Stop;
+        const auto& path=found.path();
         const auto extension=path.extension();
         const bool lr2Skin=_wcsicmp(extension.c_str(),L".lr2skin")==0||_wcsicmp(extension.c_str(),L".lr2ss")==0;
         std::error_code status;
-        if((!lr2Skin&&!beatorajaSkinFile(path))||!it->is_regular_file(status))continue;
+        if((!lr2Skin&&!beatorajaSkinFile(path))||!found.is_regular_file(status))return WalkStep::Enter;
         if(lr2Skin) {
-            if(skins.size()>=limits.skins)continue;
+            if(skins.size()>=limits.skins)return WalkStep::Enter;
             lr2::Options options;
             options.headerOnly=true;
             if(auto result=lr2::parse(path,options))skins.push_back({path,std::move(result.document->header)});
-            continue;
+            return WalkStep::Enter;
         }
         Candidate candidate{path,{}};
         std::error_code sizeError,timeError;
-        candidate.entry.size=it->file_size(sizeError);
-        candidate.entry.time=it->last_write_time(timeError);
+        candidate.entry.size=found.file_size(sizeError);
+        candidate.entry.time=found.last_write_time(timeError);
         if(const auto old=known.find(path.wstring());!sizeError&&!timeError&&old!=known.end()&&
                 old->second.size==candidate.entry.size&&old->second.time==candidate.entry.time) {
             candidate.entry=old->second;
             candidate.read=true;
         }
         candidates.push_back(std::move(candidate));
-    }
+        return WalkStep::Enter;
+    },[](const std::filesystem::path&){},limits.depth);
     std::sort(skins.begin(),skins.end(),[](const auto& a,const auto& b) {
         return a.header.name!=b.header.name?a.header.name<b.header.name:a.file<b.file;
     });

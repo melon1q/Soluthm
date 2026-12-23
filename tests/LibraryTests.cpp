@@ -539,6 +539,21 @@ int wmain(int argc, wchar_t** argv) {
         const auto longRefresh = bms::importSongFolder(longSource, root / L"long-library");
         require(longRefresh.unchangedFiles == 2 && longRefresh.copiedFiles == 0,
             "long-path incremental import did not reuse existing files");
+        {
+            // A folder that fails to open costs only itself, not the folders after it.
+            const auto walk=root/L"walk-fixture";
+            for(const auto* name:{L"a",L"m",L"z"})write(walk/name/L"inner"/L"x.bms",header+"#00011:01\n");
+            std::vector<fs::path> files,unreadable;
+            bms::walkDirectory(walk,[&](const fs::directory_entry& entry,int) {
+                if(entry.path().filename()==L"m")fs::rename(entry.path(),root/L"walk-moved"); // gone before it is opened
+                if(bms::isChartFile(entry.path()))files.push_back(entry.path());
+                return bms::WalkStep::Enter;
+            },[&](const fs::path& folder){unreadable.push_back(folder);});
+            require(files==std::vector<fs::path>{walk/L"a"/L"inner"/L"x.bms",walk/L"z"/L"inner"/L"x.bms"}&&
+                    unreadable==std::vector<fs::path>{walk/L"m"},"one unreadable folder hid the folders after it");
+            unreadable={L"stale"};
+            require(bms::scanSongFolder(walk,nullptr,{},0,false,{},&unreadable).size()==2&&unreadable.empty(),"complete scan reported a failure");
+        }
         const auto cachedRoot=root/L"cache-fixture";
         write(cachedRoot/L"root.bms",header+"#00011:01\n");
         write(cachedRoot/L"A"/L"B"/L"nested.bms",header+"#00011:01\n");

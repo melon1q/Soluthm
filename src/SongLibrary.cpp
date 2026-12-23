@@ -1,5 +1,6 @@
 #include "SongLibrary.h"
 #include "SongMetadataCache.h"
+#include "DirectoryWalk.h"
 #include "RustBackend.h"
 #include "ExperimentProfile.h"
 #ifdef BMS_USE_ONETBB
@@ -248,25 +249,24 @@ ImportedSongs importSongSources(const std::vector<fs::path>& sources, const fs::
 }
 
 std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool* cancelled,
-    const LibraryProgress& progress, uint64_t seed, bool metadataOnly, const fs::path& cacheDirectory) {
+    const LibraryProgress& progress, uint64_t seed, bool metadataOnly, const fs::path& cacheDirectory,
+    std::vector<fs::path>* unreadableFolders) {
     BMS_TRACE_ZONE("Song library scan");
     if (!fs::is_directory(folder)) throw LibraryError(L"곡 폴더를 찾을 수 없습니다: " + folder.wstring());
-    std::vector<fs::path> paths;
+    std::vector<fs::path> paths, unreadable;
     if (!rust_backend::discoverCharts(folder, cancelled, paths)) {
-        std::error_code ec;
-        for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, ec), end;
-             it != end; it.increment(ec)) {
+        walkDirectory(folder,[&](const fs::directory_entry& entry,int) {
             checkCancelled(cancelled);
-            if (ec) { ec.clear(); continue; }
-            if(it->is_directory(ec)) {
-                const auto attributes=GetFileAttributesW(it->path().c_str());
-                if(it->path().filename()==L".soluthm-index" || it->path().filename()==L".sevenmania-index" || (attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT)))it.disable_recursion_pending();
-            } else if(isChartFile(it->path())) {
-                const auto attributes=GetFileAttributesW(it->path().c_str());
-                if(attributes!=INVALID_FILE_ATTRIBUTES&&!(attributes&FILE_ATTRIBUTE_REPARSE_POINT)&&it->is_regular_file(ec)&&!ec)paths.push_back(it->path());
+            std::error_code ec;
+            if(entry.is_directory(ec)) {
+                const auto attributes=GetFileAttributesW(entry.path().c_str());
+                if(entry.path().filename()==L".soluthm-index" || entry.path().filename()==L".sevenmania-index" || (attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT)))return WalkStep::Skip;
+            } else if(isChartFile(entry.path())) {
+                const auto attributes=GetFileAttributesW(entry.path().c_str());
+                if(attributes!=INVALID_FILE_ATTRIBUTES&&!(attributes&FILE_ATTRIBUTE_REPARSE_POINT)&&entry.is_regular_file(ec)&&!ec)paths.push_back(entry.path());
             }
-            ec.clear();
-        }
+            return WalkStep::Enter;
+        },[&](const fs::path& missed){unreadable.push_back(missed);});
     }
     checkCancelled(cancelled);
     std::map<fs::path, std::vector<size_t>> grouped;
@@ -318,7 +318,9 @@ std::vector<Chart> scanSongFolder(const fs::path& folder, const std::atomic_bool
 #endif
     if (failure) std::rethrow_exception(failure);
     checkCancelled(cancelled);
-    if(cache)cache->prune(charts);
+    // The charts of a folder that could not be read this time keep their cached metadata.
+    if(cache&&unreadable.empty())cache->prune(charts);
+    if(unreadableFolders)*unreadableFolders=std::move(unreadable);
     return charts;
 }
 } // namespace bms
