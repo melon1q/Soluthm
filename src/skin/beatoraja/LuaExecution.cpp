@@ -33,6 +33,8 @@ constexpr int hookInterval=1000;
 
 std::atomic<int> gLoadDifficulty=-1; // see setLoadDifficulty
 std::atomic<bool> gLoadOnline=false; // see setLoadOnline
+thread_local const SkinDataSnapshot* gLoadState=nullptr; // see LoadStateScope
+thread_local bool gLoadReadState=false; // see loadReadState
 struct LuaMemory {
     std::size_t bytes{};
     static void* allocate(void* context,void* ptr,std::size_t oldSize,std::size_t size) noexcept {
@@ -59,14 +61,18 @@ public:
 
     J load(const J* config) {
         config_=config;
+        snapshot_=config?gLoadState:nullptr;
         startBudget(2000000,std::chrono::milliseconds(250));
         auto* l=lua_.get();
         lua_pushcfunction(l,loadDocument);
         check(lua_pcall(l,0,0,0));
         lua_sethook(l,nullptr,0,0);
         config_=nullptr;
+        snapshot_=nullptr;
+        if(config)gLoadReadState=stateRead_;
         return std::move(document_);
     }
+    unsigned nonFinite() const noexcept {return nonFinite_;}
 
     void hideBmz() {lua_pushnil(lua_.get());lua_setglobal(lua_.get(),"bmz");}
     void finishLoading() {
@@ -136,7 +142,7 @@ public:
     }
 
     std::array<std::optional<double>,3> activate(int callback,int direction) noexcept override {
-        if(disabled_||!snapshot_||snapshot_->screen()!=ScreenKind::Select||
+        if(disabled_||!snapshot_||(snapshot_->screen()!=ScreenKind::Select&&snapshot_->screen()!=ScreenKind::Result)||
            callback<=0||std::size_t(callback)>refs_.size())return {};
         const auto slot=std::size_t(callback)-1;
         if(failedActions_[slot])return {};
@@ -577,7 +583,8 @@ return E)lua";
         switch(lua_type(l,index)){
         case LUA_TNUMBER:
             result.number=lua_tonumber(l,index);
-            if(!std::isfinite(result.number))detail::fail(ErrorCode::InvalidModel,"Lua","Non-finite skin number");
+            // A skin that divides by a note count of 0 (mz-select's result before a play) is still a skin.
+            if(!std::isfinite(result.number)){result.number=0;++nonFinite_;}
             result.type=T::Number;break;
         case LUA_TSTRING:result.type=T::String;result.string=projectString(index);break;
         case LUA_TBOOLEAN:result.type=T::Boolean;result.boolean=lua_toboolean(l,index)!=0;break;
@@ -786,9 +793,11 @@ return H
         }
         return ages_.age(id);
     }
+    // Any question about the play while the skin is built; the skin's own options (900-999) and sign-in are not one.
+    static Vm& asked(lua_State* l) noexcept {auto& vm=self(l);if(vm.config_)vm.stateRead_=true;return vm;}
     static int option(lua_State* l) {
-        const auto& vm=self(l);
         const auto id=idArg(l);
+        const auto& vm=(std::abs(id)>=900&&std::abs(id)<1000)||id==50||id==51?self(l):asked(l);
         bool value=false;
         if(id>=900&&id<1000)value=vm.options_.contains(id);
         else if(id>-1000&&id<=-900)value=!vm.options_.contains(-id);
@@ -805,9 +814,16 @@ return H
         else if(const auto* flag=std::get_if<bool>(&vm.stateValue(stringArg(l))))value=*flag;
         lua_pushboolean(l,value);return 1;
     }
+    // The best before this play and the differences from it (173, 175, 176, 178) without a record: beatoraja answers
+    // Integer.MIN_VALUE, which WMII and others test for.
+    bool missingBest(int id) const noexcept {
+        return snapshot_&&screenKind()==ScreenKind::Result&&(id==173||id==175||id==176||id==178)&&
+            std::holds_alternative<std::monostate>(stateValue(numberBinding(id,ScreenKind::Result)));
+    }
     static int number(lua_State* l) {
-        const auto& vm=self(l);
+        const auto& vm=asked(l);
         const auto name=stringArg(l);
+        if(name.empty()&&vm.missingBest(idArg(l))){lua_pushinteger(l,INT_MIN);return 1;}
         if(name.empty()&&vm.rankingScreen()&&IrRankingView::isBeatorajaNumber(idArg(l))){
             lua_pushinteger(l,vm.rankingNumber(idArg(l)));return 1;
         }
@@ -831,7 +847,7 @@ return H
         return 1;
     }
     static int floatNumber(lua_State* l) {
-        const auto& vm=self(l);
+        const auto& vm=asked(l);
         const auto name=stringArg(l);
         // BMZ float 113, used by skins as "a best score exists": the best EX score rate, 0..1.
         if(name.empty()&&idArg(l)==113&&vm.screenKind()!=ScreenKind::Select){
@@ -851,7 +867,7 @@ return H
         return 1;
     }
     static int text(lua_State* l) {
-        const auto& vm=self(l);
+        const auto& vm=asked(l);
         const auto name=stringArg(l);
         if(name.empty()&&vm.rankingScreen()&&IrRankingView::isBeatorajaText(idArg(l))){
             const auto* ir=vm.snapshot_->internetRanking();
@@ -889,7 +905,7 @@ return H
     ScreenKind screenKind() const noexcept {return snapshot_?snapshot_->screen():ScreenKind::Play;}
     static int judgeCount(lua_State* l){
         const int grade=idArg(l);
-        const auto& vm=self(l);
+        const auto& vm=asked(l);
         lua_Integer count=0;
         if(grade>=0&&grade<5)
             count=vm.screenKind()==ScreenKind::Select?vm.snapshot_->beatorajaSelectNumber(110+grade).value_or(0):
@@ -898,18 +914,18 @@ return H
         return 1;
     }
     static int exScore(lua_State* l){
-        const auto& vm=self(l);
+        const auto& vm=asked(l);
         lua_pushinteger(l,vm.screenKind()==ScreenKind::Select?vm.snapshot_->beatorajaSelectNumber(71).value_or(0):
             lua_Integer(numeric(vm.stateValue(numberBinding(71,vm.screenKind())))));return 1;
     }
     static int scoreRate(lua_State* l){
-        const auto* snapshot=self(l).snapshot_;
+        const auto* snapshot=asked(l).snapshot_;
         lua_pushnumber(l,snapshot?snapshot->beatorajaRate(110,false).value_or(0.):0.);return 1;
     }
-    static int gauge(lua_State* l){const auto* s=self(l).snapshot_;lua_pushnumber(l,s?s->beatorajaPlay().gauge:0.);return 1;}
-    static int gaugeType(lua_State* l){const auto* s=self(l).snapshot_;lua_pushinteger(l,s?s->beatorajaPlay().gaugeType:0);return 1;}
+    static int gauge(lua_State* l){const auto* s=asked(l).snapshot_;lua_pushnumber(l,s?s->beatorajaPlay().gauge:0.);return 1;}
+    static int gaugeType(lua_State* l){const auto* s=asked(l).snapshot_;lua_pushinteger(l,s?s->beatorajaPlay().gaugeType:0);return 1;}
     static int eventIndex(lua_State* l){
-        const auto* s=self(l).snapshot_;
+        const auto* s=asked(l).snapshot_;
         const int id=idArg(l);
         if(self(l).hostNumberRef(id)){lua_pushinteger(l,s->beatorajaHostNumber(id).value_or(0));return 1;}
         lua_pushinteger(l,s&&(s->screen()==ScreenKind::Select||beatorajaEventOnEveryScreen(id))?s->beatorajaSelectEventIndex(id).value_or(0):0);
@@ -1079,6 +1095,8 @@ private:
     std::vector<std::string_view> activeModules_;
     std::vector<const void*> tables_;
     std::size_t nodes_{},projectedBytes_{};
+    unsigned nonFinite_{};
+    bool stateRead_{};
     std::exception_ptr loadError_;
     Clock::time_point deadline_;
     int remaining_{};
@@ -1108,11 +1126,15 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
     runtime->bindCustomTimers(root);
     runtime->finishLoading();
     const bool callbacks=runtime->hasCallbacks();
-    return {std::move(root),callbacks?std::move(runtime):nullptr};
+    const unsigned nonFinite=runtime->nonFinite();
+    return {std::move(root),callbacks?std::move(runtime):nullptr,nonFinite};
 }
 
 void setLoadDifficulty(int difficulty) noexcept {gLoadDifficulty=difficulty;}
 void setLoadOnline(bool online) noexcept {gLoadOnline=online;}
+LoadStateScope::LoadStateScope(const SkinDataSnapshot* state) noexcept {gLoadState=state;gLoadReadState=false;}
+LoadStateScope::~LoadStateScope() {gLoadState=nullptr;}
+bool loadReadState() noexcept {return gLoadReadState;}
 int luaCallback(const J& value) noexcept {
     if(value.type!=T::Object)return 0;
     const auto id=value[callbackKey].num();

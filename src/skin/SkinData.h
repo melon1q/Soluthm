@@ -93,6 +93,11 @@ struct BeatorajaPlayState {
     int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;
     unsigned courseOptions{};
     bool stageFile{},backBmp{},banner{},secondReplay{},thirdReplay{},fourthReplay{},selectPlayable{},songDocument{};
+    // Result screen: this play against the best before it, by option number from 330 (score, max combo, miss count,
+    // -, -, score rank, target) and from 1330 for "the same"; the best's rank (0 AAA .. 7 F) and the target's; the
+    // play's EX score against the target's (-1, 0, 1; 2 without one); replay slots this play was saved to (bit 0 slot 1).
+    unsigned resultUpdated{},resultEqual{},replaySaved{};
+    int bestRank=-1,targetRank=-1,targetSide=2;
     // Internet ranking options that are true, by irOptionBit. SkinDataProvider fills it from the ranking.
     unsigned irOptions{};
     bool operator==(const BeatorajaPlayState&) const = default;
@@ -106,14 +111,25 @@ inline unsigned irOptionBits(const IrRankingView* ir) noexcept {
     return bits;
 }
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
-// Event indices the host fills on every screen, not just music select: LN mode 308 and the lane option
-// (beatoraja 42/43, BMZ arrange 344/345).
-constexpr bool beatorajaEventOnEveryScreen(int ref) noexcept {return ref==308||ref==42||ref==43||ref==344||ref==345;}
+// Event indices the host fills on every screen, not just music select: LN mode 308, gauge 40, the lane option
+// (beatoraja 42/43, BMZ arrange 344/345), the DP option 54 and the chart's favourite mark 90.
+constexpr bool beatorajaEventOnEveryScreen(int ref) noexcept {
+    return ref==308||ref==40||ref==42||ref==43||ref==54||ref==90||ref==344||ref==345;
+}
+// What this play did to the best before it, as options 330-336 and 1330-1336 tell it. Without a record beatoraja
+// compares with an empty score: EX 0, combo 0, rank F and a miss count nothing can equal.
+struct BeatorajaResultComparison {
+    int ex{},maxCombo{},missCount{},maxEx{};
+    std::optional<int> bestEx,bestCombo,bestMiss,targetEx;
+};
+void compareBeatorajaResult(BeatorajaPlayState&,const BeatorajaResultComparison&) noexcept;
+// Number 154: EX score still missing to the next rank (AAA reached: to the maximum).
+int beatorajaNextRankDiff(int ex,int maxEx) noexcept;
 // beatoraja graph/slider fractions (0..1), kept out of BeatorajaPlayState so per-frame progress does not
 // redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
 enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2,
     SelectPosition, MasterVolume, KeyVolume, BgmVolume, SelectCombo, SelectExScore, SelectPerfect, SelectGreat,
-    SelectGood, SelectBad, SelectPoor, SkinSelectScroll, Count };
+    SelectGood, SelectBad, SelectPoor, SkinSelectScroll, RankingPosition, Count };
 int beatorajaRateSlot(int type,bool slider) noexcept;
 bool beatorajaSelectNumberRef(int ref) noexcept;
 // BMZ select text "bmz_select_mode" has no ref; this internal ref carries the key mode filter name.
@@ -121,7 +137,7 @@ inline constexpr int beatorajaBmzSelectModeText=20900;
 int beatorajaSelectTextSlot(int ref) noexcept;
 // Numbers and texts the host fills by ref, each only on the screens that define it; -1 elsewhere.
 // A number is unset (blank, 0 in Lua) until the host has a value. See docs/BMZ-Skin-Extensions.md.
-inline constexpr int beatorajaHostNumbers=89,beatorajaHostTexts=25;
+inline constexpr int beatorajaHostNumbers=93,beatorajaHostTexts=25;
 int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept;
 int beatorajaHostTextSlot(int ref,ScreenKind screen) noexcept;
 // The last judgement of a key (500-519, 24KEY also 1510-1526) picks an image; a set without a cell for it shows its first one.

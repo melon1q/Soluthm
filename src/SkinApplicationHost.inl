@@ -68,6 +68,7 @@ soluthm::skin::SkinApplication gSkinApplication;
 soluthm::skin::SkinApplication gBeatorajaResultSkin;
 std::filesystem::path gBeatorajaResultSource;
 bool gBeatorajaResultBuiltOnline{}; // the sign-in state the result skin was built with
+bool gBeatorajaResultReadsState{},gBeatorajaCourseResultReadsState{}; // built from the play: rebuilt for each result
 // Beatoraja course result (type 15) from the LR2 course result slot.
 soluthm::skin::SkinApplication gBeatorajaCourseResultSkin;
 std::filesystem::path gBeatorajaCourseResultSource;
@@ -134,6 +135,29 @@ std::optional<std::wstring> readSkinPathSetting(const wchar_t* key) {
     const auto decoded=skinWide(bytes);if(!bytes.empty()&&decoded.empty())return {};return decoded;
 }
 std::optional<std::wstring> readSkinSelection(){return readSkinPathSetting(L"PackagePath");}
+// beatoraja builds a result skin as the result opens, so a skin may lay itself out by the play (mz-select and
+// Luxez-Flat do). Such a skin is built again here with this play's values; one that never asked is left alone,
+// unless the player signed in or out since, which decides its ranking parts. A failure keeps what was loaded.
+void rebuildBeatorajaResultSkin(bool course) {
+    auto& skin=course?gBeatorajaCourseResultSkin:gBeatorajaResultSkin;
+    auto& reads=course?gBeatorajaCourseResultReadsState:gBeatorajaResultReadsState;
+    const bool online=!gIrSessionToken.empty();
+    if(!skin.active()||(!reads&&(course||gBeatorajaResultBuiltOnline==online)))return;
+    std::error_code ec;
+    const auto file=std::filesystem::absolute(course?gBeatorajaCourseResultSource:gBeatorajaResultSource,ec);
+    if(ec||!captureSoluthmSkinData(gSkinData))return;
+    const auto started=std::chrono::steady_clock::now();
+    const soluthm::skin::beatoraja::LoadStateScope play(&gSkinData.snapshot());
+    const auto error=skin.load(file,std::max(1,gWindowWidth),std::max(1,gWindowHeight),soluthm::skin::ScreenKind::Result);
+    if(error){
+        std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
+        log<<"beatoraja result (this play): "<<error->path<<": "<<error->message<<'\n';
+        return;
+    }
+    if(!course)gBeatorajaResultBuiltOnline=online;
+    const auto spent=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+    OutputDebugStringW((L"Soluthm: result skin built for this play in "+std::to_wstring(spent)+L" ms\n").c_str());
+}
 // Loads (or with an empty path clears) the Beatoraja result skin. Failure keeps the main skin untouched.
 bool applyBeatorajaResultSkin(const std::filesystem::path& file,bool persist=true) {
     gBeatorajaResultSkin.clear();gBeatorajaResultSource.clear();
@@ -142,10 +166,12 @@ bool applyBeatorajaResultSkin(const std::filesystem::path& file,bool persist=tru
     std::optional<soluthm::skin::SkinError> error;
     if(ec)error=soluthm::skin::SkinError{soluthm::skin::ErrorCode::Io,"","Cannot resolve the result skin path"};
     else {
+        const soluthm::skin::beatoraja::LoadStateScope noPlay(nullptr);
         gBeatorajaResultBuiltOnline=!gIrSessionToken.empty();
         soluthm::skin::beatoraja::setLoadOnline(gBeatorajaResultBuiltOnline);
         error=gBeatorajaResultSkin.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight),soluthm::skin::ScreenKind::Result);
         soluthm::skin::beatoraja::setLoadOnline(false);
+        gBeatorajaResultReadsState=soluthm::skin::beatoraja::loadReadState();
     }
     if(error){
         std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<"beatoraja result: "<<error->path<<": "<<error->message<<'\n';
@@ -154,6 +180,7 @@ bool applyBeatorajaResultSkin(const std::filesystem::path& file,bool persist=tru
     for(const auto& warning:gBeatorajaResultSkin.warnings())logSkinWarning(warning);
     gBeatorajaResultSource=absolute;
     if(persist)saveSkinPathSetting(L"BeatorajaResultPath",absolute.wstring());
+    if(gShowingResult&&!gCourseResultShown)rebuildBeatorajaResultSkin(false); // chosen while a result is up
     return true;
 }
 void restoreBeatorajaResultSkin() {
@@ -252,12 +279,14 @@ void syncBeatorajaSlotSkin(soluthm::skin::SkinApplication& skin,std::filesystem:
     if(!source.empty()&&sameSkinPath(source,file)&&skin.active())return;
     skin.clear();source=file;
     std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
+    const soluthm::skin::beatoraja::LoadStateScope noPlay(nullptr);
     const auto error=ec?std::optional<soluthm::skin::SkinError>{soluthm::skin::SkinError{soluthm::skin::ErrorCode::Io,"","Cannot resolve the skin path"}}:
         skin.load(absolute,std::max(1,gWindowWidth),std::max(1,gWindowHeight),screen);
     if(error){
         std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);log<<"beatoraja "<<tag<<": "<<error->path<<": "<<error->message<<'\n';
         skin.clear();return;
     }
+    if(&skin==&gBeatorajaCourseResultSkin)gBeatorajaCourseResultReadsState=soluthm::skin::beatoraja::loadReadState();
     for(const auto& warning:skin.warnings())logSkinWarning(warning);
 }
 void retrySkinSelection(){if(gSkinRetryPending&&!gSkinWanted.empty()){auto path=gSkinWanted;applySkinFile(path,false);}}
@@ -266,6 +295,7 @@ void releaseBeatorajaResultGpu() {
     gBeatorajaResultSkin.releaseGpu();
     gBeatorajaCourseResultSkin.releaseGpu();
 }
+void setBeatorajaSkinPointer(soluthm::skin::SkinApplication& skin);
 bool presentBeatorajaResult(int width,int height,ResultFade::Clock::time_point fadeNow=ResultFade::Clock::now()) {
     using namespace soluthm::skin;
     if(!gShowingResult||gPlaying||gLoading||gStartupSplash||gResultFade.outgoing(fadeNow)||
@@ -274,6 +304,7 @@ bool presentBeatorajaResult(int width,int height,ResultFade::Clock::time_point f
     if(!skin.active())return false;
     if(!gCourseResultShown)irSkinTimers(skin);
     if(!captureSoluthmSkinData(gSkinData))return false;
+    setBeatorajaSkinPointer(skin);
     const auto fallback=[&]{skin.releaseGpu();gCompositionPresenter.reset();gGpuUnavailable=true;return false;};
     gCompositionPresenter.setModernDrawing(false,true);
     // A child swap chain leaves the native Next button above the result skin.
@@ -303,10 +334,12 @@ bool presentBeatorajaResult(int width,int height,ResultFade::Clock::time_point f
     if(gCompositionPresenter.submittedFrames()!=previous)notePresentSubmitted(true);
     return true;
 }
+void setBeatorajaSkinPointer(soluthm::skin::SkinApplication& skin);
 bool drawSkinOnly(HDC dc,bool resultCovered=false){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
     const auto drawResult=[&](soluthm::skin::SkinApplication& skin){
         if(!captureSoluthmSkinData(gSkinData))return false;
+        setBeatorajaSkinPointer(skin);
         if(resultCovered)return skin.updateDc(gWindowWidth,gWindowHeight,gSkinData.snapshot());
         return skin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
     };

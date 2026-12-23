@@ -16,6 +16,11 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option>=230&&option<=240)value=int(std::clamp(state.gauge,0.,100.))/10==option-230;
     else if(option>=241&&option<=246)value=state.judgement==option-241;
     else if(option>=300&&option<=307)value=state.resultRank==option-300;
+    else if(option>=310&&option<=317)value=state.targetRank==option-310;
+    else if(option>=320&&option<=327)value=state.bestRank==option-320;
+    else if((option>=330&&option<=332)||option==335||option==336)value=(state.resultUpdated>>(option-330))&1;
+    else if((option>=1330&&option<=1332)||option==1335||option==1336)value=(state.resultEqual>>(option-1330))&1;
+    else if(option>=340&&option<=347)value=state.playRank==option-340;
     else if(option>=180&&option<=184)value=state.judgeRank==option-180;
     else if(option>=200&&option<=207)value=state.playRank==option-200;
     else if(option>=220&&option<=227)value=state.playRank==option-220;
@@ -48,29 +53,36 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 105:value=state.selectLamp==8;break;
     case 1103:value=state.selectLamp==9;break;
     case 1104:value=state.selectLamp==10;break;
-    case 196:value=!state.replay;break;
-    case 197:value=state.replay;break;
-    case 1196:value=!state.secondReplay;break;
-    case 1197:value=state.secondReplay;break;
-    case 1199:value=!state.thirdReplay;break;
-    case 1200:value=state.thirdReplay;break;
-    case 1202:value=!state.fourthReplay;break;
-    case 1203:value=state.fourthReplay;break;
+    // Replay slots: none, kept, and (result screen) saved by this play. A saved slot is not "kept" as well.
+    case 196:value=!state.replay&&!(state.replaySaved&1);break;
+    case 197:value=state.replay&&!(state.replaySaved&1);break;
+    case 198:value=state.replaySaved&1;break;
+    case 1196:value=!state.secondReplay&&!(state.replaySaved&2);break;
+    case 1197:value=state.secondReplay&&!(state.replaySaved&2);break;
+    case 1198:value=(state.replaySaved>>1)&1;break;
+    case 1199:value=!state.thirdReplay&&!(state.replaySaved&4);break;
+    case 1200:value=state.thirdReplay&&!(state.replaySaved&4);break;
+    case 1201:value=(state.replaySaved>>2)&1;break;
+    case 1202:value=!state.fourthReplay&&!(state.replaySaved&8);break;
+    case 1203:value=state.fourthReplay&&!(state.replaySaved&8);break;
+    case 1204:value=(state.replaySaved>>3)&1;break;
     case 1205:value=state.selectReplaySlot==0;break;
     case 1206:value=state.selectReplaySlot==1;break;
     case 1207:value=state.selectReplaySlot==2;break;
     case 1208:value=state.selectReplaySlot==3;break;
-    case 1198:case 1201:case 1204:value=false;break;
     // Internet ranking: offline / online, rank updated and the request states (605 banned and 607 never).
     case 50:value=!(state.irOptions&1);break;
     case 51:case 334:case 601:case 602:case 603:case 604:case 606:case 608:
         value=(state.irOptions>>(std::find(irStateOptions.begin(),irStateOptions.end(),option)-irStateOptions.begin()))&1;break;
     case 605:case 607:value=false;break;
-    // Not provided by Soluthm: battle result winner (352 1P WIN, 353 2P WIN, 354 DRAW), rival comparison
-    // (624 off, 625 on), random select bar (1030), 24KEY DOUBLE (1161).
+    // Result: this play against its target (352 won, 353 lost, 354 the same EX score).
+    case 352:value=state.targetSide==1;break;
+    case 353:value=state.targetSide==-1;break;
+    case 354:value=state.targetSide==0;break;
+    // Not provided by Soluthm: rival comparison (624 off, 625 on), random select bar (1030), 24KEY DOUBLE (1161).
     case 21:case 22:case 23:case 24:case 25:case 26:value=state.selectPanel==option-20;break;
     case 624:value=true;break;
-    case 352:case 353:case 354:case 625:case 1030:
+    case 625:case 1030:
     case 1161:value=false;break;
     case 1160:value=state.keyMode==16;break;
     case 80:value=!state.loaded;break;
@@ -131,6 +143,30 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     default:return {};
     }
     return negate?!value:value;
+}
+void compareBeatorajaResult(BeatorajaPlayState& state,const BeatorajaResultComparison& play) noexcept {
+    const auto rank=[&](int ex){return play.maxEx>0?std::clamp(8-static_cast<int>(ex*9LL/play.maxEx),0,7):7;};
+    const int bestEx=play.bestEx.value_or(0),bestCombo=play.bestCombo.value_or(0),bestMiss=play.bestMiss.value_or(INT32_MAX);
+    state.resultUpdated=state.resultEqual=0;
+    const auto compare=[&](int bit,long long better){
+        if(better>0)state.resultUpdated|=1u<<bit;else if(better==0)state.resultEqual|=1u<<bit;
+    };
+    compare(0,static_cast<long long>(play.ex)-bestEx);
+    compare(1,static_cast<long long>(play.maxCombo)-bestCombo);
+    compare(2,static_cast<long long>(bestMiss)-play.missCount);
+    compare(5,static_cast<long long>(play.ex)-bestEx); // beatoraja's SCORERANK compares the rates, not the letters
+    state.bestRank=rank(bestEx);
+    state.targetRank=-1;state.targetSide=2;
+    if(play.targetEx){
+        compare(6,static_cast<long long>(play.ex)-*play.targetEx);
+        state.targetRank=rank(*play.targetEx);
+        state.targetSide=(play.ex>*play.targetEx)-(play.ex<*play.targetEx);
+    }
+}
+int beatorajaNextRankDiff(int ex,int maxEx) noexcept {
+    for(int ninths=1;ninths<=8;++ninths)
+        if(ex*9LL<ninths*static_cast<long long>(maxEx))return static_cast<int>((ninths*static_cast<long long>(maxEx)+8)/9-ex);
+    return std::max(0,maxEx-ex);
 }
 namespace {
 constexpr BindingDefinition definitions[]{
@@ -366,6 +402,7 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
         case 1:return int(R::SelectPosition);
         case 4:return int(R::Cover1);case 5:return int(R::Cover2);case 6:return int(R::MusicProgress);
         case 7:return int(R::SkinSelectScroll); // skin select: custom option list position
+        case 8:return int(R::RankingPosition);  // result: the first ranking row shown
         case 17:return int(R::MasterVolume);case 18:return int(R::KeyVolume);case 19:return int(R::BgmVolume);
         default:return -1;
         }
@@ -415,8 +452,9 @@ int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept {
     switch(ref){
     case 183:return 61;case 184:return 62;
     case 155:return 63;case 156:return 64;
-    case 122:case 157:return 65;case 123:case 158:return 66;
+    case 122:case 135:case 157:return 65;case 123:case 136:case 158:return 66;
     case 368:return 67;case 407:return 68;
+    case 92:return 89;case 154:return 90;case 1163:return 91;case 1164:return 92; // main BPM, next rank, length
     default:return -1;
     }
 }

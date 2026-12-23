@@ -453,6 +453,7 @@ private:
             },resolve);
         pathChoices_=std::move(choices);
         callbacks=std::move(result.callbacks);
+        if(result.nonFinite)notes.push_back("Lua skin numbers that were not finite were read as 0: "+std::to_string(result.nonFinite));
         return std::move(result.root);
     }
 
@@ -837,8 +838,8 @@ const char* numberBinding(int ref, ScreenKind screen) noexcept {
     case 74: case 106: return "result.totalNotes";
     case 150: case 170: return "result.bestExScore";
     case 152: case 172: return "result.diffBest";
-    case 121: case 151: return "result.targetExScore"; // TARGET_SCORE, TARGET_SCORE2
-    case 153: return "result.diffTarget";              // DIFF_TARGETSCORE
+    case 121: case 151: case 271: return "result.targetExScore"; // TARGET_SCORE, TARGET_SCORE2, RIVAL_SCORE
+    case 108: case 128: case 153: return "result.diffTarget";    // DIFF_EXSCORE, DIFF_EXSCORE2, DIFF_TARGETSCORE
     case 173: return "result.bestMaxCombo";
     case 175: return "result.diffMaxCombo";
     case 76: case 177: return "result.missCount";
@@ -1624,6 +1625,15 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
             visual->selectBarClickable=entry.clickable;
             const auto callback=[&](const J& value){return package.lua?luaCallback(value):0;};
             const auto selectAction=[&](const J& def){
+                if(target==ScreenKind::Result){
+                    // What beatoraja's result answers: save the replay (19, 316-318), favourite chart (90), the ranking
+                    // (210) and the skin's own functions. The option buttons do nothing there.
+                    const int act=integer(def[L"act"]);
+                    if(act==19||(act>=316&&act<=318)||act==90||act==210)visual->selectButton=act;
+                    visual->selectAction=callback(def[L"act"]);
+                    visual->clickMode=std::clamp(integer(def[L"click"]),0,3);
+                    return;
+                }
                 if(target!=ScreenKind::Select||entry.barSlot>=0)return;
                 visual->selectButton=std::max(0,integer(def[L"act"]));
                 if(integer(def[L"act"])==beatorajaBmzDailyResetAction)visual->selectButton=beatorajaBmzDailyResetAction;
@@ -1779,7 +1789,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 e.kind=ElementKind::Box;
             } else if((id==L"-100"&&target==ScreenKind::SongIntro)||
                       // Play: the stage file and BACKBMP (Rmz-skin shows them while the chart loads).
-                      (target==ScreenKind::Play&&(id==L"-100"||id==L"-101"))||
+                      ((target==ScreenKind::Play||target==ScreenKind::Result)&&(id==L"-100"||id==L"-101"))||
                       (target==ScreenKind::Select&&(id==L"-100"||id==L"-101"||id==L"-102"))){
                 // beatoraja stagefile: the host fills the title box with the chart's stage image (clear without one).
                 e.kind=ElementKind::Box;
@@ -1812,7 +1822,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const int rateType=integer(def[L"type"],isSlider?0:101);
                 callbacks.value=callback(def[L"value"]);
                 const bool folderLamps=target==ScreenKind::Select&&!isSlider&&rateType==-1;
-                if(!folderLamps&&!callbacks.value&&beatorajaRateSlot(rateType,isSlider)<0){
+                if(!folderLamps&&!callbacks.value&&(beatorajaRateSlot(rateType,isSlider)<0||(isSlider&&rateType==8&&target!=ScreenKind::Result))){
                     note(std::string(isSlider?"slider":"graph")+" type "+std::to_string(rateType)+" is not supported");continue;
                 }
                 const auto sprite=atlas(def);
@@ -1825,8 +1835,8 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->ref=rateType;
                 visual->direction=std::clamp(integer(def[L"angle"],isSlider?0:1),0,3);
                 visual->range=std::clamp(integer(def[L"range"]),-100000,100000);
-                visual->selectSlider=target==ScreenKind::Select&&isSlider&&!callbacks.value&&visual->range!=0&&
-                    (rateType==1||rateType==7||(rateType>=17&&rateType<=19))&&
+                visual->selectSlider=isSlider&&!callbacks.value&&visual->range!=0&&
+                    (target==ScreenKind::Select?rateType==1||rateType==7||(rateType>=17&&rateType<=19):target==ScreenKind::Result&&rateType==8)&&
                     (def[L"changeable"].type==T::Null||def[L"changeable"].boolean);
                 callbacks.spriteTimer=callback(def[L"timer"]);
                 e.kind=ElementKind::Box;

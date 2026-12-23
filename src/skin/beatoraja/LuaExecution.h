@@ -70,6 +70,7 @@ using ResolveLuaPath=std::function<std::string(std::string_view)>;
 struct LuaSkinDocument {
     bms::JsonValue root;
     std::shared_ptr<LuaCallbacks> callbacks;
+    unsigned nonFinite{}; // numbers that were NaN or infinite, read as 0
 };
 LuaSkinDocument executeSkin(const Limits&,const ReadLuaScript&,const BuildLuaConfig&,const ResolveLuaPath&);
 int luaCallback(const bms::JsonValue&) noexcept;
@@ -80,5 +81,16 @@ void setLoadDifficulty(int difficulty) noexcept;
 // Whether main_state.option(50/51) reports a signed-in player while a skin is built: ModernChic builds its
 // ranking menu only then. Same use as setLoadDifficulty; false is the default.
 void setLoadOnline(bool online) noexcept;
+// The state main_state answers with while a skin is built. beatoraja builds a result skin as the result opens, so a
+// skin may lay itself out by the score; null (the default) is a skin loaded before there is a play. UI thread only.
+class LoadStateScope {
+public:
+    explicit LoadStateScope(const SkinDataSnapshot* state) noexcept;
+    ~LoadStateScope();
+    LoadStateScope(const LoadStateScope&)=delete;
+    LoadStateScope& operator=(const LoadStateScope&)=delete;
+};
+// Whether a skin executed since the last LoadStateScope began asked main_state for the play while it was built.
+bool loadReadState() noexcept;
 }
 }

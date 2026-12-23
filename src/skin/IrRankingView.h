@@ -29,10 +29,11 @@ struct IrRankingView {
     static constexpr std::size_t rowSlots = 10;
     // Rows the server sends at most: a full answer may leave players out.
     static constexpr std::size_t serverRows = 20;
+    // Rows kept: a skin shows rowSlots of them, from `offset` on (result ranking scroll, beatoraja slider 8).
 
     IrStatus status = IrStatus::Offline;
-    std::array<IrRankingRow, rowSlots> rows;
-    std::size_t rowCount{};
+    std::array<IrRankingRow, serverRows> rows;
+    std::size_t rowCount{}, offset{};
     std::optional<int> rank, previousRank;
     std::wstring player;                      // the signed-in name, once the server has a record of it
     std::optional<int> players;               // empty when the answer may be cut short
@@ -69,6 +70,11 @@ struct IrRankingView {
             case 608: return beatoraja && status == IrStatus::Loading;
         }
         return false; // 605 banned chart and 607
+    }
+
+    // Where a result opens the list: beatoraja puts the player's own row in the middle when it is past the tenth.
+    std::size_t openingOffset() const noexcept {
+        return rank && *rank > 10 && static_cast<std::size_t>(*rank) <= rowCount ? static_cast<std::size_t>(*rank) - 5 : 0;
     }
 
     // Players whose best clear is among beatoraja's clear types first..last.
@@ -127,7 +133,7 @@ public:
         if (ref == 181) return share(clearCount(2, 10), false);
         if (ref == 182) return previousRank;
         if (ref >= 380 && ref <= 399) {
-            const auto row = static_cast<std::size_t>(ref % 10);
+            const auto row = offset + static_cast<std::size_t>(ref % 10);
             if (row >= rowCount) return std::nullopt;
             return ref < 390 ? rows[row].exScore : rows[row].rank;
         }
@@ -141,7 +147,7 @@ public:
     // Image index 390-399: the clear type of that row, or -1 without one.
     static constexpr bool isBeatorajaClearImage(int ref) noexcept { return ref >= 390 && ref <= 399; }
     int beatorajaClearImage(int ref) const noexcept {
-        const auto row = static_cast<std::size_t>(ref - 390);
+        const auto row = offset + static_cast<std::size_t>(ref - 390);
         return isBeatorajaClearImage(ref) && row < rowCount && rows[row].lamp ? irBeatorajaClear(rows[row].lamp) : -1;
     }
     // Strings 120-129 the row names, 1020 the ranking's name and 1021 the signed-in player.
@@ -149,7 +155,7 @@ public:
     std::wstring beatorajaText(int ref) const {
         if (ref == 1020) return status == IrStatus::Offline ? L"" : L"Soluthm IR";
         if (ref == 1021) return player;
-        const auto row = static_cast<std::size_t>(ref - 120);
+        const auto row = offset + static_cast<std::size_t>(ref - 120);
         return ref >= 120 && ref <= 129 && row < rowCount ? rows[row].name : L"";
     }
 };

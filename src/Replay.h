@@ -328,17 +328,22 @@ public:
     }
     // Keeps a finished play as the latest one, and in each other slot where it beats the replay kept
     // there: a higher EX score, fewer misses or a longer combo (or an equal one that cleared where the
-    // kept one did not). False if a write failed.
-    bool saveFinished(const ReplayData& data) {
+    // kept one did not). False if a write failed. `written` reports the slots this play now holds.
+    bool saveFinished(const ReplayData& data, ReplaySlots* written = nullptr) {
         if (directory_.empty() || data.chartKey.empty()) return false;
         known_.erase(data.chartKey);
         ++displayRevision_;
-        bool saved = write(file(data.chartKey, ReplaySlot::Last), data);
+        const auto put = [&](ReplaySlot slot) {
+            const bool done = write(file(data.chartKey, slot), data);
+            if (written) (*written)[static_cast<std::size_t>(slot)] = done;
+            return done;
+        };
+        bool saved = put(ReplaySlot::Last);
         // gain: how much better this play is than the kept one by the slot's measure.
         const auto keep = [&](ReplaySlot slot, auto gain) {
             const auto kept = load(data.chartKey, slot);
             if (!kept || gain(*kept) > 0 || (gain(*kept) == 0 && data.cleared && !kept->cleared))
-                saved = write(file(data.chartKey, slot), data) && saved;
+                saved = put(slot) && saved;
         };
         keep(ReplaySlot::Best, [&](const ReplayData& kept) { return data.exScore - kept.exScore; });
         keep(ReplaySlot::FewestMisses, [&](const ReplayData& kept) { return kept.missCount - data.missCount; });

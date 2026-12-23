@@ -132,7 +132,7 @@ void irRemember(const std::wstring& key, const bms::ir::Reply& reply, std::optio
     const bool answered = reply.error.empty();
     view->status = answered ? soluthm::skin::IrStatus::Loaded : soluthm::skin::IrStatus::Failed;
     if (answered) {
-        view->rowCount = std::min(reply.top.size(), IrRankingView::rowSlots);
+        view->rowCount = std::min(reply.top.size(), IrRankingView::serverRows);
         for (std::size_t i = 0; i < view->rowCount; ++i)
             view->rows[i] = {reply.top[i].alias, reply.top[i].score.ex, reply.top[i].rank, reply.top[i].score.lamp};
         view->count(reply.top);

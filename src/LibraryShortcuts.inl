@@ -136,9 +136,9 @@ bool libraryShortcut(const MSG& m) {
     if(k==VK_F8||k==VK_F9){changeFavorite(index,k==VK_F8);return true;}
     if(k>='1'&&k<='4'){
         auto& store=replayStore();
-        auto data=store.load(chartRecordId(chart).key,bms::ReplaySlot::Last,gShowingResult?0:int(k-'0'));
-        if(gShowingResult)setStatus(gManualAvailable&&data&&store.saveManual(*data,int(k-'0'))?L"리플레이 저장 완료":L"저장할 리플레이가 없습니다");
-        else if(data)beginSelectedChart(false,false,std::make_shared<const bms::ReplayData>(std::move(*data)));
+        if(gShowingResult){saveResultReplay(int(k-'0'));return true;}
+        auto data=store.load(chartRecordId(chart).key,bms::ReplaySlot::Last,int(k-'0'));
+        if(data)beginSelectedChart(false,false,std::make_shared<const bms::ReplayData>(std::move(*data)));
         else setStatus(L"빈 리플레이 슬롯");
         return true;
     }

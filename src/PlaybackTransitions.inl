@@ -218,6 +218,10 @@ void finishPlayback() {
         gPendingResultSound = resultSound;
         SetTimer(gWindow, ID_RESULT_SOUND, static_cast<UINT>(resultSoundDelay), nullptr);
     } else triggerSystemSound(resultSound);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    // Once the clear, the record and the replays of this play are settled.
+    if(!gLr2ResultScene)showBeatorajaResultSkin();
+#endif
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();

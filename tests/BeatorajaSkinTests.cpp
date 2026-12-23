@@ -5,6 +5,7 @@
 #include "skin/BeatorajaBitmapFont.h"
 #include "ResultScore.h"
 #include "BpmChangePreview.h"
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <filesystem>
@@ -25,12 +26,43 @@ static const SkinElement* findBinding(const SkinScreen& screen, const std::strin
     return nullptr;
 }
 
+// A finished 7KEYS play of 1000 notes, as the host fills it: EX 1700 (AA), with or without a best before it.
+static void fillResult(SkinDataProvider& provider, bool record) {
+    provider.beginFrame(ScreenKind::Result);
+    const auto set = [&](const char* name, std::int64_t value) { check(provider.set(SkinBindingRegistry::find(name)->id, value), name); };
+    set("result.totalNotes", 1000); set("result.exScore", 1700); set("result.maxCombo", 400); set("result.missCount", 20);
+    set("result.perfect", 750); set("result.great", 200); set("result.good", 30); set("result.bad", 5); set("result.poor", 15);
+    set("result.targetExScore", 1778); set("result.diffTarget", 1700 - 1778); set("result.clearLamp", 5);
+    set("result.bestClearLamp", record ? 4 : 0);
+    if (record) {
+        set("result.bestExScore", 1500); set("result.diffBest", 200); set("result.bestMaxCombo", 400); set("result.diffMaxCombo", 0);
+        set("result.bestMissCount", 12); set("result.diffMissCount", 8);
+    }
+    BeatorajaPlayState state;
+    state.keyMode = 0; state.judgeRank = 2; state.resultRank = 1; state.playRank = 1; state.resultCleared = true; state.gaugeType = 2;
+    compareBeatorajaResult(state, {1700, 400, 20, 2000, record ? std::optional(1500) : std::nullopt,
+        record ? std::optional(400) : std::nullopt, record ? std::optional(12) : std::nullopt, 1778});
+    provider.setBeatorajaPlay(state);
+    provider.setBeatorajaHostNumber(154, beatorajaNextRankDiff(1700, 2000));
+    provider.setBeatorajaHostNumber(1163, 2);
+    provider.setBeatorajaSelectEventIndex(40, 2);
+    provider.endFrame();
+}
+
 int wmain(int argc, wchar_t** argv) {
     try {
-        // Manual check of an installed skin: --real <file> [result|select|decide]
+        // Manual check of an installed skin: --real <file> [result|select|decide] [first|record] [dump]
+        // first / record: a result skin built from a finished play, without or with a best before it.
         if (argc >= 3 && std::wstring(argv[1]) == L"--real") {
             const auto target = argc >= 4 && std::wstring(argv[3]) == L"result" ? ScreenKind::Result : argc >= 4 && std::wstring(argv[3]) == L"select" ? ScreenKind::Select : argc >= 4 && std::wstring(argv[3]) == L"decide" ? ScreenKind::SongIntro : ScreenKind::Play;
+            SkinDataProvider provider;
+            const std::wstring play = argc >= 5 ? argv[4] : L"";
+            if (play == L"first" || play == L"record") fillResult(provider, play == L"record");
+            const beatoraja::LoadStateScope scope(provider.snapshot().active() ? &provider.snapshot() : nullptr);
+            const auto started = std::chrono::steady_clock::now();
             const auto converted = beatoraja::convert(argv[2], {}, target);
+            std::cout << "took " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()
+                      << " ms, " << (beatoraja::loadReadState() ? "reads the play" : "does not read the play") << "\n";
             for (const auto& note : converted.notes) std::cout << "note: " << note << "\n";
             if (!converted.loaded) { std::cout << "FAILED " << converted.loaded.error->path << ": " << converted.loaded.error->message << "\n"; return 1; }
             const auto& screen = converted.loaded.package->screens.begin()->second;
@@ -1118,6 +1150,73 @@ return { type = 0, w = 1280, h = 720, timingvisualizer = { { id = "timing" } }, 
             check(set.loaded && set.loaded.package->screens.at(ScreenKind::Select).elements.size() == 1 &&
                 set.loaded.package->screens.at(ScreenKind::Select).elements[0].beatoraja->imageBinding == "select.hasMemo",
                 "named imageset ref");
+        }
+        {
+            // Result options against the best before the play and the target.
+            SkinDataProvider provider;
+            fillResult(provider, true);
+            auto state = provider.snapshot().beatorajaPlay();
+            const auto on = [&](int id) { return beatorajaOption(state, id).value(); };
+            check(on(330) && !on(331) && !on(332) && on(335) && !on(336), "record updates");
+            check(on(1331) && !on(1330) && !on(1332) && !on(1335) && !on(1336), "equal to the record");
+            check(on(322) && !on(321) && on(310) && !on(311) && on(353) && !on(352) && !on(354), "best rank, target rank and winner");
+            check(on(201) && on(341) && on(160) && on(182), "rank, key mode and judge rank");
+            state.replay = state.secondReplay = true; state.replaySaved = 1 | 4;
+            check(on(198) && !on(197) && !on(196) && on(1197) && !on(1198) && !on(1196), "a saved slot is not also kept");
+            check(on(1201) && !on(1200) && !on(1199) && on(1202) && !on(1203) && !on(1204), "slots 3 and 4");
+            check(beatorajaNextRankDiff(1700, 2000) == 78 && beatorajaNextRankDiff(1900, 2000) == 100 && beatorajaNextRankDiff(0, 2000) == 223,
+                "score to the next rank");
+            fillResult(provider, false);
+            state = provider.snapshot().beatorajaPlay();
+            check(on(330) && on(331) && on(332) && on(335) && on(327) && !on(1332), "without a record everything is new and the best rank is F");
+
+            // A skin that computes its layout from the play: loadable before one, built from it afterwards.
+            write(root / L"result-state.luaskin", R"(if not skin_config then return {type=7} end
+local ms = main_state
+local destination = { { id = "bar", dst = { { x = 0, y = 0, w = ms.number(71) / ms.number(74) * 100, h = 20 } } } }
+if ms.option(160) then destination[#destination+1] = { id = "bar", dst = { { x = 0, y = 40, w = 10, h = 20 } } } end
+if ms.number(176) < 0 then destination[#destination+1] = { id = "bar", dst = { { x = 0, y = 80, w = 10, h = 20 } } } end
+if ms.event_index(40) == 2 and ms.number(154) == 78 and ms.number(1163) == 2 then destination[#destination+1] = { id = "bar", dst = { { x = 0, y = 120, w = 10, h = 20 } } } end
+return { type = 7, w = 1280, h = 720, source = { { id = 0, path = "parts/frame-a.png" } },
+  image = { { id = "bar", src = 0, x = 0, y = 0, w = 8, h = 4 }, { id = "save", src = 0, x = 0, y = 0, w = 8, h = 4, act = 316 },
+    { id = "gauge", src = 0, x = 0, y = 0, w = 8, h = 4, act = 40 }, { id = "own", src = 0, x = 0, y = 0, w = 8, h = 4, act = function() end } },
+  slider = { { id = "list", src = 0, x = 0, y = 0, w = 8, h = 4, angle = 2, range = 100, type = 8 } },
+  destination = (function() for _, id in ipairs({"save", "gauge", "own", "list", "-100", "-101"}) do
+    destination[#destination+1] = { id = id, dst = { { x = 200, y = 0, w = 10, h = 20 } } } end return destination end)() })");
+            const auto build = [&](const SkinDataSnapshot* play) {
+                const beatoraja::LoadStateScope scope(play);
+                auto result = beatoraja::convert(root / L"result-state.luaskin", {}, ScreenKind::Result);
+                check(bool(result.loaded), "result skin that reads the play");
+                check(beatoraja::loadReadState(), "reading the play is noticed");
+                return result;
+            };
+            const auto before = build(nullptr);
+            // 0/0 becomes 0, so the bar has no width yet: noted and left out.
+            check(before.notes.size() == 2 && before.loaded.package->screens.at(ScreenKind::Result).elements.size() == 6, "built before any play");
+            const auto first = build(&provider.snapshot());
+            check(first.notes.empty() && first.loaded.package->screens.at(ScreenKind::Result).elements.size() == 10, "built from a first play");
+            fillResult(provider, true);
+            const auto again = build(&provider.snapshot());
+            const auto& elements = again.loaded.package->screens.at(ScreenKind::Result).elements;
+            check(elements.size() == 9 && std::abs(elements[0].width - 170) < 1e-6, "built from a play with a record");
+            check(elements[3].beatoraja->selectButton == 316 && elements[4].beatoraja->selectButton == 0 && elements[5].beatoraja->selectAction > 0 &&
+                elements[6].beatoraja->selectSlider && elements[7].boxMode == "title" && elements[8].boxMode == "backbmp", "result buttons, ranking slider and images");
+            {
+                const beatoraja::LoadStateScope scope(nullptr);
+                check(!beatoraja::loadReadState(), "a new load starts over");
+            }
+        }
+        {
+            // The ranking list scrolls over every row the server sent.
+            IrRankingView view;
+            view.status = IrStatus::Loaded; view.rowCount = 15; view.rank = 12;
+            for (int i = 0; i < 15; ++i) view.rows[std::size_t(i)] = {L"P" + std::to_wstring(i + 1), 2000 - i, i + 1, 4};
+            check(view.beatorajaNumber(390) == 1 && view.beatorajaText(129) == L"P10" && view.openingOffset() == 7, "ranking from the top");
+            view.offset = view.openingOffset();
+            check(view.beatorajaNumber(390) == 8 && view.beatorajaNumber(380) == 1993 && view.beatorajaText(127) == L"P15" &&
+                !view.beatorajaNumber(398) && view.beatorajaClearImage(398) == -1 && view.beatorajaClearImage(397) == 5, "ranking from the eighth row");
+            view.rank = 300;
+            check(view.openingOffset() == 0, "a rank outside the rows sent opens at the top");
         }
         std::cout << "BeatorajaSkinTests passed (" << converted.notes.size() << " notes)\n";
         return 0;

@@ -412,6 +412,67 @@ void verifyBeatorajaResultGpu(const std::filesystem::path& output) {
     skin.clear();gCompositionPresenter.reset();gShowingResult=false;gCompositionEnabled=composition;gGpuUnavailable=unavailable;
     gWindowWidth=windowWidth;gWindowHeight=windowHeight;
 }
+// The result of a play through a beatoraja skin that lays itself out by it: built again as the result opens,
+// then clicked. Coordinates are the skin's canvas; its y starts at the bottom.
+void verifyBeatorajaResultHost(const std::filesystem::path& output) {
+    const auto dir=output/L"beatoraja-result-host";
+    std::filesystem::remove_all(dir);std::filesystem::create_directories(dir);
+    save(dir/L"parts.png",Bytes{0,0,230,255,0,220,0,255},2,1);
+    const auto file=dir/L"result.luaskin";
+    std::ofstream(file)<<R"(if not skin_config then return {type=7} end
+local ms = main_state
+return { type = 7, w = 640, h = 480, source = { { id = 0, path = "parts.png" } },
+  image = { { id = "bar", src = 0, x = 0, y = 0, w = 1, h = 1 }, { id = "saved", src = 0, x = 1, y = 0, w = 1, h = 1 },
+    { id = "save", src = 0, x = 0, y = 0, w = 1, h = 1, act = 316 }, { id = "favorite", src = 0, x = 0, y = 0, w = 1, h = 1, act = 90 } },
+  destination = {
+    { id = "bar", dst = { { x = 0, y = 400, w = ms.number(71) / ms.number(74) * 100, h = 20 } } },
+    { id = "save", dst = { { x = 300, y = 300, w = 40, h = 40 } } }, { id = "favorite", dst = { { x = 400, y = 300, w = 40, h = 40 } } },
+    { id = "saved", op = { 1198 }, dst = { { x = 500, y = 300, w = 40, h = 40 } } } } })";
+    const auto savedChart=gCharts[0];
+    const auto savedRecords=gPlayRecordsFile;
+    const int savedIndex=gActiveChartIndex;
+    const bool composition=gCompositionEnabled;
+    const int windowWidth=gWindowWidth,windowHeight=gWindowHeight;
+    gWindowWidth=640;gWindowHeight=480; // the canvas, so points are the same
+    gCompositionEnabled=false;gActiveChartIndex=0;
+    gCharts[0].notes={{1,1.0},{2,2.0}};gCharts[0].md5=std::wstring(32,L'a');
+    gPlayRecordsFile=dir/L"records.ini";
+    require(applyBeatorajaResultSkin(file,false)&&gBeatorajaResultReadsState,"result skin that reads the play");
+    gResultScore.reset(2);gResultScore.apply(TimingJudgement::PGreat);gResultScore.apply(TimingJudgement::PGreat);
+    gShowingResult=true;resetResultFade();
+    enterBeatorajaResultSkin();
+    bms::ReplayData data;
+    data.chartKey=chartRecordId(gCharts[0]).key;data.exScore=4;data.events={{bms::ReplayAction::Press,1,1.0,1.0}};
+    gManualAvailable=replayStore().saveFinished(data,&gResultReplaySaved);
+    require(gManualAvailable&&gResultReplaySaved[1],"fixture replay");
+    gResultReplaySaved={};
+    showBeatorajaResultSkin();
+    const auto pixel=[&](int x,int y){
+        ensureBackBuffer(nullptr,gWindowWidth,gWindowHeight);
+        require(drawSkinOnly(gBackBufferDc),"result host draw failed");GdiFlush();
+        return static_cast<const std::uint32_t*>(gBackBufferPixels)[std::size_t(480-y)*640+x]&0xffffffu;
+    };
+    const auto click=[&](int x,int y){
+        SendMessageW(gWindow,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,480-y));
+        SendMessageW(gWindow,WM_LBUTTONUP,0,MAKELPARAM(x,480-y));
+    };
+    // 4 EX over 2 notes: twice the 100 px of a full note count. Without the play the bar had no width.
+    require(pixel(190,410)!=0&&pixel(210,410)==0,"the skin was not laid out by this play");
+    require(pixel(520,320)==0,"slot 2 shown as saved too early");
+    click(320,320);
+    require(gResultReplaySaved[1]&&pixel(520,320)!=0,"the replay button did not save slot 2");
+    require(bool(replayStore().load(data.chartKey,bms::ReplaySlot::Last,2)),"manual slot 2 is missing");
+    const bool favorite=isFavoriteChart(gCharts[0]);
+    click(420,320);require(isFavoriteChart(gCharts[0])!=favorite,"the favourite button did nothing");
+    click(420,320);require(isFavoriteChart(gCharts[0])==favorite,"the favourite button did not toggle back");
+    gResultFade.start(ResultFade::Clock::now());gResultReplaySaved={};
+    click(320,320);require(!gResultReplaySaved[1],"a click during the fade reached the skin");
+    resetResultFade();
+    applyBeatorajaResultSkin({},false);
+    KillTimer(gWindow,ID_SKIN_ANIMATION);
+    gShowingResult=false;gManualAvailable=false;gCharts[0]=savedChart;gActiveChartIndex=savedIndex;
+    gPlayRecordsFile=savedRecords;gCompositionEnabled=composition;gWindowWidth=windowWidth;gWindowHeight=windowHeight;
+}
 void verifyDeferredBgaVideo(const std::filesystem::path& fixtures,const std::filesystem::path& output) {
     const auto dir=output/L"bga-load-perf";
     std::filesystem::create_directories(dir);
@@ -1126,7 +1187,7 @@ int wmain(int argc,wchar_t** argv) {
         for(int i=0;i<5;++i){require(applySkinFile(external,false),"Repeated apply failed");drawBrowseScreen(gBackBufferDc);clearSkinSelection(false);}
         require(GetGuiResources(GetCurrentProcess(),GR_GDIOBJECTS)<=handles+2,"Repeated apply leaked GDI objects");
         SendMessageW(settings,WM_CLOSE,0,0);verifyImagePipeline(fixtures/L"hud-images.semaskin",output);verifySelectShortcuts(output);
-        verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);verifyLr2SelectWork(output);verifyBeatorajaResultGpu(output);
+        verifyLr2Play(output);verifyLr2Decide(output);verifyLr2Result(output);verifyLr2SelectWork(output);verifyBeatorajaResultGpu(output);verifyBeatorajaResultHost(output);
         verifyDeferredBgaVideo(fixtures,output);
         DestroyWindow(gWindow);gWindow=nullptr;
         std::cout<<"Skin application checks: "<<checks<<"; RmlUi/native controls, persistence, CPU cache, live GPU overlay and recovery\n";

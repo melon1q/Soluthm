@@ -980,7 +980,9 @@ struct SkinRenderer::Impl {
                 }
                 if(snapshot&&e.lua&&e.lua->value&&layer.luaVisible){
                     const auto& value=layer.luaTextValue?*layer.luaTextValue:layer.luaValue;
-                    if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
+                    // Integer.MIN_VALUE is beatoraja's "no value": nothing is drawn.
+                    if(const auto* n=std::get_if<std::int64_t>(&value);n&&*n==INT32_MIN)scratch.clear();
+                    else if((e.kind==ElementKind::Number&&(std::holds_alternative<std::int64_t>(value)||std::holds_alternative<double>(value)))||
                        (e.kind==ElementKind::Text&&std::holds_alternative<std::string>(value)))
                         SkinBindingResolver::formatValue(e,value,scratch);
                 }
@@ -1475,7 +1477,7 @@ std::string_view SkinRenderer::displayText(std::string_view id) const noexcept {
 }
 bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipForeground) const noexcept {
     HUD_SCOPE(SkinDraw);
-    if(impl_&&impl_->screen==ScreenKind::Select)impl_->selectControls.clear();
+    if(impl_&&!foregroundOnly)impl_->selectControls.clear(); // a foreground pass adds to the frame's own
     if(!impl_||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
     const auto size=impl_->target->GetSize();
     if(width>size.width||height>size.height)return false;
@@ -1710,7 +1712,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const auto local=as==1&&ar==0?translation:D2D1::Matrix3x2F::Scale(float(as),float(as),pivot)*
             D2D1::Matrix3x2F::Rotation(float(std::remainder(ar,360.0)),pivot)*translation;
         const auto transform=local*base;
-        if(impl_->screen==ScreenKind::Select&&imported&&(imported->selectBarClickable||imported->selectSearch||
+        if((impl_->screen==ScreenKind::Select||impl_->screen==ScreenKind::Result)&&imported&&(imported->selectBarClickable||imported->selectSearch||
            imported->selectSlider||imported->selectButton||imported->selectAction)){
             auto inverse=transform*old;
             if(D2D1InvertMatrix(&inverse)){
@@ -1895,7 +1897,7 @@ std::optional<BeatorajaSelectControl> SkinRenderer::beatorajaSelectControlAt(flo
 }
 
 std::array<std::optional<double>,3> SkinRenderer::activateBeatorajaSelect(int callback,int direction,const SkinDataSnapshot& snapshot) noexcept {
-    if(!impl_||!impl_->lua||impl_->screen!=ScreenKind::Select||snapshot.screen()!=ScreenKind::Select)return {};
+    if(!impl_||!impl_->lua||(impl_->screen!=ScreenKind::Select&&impl_->screen!=ScreenKind::Result)||snapshot.screen()!=impl_->screen)return {};
     impl_->lua->beginFrame(&snapshot,std::max(0.,impl_->animNow()-impl_->luaSceneStart),impl_->beatorajaTimerAges);
     const auto writes=impl_->lua->activate(callback,direction);
     impl_->lua->endFrame();

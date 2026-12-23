@@ -180,6 +180,13 @@ struct SkinApplication::Impl {
     bool gpuFailed{},gpuEntered{},cpuFailed{};
     std::array<bool,6> entered{};
     std::optional<ScreenKind> scene;
+    // The renderer whose buttons are on screen. A result can also be drawn through GDI, by its own renderer.
+    SkinRenderer* controls() noexcept {
+        if(gpuEntered&&!gpuFailed)return &gpu;
+        const auto result=static_cast<std::size_t>(ScreenKind::Result);
+        if(scene==ScreenKind::Result&&entered[result]&&!cpuFailed)return renderers[result].get();
+        return gpuFailed?nullptr:&gpu;
+    }
     using Clock = std::chrono::steady_clock;
     Clock::time_point beatorajaPausedAt{};
     Clock::duration beatorajaPausedTotal{};
@@ -530,6 +537,7 @@ bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind
             if(!impl_->entered[index]||(!overlay&&impl_->scene!=screen))enterScreen(screen);
             if(inheritGpuScene){renderer.inheritSceneTime(impl_->gpu);impl_->gpuEntered=true;}
             renderer.setGearState(impl_->gear);
+            renderer.setPointer(impl_->pointerX,impl_->pointerY);
             renderer.setBeatorajaTimerAges(impl_->beatorajaAges());
             renderer.setJudgementRainbow(impl_->judgementRainbow);
             renderer.setJudgementOffset(impl_->judgementOffset);
@@ -615,10 +623,11 @@ bool SkinApplication::drawGpuResult(int width,int height) const noexcept {
     return drawn;
 }
 std::optional<BeatorajaSelectControl> SkinApplication::beatorajaSelectControlAt(float x,float y) const noexcept {
-    return impl_&&!impl_->gpuFailed?impl_->gpu.beatorajaSelectControlAt(x,y):std::nullopt;
+    const auto* renderer=impl_?impl_->controls():nullptr;
+    return renderer?renderer->beatorajaSelectControlAt(x,y):std::nullopt;
 }
 std::array<std::optional<double>,3> SkinApplication::activateBeatorajaSelect(int callback,int direction,const SkinDataSnapshot& snapshot) noexcept {
-    return impl_&&!impl_->gpuFailed?impl_->gpu.activateBeatorajaSelect(callback,direction,snapshot):
-        std::array<std::optional<double>,3>{};
+    auto* renderer=impl_?impl_->controls():nullptr;
+    return renderer?renderer->activateBeatorajaSelect(callback,direction,snapshot):std::array<std::optional<double>,3>{};
 }
 }

@@ -300,7 +300,7 @@ void validate(SkinPackage& p,const Limits& l) {
             if(e.kind!=ElementKind::Image&&e.kind!=ElementKind::Sprite&&e.kind!=ElementKind::Text&&e.kind!=ElementKind::Number&&e.kind!=ElementKind::Box)fail(ErrorCode::InvalidScreen,e.id,"Unknown element kind");
             if(e.kind==ElementKind::Box) {
                 const bool selectArtwork=p.beatoraja&&e.beatoraja&&e.beatoraja->fill==3&&
-                    ((kind==ScreenKind::Select&&(e.boxMode=="backbmp"||e.boxMode=="banner"))||(kind==ScreenKind::Play&&e.boxMode=="backbmp"));
+                    ((kind==ScreenKind::Select&&(e.boxMode=="backbmp"||e.boxMode=="banner"))||((kind==ScreenKind::Play||kind==ScreenKind::Result)&&e.boxMode=="backbmp"));
                 const bool movie=p.beatoraja&&e.beatoraja&&e.beatoraja->fill==3&&!e.beatoraja->video.empty()&&e.boxMode=="movie";
                 if(!selectArtwork&&!movie&&e.boxMode!="solid"&&e.boxMode!="title"&&e.boxMode!="bga"&&e.boxMode!="hybrid")
                     fail(ErrorCode::InvalidScreen,e.id,"Invalid box mode");

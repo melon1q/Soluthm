@@ -13,6 +13,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     if(lr2SelectInputLocked(message))return 0;
     if(message==WM_SETCURSOR&&lr2SelectSetCursor(lParam))return TRUE;
     if(lr2SelectInput(window,message,wParam,lParam))return 0;
+    if(beatorajaResultInput(window,message,wParam,lParam))return 0;
 #endif
     switch (message) {
     case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:

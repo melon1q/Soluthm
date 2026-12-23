@@ -323,8 +323,8 @@ bool showLr2CourseResult() {
  if(!gCourse.active()||gCourse.continues()||gCourse.aborted()||gCourse.totals().noteCount==0)return false;
  if(beatorajaSkinFile(gLr2CourseResultFile)) {
   // beatoraja course result skin: the normal result screen stays underneath, so keys and leaving work as there.
-  if(!enterBeatorajaCourseResultSkin())return false;
-  gCourseResultShown=true;
+  gCourseResultShown=true; // the values the skin is built and drawn with are the course's from here on
+  if(!enterBeatorajaCourseResultSkin()){gCourseResultShown=false;return false;}
   gLr2ResultScene.reset();
   resetResultFade();
   ShowWindow(gResultNext,SW_HIDE);

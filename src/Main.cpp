@@ -19,6 +19,7 @@
 #include "skin/beatoraja/BeatorajaSkin.h"
 void emitSoluthmSkinEvent(std::string_view event);
 void enterBeatorajaResultSkin();
+void showBeatorajaResultSkin();
 bool enterBeatorajaCourseResultSkin();
 bool beatorajaResultSkinActive();
 void setBeatorajaSkinTimer(int id,bool enabled,bool restart=false);
@@ -408,6 +409,9 @@ struct ReplayLight {bool down{};double until{};wchar_t direction{};};
 std::array<ReplayLight,bms::maxLanes> gReplayLights{};
 bms::ReplayRecorder gReplayRecorder;
 bms::ReplayStore gReplayStore;
+bms::ReplaySlots gResultReplayKept{},gResultReplaySaved{}; // the result's chart: slots it has, and those this play was saved to
+std::size_t gResultRankingOffset{}; // first ranking row the result shows, and whether the player moved it
+bool gResultRankingScrolled{};
 bms::ScreenshotWriter gScreenshot; // F6
 // While a recorded step runs, the playhead and judge time it was recorded with stand in for the clock.
 std::optional<bms::ReplayEvent> gReplayClock;
@@ -2572,7 +2576,7 @@ std::optional<bms::ReplayData> saveReplayOfPlay(const bms::Chart& chart, bool cl
     data.lr2Judgement = playUsesLr2Judgement();
     data.events = gReplayRecorder.events();
     gReplayRecorder.reset(false);
-    gManualAvailable=replayStore().saveFinished(data);
+    gManualAvailable=replayStore().saveFinished(data,&gResultReplaySaved);
     if (!gManualAvailable) OutputDebugStringW(L"Soluthm: could not save the replay\n");
     return data;
 }
@@ -6388,6 +6392,7 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
 #include "SettingsSearch.inl"
 #include "SongMemoHost.inl"
 std::filesystem::path screenshotDestination(const SYSTEMTIME& now);
+#include "BeatorajaResultHost.inl"
 #include "PlayerWindow.inl"
 
 } // namespace
@@ -6431,6 +6436,8 @@ bool skinOwnsJudgement(){return skinOwnsHud()&&gSkinApplication.ownsJudgement();
 // gauge graph baked from the play's gauge history with the skin's colours.
 struct BeatorajaResultBest {bool played{};int lamp{};std::optional<int> exScore,maxCombo,missCount;};
 BeatorajaResultBest gBeatorajaResultBest;
+struct BeatorajaResultArtwork {bool stageFile{},backBmp{};} gBeatorajaResultArtwork; // options 190/191 and 194/195
+void fillBeatorajaArtwork(soluthm::skin::SkinApplication& skin,const bms::Chart* chart,soluthm::skin::ScreenKind screen);
 soluthm::skin::BeatorajaGraphImage gBeatorajaResultGauge;
 std::shared_ptr<const soluthm::skin::BeatorajaTimingDistribution> gBeatorajaResultTiming;
 // The finished play's timing errors, turned to beatoraja's direction (early positive).
@@ -6478,14 +6485,15 @@ bool enterBeatorajaCourseResultSkin() {
     gBeatorajaResultBest={};
     gBeatorajaResultBest.played=record.played>0;
     if(record.cleared>0&&record.bestEx<=2LL*totals.noteCount)gBeatorajaResultBest.exScore=record.bestEx;
+    gBeatorajaResultArtwork={};
+    rebuildBeatorajaResultSkin(true);
     gBeatorajaCourseResultSkin.enterScreen(soluthm::skin::ScreenKind::Result);
     if(gBeatorajaCourseResultSkin.animating()&&IsWindow(gWindow))SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
     return true;
 }
 void enterBeatorajaResultSkin() {
-    // A skin may build its ranking parts only for a signed-in player, so signing in or out rebuilds it.
-    if(gBeatorajaResultSkin.active()&&gBeatorajaResultBuiltOnline!=!gIrSessionToken.empty())
-        applyBeatorajaResultSkin(std::filesystem::path(gBeatorajaResultSource),false);
+    gResultReplayKept=gResultReplaySaved={};
+    gResultRankingOffset=0;gResultRankingScrolled=false;
     if(gBeatorajaResultSkin.active()){
         // Runs before savePlayRecord, so the record still holds the best before this play.
         gBeatorajaResultBest={};
@@ -6505,6 +6513,17 @@ void enterBeatorajaResultSkin() {
                 beatorajaGaugeType(shownGaugeMode()),colors,++revision);
         gBeatorajaResultTiming=beatorajaResultTiming(++revision);
     }
+}
+// The skin of the finished play: built from its values where the skin asks for them, with the chart's images.
+void showBeatorajaResultSkin() {
+    if(!gBeatorajaResultSkin.active())return;
+    const auto* chart=gActiveChartIndex>=0&&gActiveChartIndex<static_cast<int>(gCharts.size())?&gCharts[static_cast<std::size_t>(gActiveChartIndex)]:nullptr;
+    if(chart)gResultReplayKept=replayStore().availableSlots(chartRecordId(*chart).key);
+    std::error_code error;
+    gBeatorajaResultArtwork={chart&&!chart->titleImage.empty()&&std::filesystem::is_regular_file(chart->titleImage,error),
+        chart&&!chart->finishImage.empty()&&chart->finishImage!=chart->titleImage&&std::filesystem::is_regular_file(chart->finishImage,error)};
+    rebuildBeatorajaResultSkin(false);
+    fillBeatorajaArtwork(gBeatorajaResultSkin,chart,soluthm::skin::ScreenKind::Result);
     enterBeatorajaResultSkinScreen();
 }
 void emitSoluthmSkinEvent(std::string_view event) {
@@ -6720,20 +6739,24 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
 void captureBeatorajaPlayArtwork(const bms::Chart& chart) {
     if(!gPlayArtworkStale)return;
     gPlayArtworkStale=false;
+    fillBeatorajaArtwork(gSkinApplication,&chart,soluthm::skin::ScreenKind::Play);
+}
+// The same two images on any screen, clear without a file.
+void fillBeatorajaArtwork(soluthm::skin::SkinApplication& skin,const bms::Chart* chart,soluthm::skin::ScreenKind screen) {
     const std::uint32_t clear=0;
     std::error_code error;
-    if(gSkinApplication.hasBox("title")){
-        const auto& pixels=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error)?
-            gSkinTitleBackdrop.render(&chart,2,{},0,100,640,480,0):std::vector<uint32_t>{};
-        if(pixels.size()==640u*480u)gSkinApplication.updateBox("title",pixels.data(),640,480);
-        else gSkinApplication.updateBox("title",&clear,1,1);
+    if(skin.hasBox("title",screen)){
+        const auto& pixels=chart&&!chart->titleImage.empty()&&std::filesystem::is_regular_file(chart->titleImage,error)?
+            gSkinTitleBackdrop.render(chart,2,{},0,100,640,480,0):std::vector<uint32_t>{};
+        if(pixels.size()==640u*480u)skin.updateBox("title",pixels.data(),640,480,screen);
+        else skin.updateBox("title",&clear,1,1,screen);
         gSkinTitleRevision=0; // the music select restores its own image
     }
-    if(gSkinApplication.hasBox("backbmp")){
+    if(skin.hasBox("backbmp",screen)){
         TurntableImage image;
-        bool available=!chart.finishImage.empty()&&chart.finishImage!=chart.titleImage&&std::filesystem::is_regular_file(chart.finishImage,error);
-        if(available){Gdiplus::Bitmap bitmap(chart.finishImage.c_str());available=loadRasterBitmap(bitmap,image,0,0,true);}
-        gSkinApplication.updateBox("backbmp",available?image.pixels():&clear,available?image.width():1,available?image.height():1);
+        bool available=chart&&!chart->finishImage.empty()&&chart->finishImage!=chart->titleImage&&std::filesystem::is_regular_file(chart->finishImage,error);
+        if(available){Gdiplus::Bitmap bitmap(chart->finishImage.c_str());available=loadRasterBitmap(bitmap,image,0,0,true);}
+        skin.updateBox("backbmp",available?image.pixels():&clear,available?image.width():1,available?image.height():1,screen);
     }
 }
 // Notes by kind (350-354): normal, long, scratch, long scratch, mines. Counted once per chart.
@@ -6905,6 +6928,22 @@ void captureBmzDailyStats(soluthm::skin::SkinDataProvider& provider) {
     }
     for(std::size_t slot=0;slot<titles.size();++slot)provider.setBeatorajaHostText(1950+static_cast<int>(slot),titles[slot]);
 }
+// The ranking as the result shows it: from the row the player scrolled to, or the opening row of a new answer.
+std::shared_ptr<const soluthm::skin::IrRankingView> resultRankingView() {
+    static std::shared_ptr<const soluthm::skin::IrRankingView> from,shown;
+    const auto view=irSkinView();
+    if(from!=view){
+        from=view;shown=view;
+        if(!gResultRankingScrolled)gResultRankingOffset=view->openingOffset();
+    }
+    // An empty answer on the way (a refresh) keeps the player's place for the next one.
+    const auto offset=std::min(gResultRankingOffset,view->rowCount?view->rowCount-1:std::size_t{});
+    if(shown->offset!=offset){
+        auto moved=std::make_shared<soluthm::skin::IrRankingView>(*view);
+        moved->offset=offset;shown=std::move(moved);
+    }
+    return shown;
+}
 bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     HUD_SCOPE(Snapshot);
     if(GetCurrentThreadId()!=gSkinDataOwnerThread)return false;
@@ -6920,8 +6959,14 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
     // The lane option on every screen: beatoraja 42/43 (0..9) and BMZ's arrange index 344/345 (same cells; BMZ's
     // F-RANDOM 10 and MF-RANDOM 11 are not Soluthm options). A replay shows the option it was played with.
     if(screen!=ScreenKind::Select){
-        const int laneOption=gReplay?gReplay->laneOption:static_cast<int>(gLaneOption);
-        const int laneOption2P=gReplay?gReplay->laneOption2P:static_cast<int>(gLaneOption2P);
+        // The result names what was played: a course or a retry can differ from the setting.
+        const bool result=screen==ScreenKind::Result;
+        const int laneOption=result?static_cast<int>(gPlayLaneOption):gReplay?gReplay->laneOption:static_cast<int>(gLaneOption);
+        const int laneOption2P=result?static_cast<int>(gPlayLaneOption2P):gReplay?gReplay->laneOption2P:static_cast<int>(gLaneOption2P);
+        provider.setBeatorajaSelectEventIndex(40,beatorajaGaugeType(shownGaugeMode()));
+        provider.setBeatorajaSelectEventIndex(54,gPlayDpOption==bms::DpOption::Ghost?0:static_cast<int>(gPlayDpOption));
+        if(result&&gActiveChartIndex>=0&&gActiveChartIndex<int(gCharts.size()))
+            provider.setBeatorajaSelectEventIndex(90,isIgnoredChart(gCharts[gActiveChartIndex])?2:isFavoriteChart(gCharts[gActiveChartIndex])?1:0);
         for(const auto [ids,option]:{std::pair{std::pair{42,344},laneOption},std::pair{std::pair{43,345},laneOption2P}}){
             const int cell=bms::beatorajaLaneOptionCell(bms::laneOptionFromInt(option));
             provider.setBeatorajaSelectEventIndex(ids.first,cell);provider.setBeatorajaSelectEventIndex(ids.second,cell);
@@ -7148,6 +7193,11 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 const auto& [mainBpm,minBpm,maxBpm]=chartTempoSummary(chart);
                 provider.set(BindingId::PlayMinBpm,static_cast<std::int64_t>(std::clamp(minBpm,0.0,double(INT32_MAX))));
                 provider.set(BindingId::PlayMaxBpm,static_cast<std::int64_t>(std::clamp(maxBpm,0.0,double(INT32_MAX))));
+                provider.setBeatorajaHostNumber(92,static_cast<std::int64_t>(std::clamp(mainBpm,0.0,double(INT32_MAX))));
+                const auto length=static_cast<std::int64_t>(std::clamp(chart.durationSeconds,0.,1e6));
+                provider.setBeatorajaHostNumber(1163,length/60);
+                provider.setBeatorajaHostNumber(1164,length%60);
+                provider.setBeatorajaHostNumber(154,beatorajaNextRankDiff(static_cast<int>(ex),static_cast<int>(notes*2)));
                 if(courseResult){
                     provider.setWide(BindingId::SongTitle,gCourse.course().name);provider.setWide(BindingId::SongSubtitle,L"");
                     provider.setWide(BindingId::SongFullTitle,gCourse.course().name);
@@ -7158,18 +7208,35 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 }
                 provider.setWide(BindingId::SongSubartist,chart.subartist);
                 provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
-                provider.setInternetRanking(courseResult?nullptr:irSkinView());
+                const auto ranking=courseResult?nullptr:resultRankingView();
+                provider.setBeatorajaRate(BeatorajaRate::RankingPosition,ranking&&ranking->rowCount?double(ranking->offset)/double(ranking->rowCount):0.);
+                provider.setInternetRanking(ranking);
                 BeatorajaPlayState state;if(gCourse.active()){state.courseStage=int(gCourse.stage());state.courseFinal=gCourse.finalStage();}
                 // Beatoraja ranks by EX ratio in ninths: AAA >= 8/9 ... E >= 2/9, else F.
                 const int ninths=notes>0?static_cast<int>(std::floor(ex*9.0/(notes*2.0)+1e-9)):0;
                 state.resultRank=std::clamp(8-ninths,0,7);
+                state.playRank=state.resultRank;
                 state.resultCleared=cleared;
+                // The chart that was played (a course: its last one), as on the play screen.
+                state.keyMode=beatorajaKeyMode(chart.mode);
+                state.judgeRank=std::clamp(chart.rank,0,4);
+                state.longNotes=chart.catalogSummary.hasLongNotes;
+                state.bpmChange=maxBpm-minBpm>1e-6;
+                state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
+                state.stageFile=gBeatorajaResultArtwork.stageFile;state.backBmp=gBeatorajaResultArtwork.backBmp;
+                state.gauge=gGrooveGauge.value();state.border=gGrooveGauge.chartBorder();
+                for(std::size_t i=0;i<counts.size();++i)if(counts[i]>0)state.judgeExists|=1<<i;
+                if(!courseResult&&gResultScore.emptyPoorCount()>0)state.judgeExists|=1<<5; // beatoraja's MS
+                if(!courseResult){
+                    state.replay=gResultReplayKept[0];state.secondReplay=gResultReplayKept[1];
+                    state.thirdReplay=gResultReplayKept[2];state.fourthReplay=gResultReplayKept[3];
+                    for(std::size_t slot=0;slot<gResultReplaySaved.size();++slot)if(gResultReplaySaved[slot])state.replaySaved|=1u<<slot;
+                }
                 state.autoplay=gAutoplay;state.difficulty=chart.difficulty;
                 state.gaugeType=beatorajaGaugeType(shownGaugeMode());
                 state.ruleMode=playUsesLr2Judgement()?1:0;
                 state.floating=gGreenTarget>0;
                 state.selectHeld=gControls.held(bms::input::Button::Select);
-                provider.setBeatorajaPlay(state);
                 captureBeatorajaJudgeTotals(provider);
                 provider.set(BindingId::PlayDiffNextBorder,static_cast<std::int64_t>(bmzNextBorderDiff(int(ex),int(notes))));
                 // Best before this play and the difference (beatoraja hides these without a record).
@@ -7183,6 +7250,16 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 provider.set(BindingId::ResultTargetExScore,std::int64_t(target));
                 setRate({122,157},{123,158},target);
                 provider.set(BindingId::ResultDiffTarget,std::int64_t(ex)-target);
+                compareBeatorajaResult(state,{int(ex),int(combo),int(miss),int(notes*2),best.exScore,best.maxCombo,best.missCount,target});
+                if(courseResult)state.resultUpdated&=~6u,state.resultEqual&=~6u; // a course record keeps no combo or miss count
+                if(gAutoplay)state.resultUpdated=state.resultEqual=0; // nothing was scored
+                provider.setBeatorajaPlay(state);
+                {
+                    const double maxEx=notes*2.,score=maxEx>0?ex/maxEx:0,bestRate=maxEx>0?best.exScore.value_or(0)/maxEx:0,targetRate=maxEx>0?target/maxEx:0;
+                    for(const auto [slot,value]:{std::pair{BeatorajaRate::Score,score},std::pair{BeatorajaRate::ScoreNow,score},std::pair{BeatorajaRate::Best,bestRate},
+                        std::pair{BeatorajaRate::BestNow,bestRate},std::pair{BeatorajaRate::Target,targetRate},std::pair{BeatorajaRate::TargetNow,targetRate}})
+                        provider.setBeatorajaRate(slot,value);
+                }
                 if(best.played&&best.maxCombo){provider.set(BindingId::ResultBestMaxCombo,std::int64_t(*best.maxCombo));provider.set(BindingId::ResultDiffMaxCombo,combo-*best.maxCombo);}
                 if(best.missCount){provider.set(BindingId::ResultBestMissCount,std::int64_t(*best.missCount));provider.set(BindingId::ResultDiffMissCount,miss-*best.missCount);}
                 PlayRecord thisPlay;thisPlay.played=true;thisPlay.cleared=cleared;thisPlay.bestKnownClear=currentClearInfo(cleared);
