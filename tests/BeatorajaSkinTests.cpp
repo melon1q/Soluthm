@@ -921,6 +921,62 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
         const auto closed=selectPackage.lua->evaluate(panelVisible);
         selectPackage.lua->endFrame();
         check(closed==SkinValue{false},"side panel closes after a second click");
+        {
+            // Music select refs: rival and chart values, level graphs, the ranking slider and the options beside them.
+            write(root / L"selectrefs.luaskin", R"(
+                local state=require("main_state")
+                if not skin_config then return {type=5} end
+                return {
+                    source={{id=0,path="parts/frame-a.png"}},
+                    slider={{id="ranking",src=0,type=8,angle=2,range=100}},
+                    graph={{id="level",src=0,type=103}},
+                    value={{id="rival",src=0,digit=4,ref=271},
+                           {id="missing",value=function() return state.number(271) end},
+                           {id="folder",value=function() return state.number(300) end}},
+                    text={{id="name",ref=1},{id="hash",ref=1031}},
+                    destination={
+                        {id="ranking",dst={{w=10,h=20}}},
+                        {id="level",op={1177,-1008},dst={{w=10,h=20}}},
+                        {id="rival",dst={{w=40,h=20}}},
+                        {id="missing",dst={{w=40,h=20}}},
+                        {id="folder",dst={{w=40,h=20}}},
+                        {id="name",dst={{w=40,h=20}}},
+                        {id="hash",dst={{w=40,h=20}}}
+                    }
+                }
+            )");
+            const auto refsSkin=beatoraja::convert(root / L"selectrefs.luaskin",{},ScreenKind::Select);
+            check(bool(refsSkin.loaded),"select refs skin loads");
+            if(refsSkin.loaded){
+                const auto& refsPackage=*refsSkin.loaded.package;
+                const auto& refs=refsPackage.screens.at(ScreenKind::Select).elements;
+                check(refs.size()==7&&refs[0].beatoraja->selectSlider&&refs[0].beatoraja->ref==8&&refs[1].beatoraja->ref==103&&
+                    refs[1].beatoraja->conditions==std::vector<int>{1177,-1008}&&refs[2].beatoraja->selectNumber==271&&
+                    refs[5].beatoraja->selectText==1&&refs[6].beatoraja->selectText==1031,"rival, level, ranking and hash refs imported");
+                if(refs.size()==7){
+                    SkinDataProvider none;
+                    none.beginFrame(ScreenKind::Select);none.resetBeatorajaSelectRefs();none.endFrame();
+                    refsPackage.lua->beginFrame(&none.snapshot(),0,{});
+                    const auto missing=refsPackage.lua->evaluate(refs[3].lua->value);
+                    const auto folder=refsPackage.lua->evaluate(refs[4].lua->value);
+                    refsPackage.lua->endFrame();
+                    check(missing==SkinValue{std::int64_t(INT32_MIN)}&&folder==SkinValue{std::int64_t(0)},
+                        "a missing chart number is Integer.MIN_VALUE, a folder count 0");
+                }
+            }
+            BeatorajaPlayState state;
+            check(beatorajaOption(state,624)==true&&beatorajaOption(state,625)==false&&beatorajaOption(state,178)==true&&
+                beatorajaOption(state,1177)==false&&beatorajaOption(state,1008)==false&&beatorajaOption(state,1030)==false,"select options off");
+            state.rival=state.songRandom=state.bpmStop=state.tableSong=state.selectRandom=true;state.selectBar=5;
+            check(beatorajaOption(state,625)==true&&beatorajaOption(state,179)==true&&beatorajaOption(state,1177)==true&&
+                beatorajaOption(state,1008)==true&&beatorajaOption(state,1030)==true&&beatorajaOption(state,1)==false,"select options on");
+            state.courseOptions=beatorajaCourseOptions({L"grade_mirror",L"no_good",L"gauge_7k",L"cn"});
+            check(beatorajaOption(state,1002)==true&&beatorajaOption(state,1003)==true&&beatorajaOption(state,1006)==true&&
+                beatorajaOption(state,1012)==true&&beatorajaOption(state,1016)==true&&beatorajaOption(state,1007)==false,"course constraint options");
+            check(beatorajaLevelRate(0,6)==.5&&beatorajaLevelRate(4,60)==1.&&beatorajaLevelRate(22,5)==0.,"level graph rate");
+            check(beatorajaSelectTextSlot(200)>=0&&beatorajaSelectTextSlot(219)>=0&&
+                beatorajaRateSlot(109,false)==int(BeatorajaRate::LevelInsane),"target wheel ends and level graph slots");
+        }
 
         // Result skin (type 7): judgement-count refs, clear/fail options and screen routing.
         write(root / L"result.json", R"({

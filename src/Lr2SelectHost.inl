@@ -497,6 +497,19 @@ soluthm::skin::SkinApplication gBeatorajaSelectSkin;
 soluthm::skin::SkinDataProvider gBeatorajaSelectData;
 bool gBeatorajaSelectNeedsAnalysis{};
 bool gBeatorajaSelectFolderBars{};
+std::size_t gSelectRankingOffset{}; // first ranking row shown (slider 8); a new selection starts at the top
+
+std::shared_ptr<const soluthm::skin::IrRankingView> selectRankingView() {
+    static std::shared_ptr<const soluthm::skin::IrRankingView> from,shown;
+    const auto view=irSkinView();
+    if(from!=view)from=shown=view;
+    const auto offset=std::min(gSelectRankingOffset,view->rowCount?view->rowCount-1:std::size_t{});
+    if(shown->offset!=offset){
+        auto moved=std::make_shared<soluthm::skin::IrRankingView>(*view);
+        moved->offset=offset;shown=std::move(moved);
+    }
+    return shown;
+}
 
 int selectSkinFadeoutMilliseconds() {
     if(!gLr2SelectActive)return 0;
@@ -710,6 +723,7 @@ void captureBeatorajaSelectBars(int slots,int center,int selected,soluthm::skin:
         const auto& entry=cache.at(selected);
         state.selectBar=entry.bar.type;
         state.selectLamp=std::max(0,entry.bar.lamp);
+        state.selectRandom=bms::ui::isRandomSelectRow(entry.id);
         if(state.selectBar==1||state.selectBar==2){
             const auto& stats=beatorajaFolderStats(entry.id);
             selectedFolderLamps=stats.lamps;
@@ -747,7 +761,7 @@ void captureBeatorajaSelectBars(int slots,int center,int selected,soluthm::skin:
     gBeatorajaSelectData.setBeatorajaSelect(cache.list,scroll);
 }
 void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,
-    const bms::Chart* chart,bool needed,Lr2SelectClock::time_point selectedAt);
+    const bms::Chart* chart,bool needed,Lr2SelectClock::time_point selectedAt,soluthm::skin::BeatorajaPlayState& state);
 
 void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
     using R=soluthm::skin::BeatorajaRate;
@@ -781,8 +795,35 @@ void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
     for(int grade=0;grade<5;++grade){
         const int count=best.judgements?(*best.judgements)[static_cast<std::size_t>(grade)]:0;
         // 80-84 (Luxez-Flat score detail) are the same counts as 110-114.
-        if(best.judgements){data.setBeatorajaSelectNumber(110+grade,count);data.setBeatorajaSelectNumber(80+grade,count);}
+        if(best.judgements){
+            data.setBeatorajaSelectNumber(110+grade,count);data.setBeatorajaSelectNumber(80+grade,count);
+            if(notes>0)data.setBeatorajaSelectNumber(85+grade,count*100LL/notes); // 85-89 percent
+        }
         data.setBeatorajaRate(static_cast<R>(int(R::SelectPerfect)+grade),notes>0?double(count)/notes:0.);
+    }
+}
+
+// The rival is another local profile (F7 target "profile:<id>"): its name, its best on this chart (271 EX score,
+// 280-284 judgements, 285-289 percent, 371 lamp) and options 352-354, my best against it.
+void captureBeatorajaSelectRival(int index,int notes,soluthm::skin::BeatorajaPlayState& state) {
+    auto& data=gBeatorajaSelectData;
+    state.rival=!gRivalProfile.empty();
+    data.setBeatorajaSelectText(1,gRivalProfile);
+    data.setBeatorajaSelectEventIndex(371,-1);
+    const auto* record=state.rival&&index>=0?rivalRecordForChart(static_cast<std::size_t>(index)):nullptr;
+    if(!record)return;
+    data.setBeatorajaSelectNumber(371,beatorajaLamp(record));
+    data.setBeatorajaSelectEventIndex(371,beatorajaLamp(record));
+    const auto best=lr2SelectRecord(record,notes);
+    if(best.exScore){
+        data.setBeatorajaSelectNumber(271,*best.exScore);
+        const int mine=lr2SelectRecord(playRecordForChart(static_cast<std::size_t>(index)),notes).exScore.value_or(0);
+        state.targetSide=(mine>*best.exScore)-(mine<*best.exScore);
+    }
+    if(best.judgements)for(int grade=0;grade<5;++grade){
+        const long long count=(*best.judgements)[static_cast<std::size_t>(grade)];
+        data.setBeatorajaSelectNumber(280+grade,count);
+        if(notes>0)data.setBeatorajaSelectNumber(285+grade,count*100/notes);
     }
 }
 
@@ -814,6 +855,9 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
         // ASSIST OPTION 301-307 (302 REGUL SPEED is CONSTANT above) and BMZ EXTRA MODE 350 EX NOTE (0-3),
         // 353 EX LONG NOTE (OFF, REMOVE, ADD LN / CN / HCN / ALL); see ExtraModes.h.
         std::pair{304,int(gLegacy)},std::pair{305,int(gMarkProcessedNotes)},std::pair{306,int(gBpmGuide)},std::pair{307,int(gNoMine)},
+        // 321-324, when each replay slot is kept (beatoraja's cells): a better score, always, fewer misses, a longer
+        // combo. Soluthm's slots are fixed, so these only show.
+        std::pair{321,1},std::pair{322,10},std::pair{323,3},std::pair{324,5},
         std::pair{301,int(gExpandJudge)},std::pair{303,int(gJudgeArea)},std::pair{350,gExtraNoteDepth},std::pair{353,gExtraLongNote}})
         data.setBeatorajaSelectEventIndex(id,value);
     const auto speed=static_cast<std::int64_t>(std::lround(gNoteSpeed*100));
@@ -848,10 +892,10 @@ void captureBeatorajaSelectOptions(soluthm::skin::BeatorajaPlayState& state) {
     soluthm::skin::lr2::SelectFrame labels;
     labels.targetKind=static_cast<int>(gTargetKind);
     data.setBeatorajaSelectText(3,labels.optionText(1));
-    // The target list as a wheel around the current target (Luxez-Flat PLAY OPTION): 201-209 above it, nearest
-    // last, and 210-218 below it, nearest first. The list wraps, as button 77 cycles through it, but stops
+    // The target list as a wheel around the current target (Luxez-Flat PLAY OPTION): 200-209 above it, nearest
+    // last, and 210-219 below it, nearest first. The list wraps, as button 77 cycles through it, but stops
     // before it would show the current target again; the rest stay blank.
-    for(int offset=1;offset<bms::targetKindCount&&offset<=9;++offset)
+    for(int offset=1;offset<bms::targetKindCount&&offset<=10;++offset)
         for(const int side:{-1,1}) {
             soluthm::skin::lr2::SelectFrame neighbour;
             neighbour.targetKind=((static_cast<int>(gTargetKind)+side*offset)%bms::targetKindCount+bms::targetKindCount)%bms::targetKindCount;
@@ -996,6 +1040,7 @@ Lr2SelectClock::time_point updateBeatorajaSelectTimers(int index,int row) {
     if(changed){
         selectedAt=now;
         previous={index,row};
+        gSelectRankingOffset=0;
     }
     const double remaining=gSongListScroll.target-gSongListScroll.positionAt(now);
     const bool moving=std::abs(remaining)>1e-3;
@@ -1054,7 +1099,19 @@ bool presentBeatorajaSelect(int width,int height) {
         const int rank=lr2BarRank(record,lr2RecordNotes(record,static_cast<std::size_t>(index)));
         state.playRank=rank>0?8-rank:-1; // LR2 1 F .. 8 AAA -> beatoraja 0 AAA .. 7 F
         captureBeatorajaSelectRecord(record,summary.judgementNotes);
+        captureBeatorajaSelectRival(index,summary.judgementNotes,state);
+        fillBeatorajaChartOptions(state,chart);
         auto& data=gBeatorajaSelectData;
+        const int level=lr2ChartLevel(chart);
+        if(level>=0)data.setBeatorajaSelectNumber(96,level);
+        const double levelRate=beatorajaLevelRate(state.keyMode,level);
+        for(int slot=0;slot<=5;++slot) // 103 any difficulty, 105-109 only the chart's own
+            data.setBeatorajaRate(static_cast<BeatorajaRate>(static_cast<int>(BeatorajaRate::Level)+slot),
+                !slot||chart.difficulty==slot?levelRate:0.);
+        // 400: the chart's own judge rank, #RANK or the percent of #DEFEXRANK / BMSON (read with the graphs).
+        data.setBeatorajaSelectNumber(400,std::clamp(chart.rank,0,4));
+        data.setBeatorajaSelectText(1030,chart.md5);
+        data.setBeatorajaSelectText(1031,chart.sha256);
         data.setBeatorajaSelectNumber(90,static_cast<int>(summary.maxBpm));
         data.setBeatorajaSelectNumber(91,static_cast<int>(summary.minBpm));
         data.setBeatorajaSelectNumber(92,static_cast<int>(chart.referenceBpm>0?chart.referenceBpm:chart.initialBpm));
@@ -1063,16 +1120,19 @@ bool presentBeatorajaSelect(int width,int height) {
         data.setBeatorajaSelectNumber(1163,seconds/60);
         data.setBeatorajaSelectNumber(1164,seconds%60);
         data.setBeatorajaSelectNumber(370,std::max(0,state.selectLamp));
+        data.setBeatorajaSelectEventIndex(370,std::max(0,state.selectLamp)); // the clear lamp as an image set
         data.setBeatorajaSelectEventIndex(90,isIgnoredChart(chart)?2:isFavoriteChart(chart)?1:0);
     } else {
         captureBeatorajaSelectRecord(nullptr,0);
+        captureBeatorajaSelectRival(-1,0,state);
+        for(int slot=0;slot<=5;++slot)
+            gBeatorajaSelectData.setBeatorajaRate(static_cast<BeatorajaRate>(static_cast<int>(BeatorajaRate::Level)+slot),0.);
+        if(state.selectRandom)state.selectPlayable=true;
         if(const auto* course=selectCourseAt(row)){
             const auto charts=bms::course::resolve(*course,gCourseLibrary);
             const auto constraints=bms::course::constraintsOf(*course);
             state.selectPlayable=!charts.empty()&&bms::course::ownedStages(charts)==charts.size()&&constraints.unsupported.empty();
-            using bms::course::LaneRule;
-            state.courseOptions=(constraints.grade?1u:0u)|(constraints.laneRule==LaneRule::Mirror?2u:0u)|
-                (constraints.laneRule==LaneRule::Random?4u:0u)|(constraints.noSpeed?8u:0u);
+            state.courseOptions=beatorajaCourseOptions(course->constraint);
             gBeatorajaSelectData.setWide(BindingId::SongTitle,course->name);
             gBeatorajaSelectData.setWide(BindingId::SongFullTitle,course->name);
             for(std::size_t i=0;i<std::min<std::size_t>(10,charts.size());++i){
@@ -1082,8 +1142,10 @@ bool presentBeatorajaSelect(int width,int height) {
             }
         }
     }
-    captureBeatorajaSelectAnalysis(gBeatorajaSelectData,selected,gBeatorajaSelectNeedsAnalysis,selectedAt);
-    gBeatorajaSelectData.setInternetRanking(irSkinView());
+    captureBeatorajaSelectAnalysis(gBeatorajaSelectData,selected,gBeatorajaSelectNeedsAnalysis,selectedAt,state);
+    const auto ranking=selectRankingView();
+    gBeatorajaSelectData.setBeatorajaRate(BeatorajaRate::RankingPosition,ranking->rowCount?double(ranking->offset)/double(ranking->rowCount):0.);
+    gBeatorajaSelectData.setInternetRanking(ranking);
     gBeatorajaSelectData.setBeatorajaPlay(state);
     if(!target||!gBeatorajaSelectSkin.prepareGpu(target,gBeatorajaSelectData.snapshot()))return false;
     gCompositionPresenter.setFrameOverlay(nullptr);
@@ -1143,7 +1205,9 @@ bool presentLr2Select(int width,int height) {
                 gBeatorajaSelectNeedsAnalysis=layout&&std::any_of(layout->elements.begin(),layout->elements.end(),[](const auto& element){
                     const auto& layer=element.beatoraja;
                     return layer&&(layer->kind==soluthm::skin::BeatorajaLayer::Kind::Distribution||
-                        (layer->selectNumber>=350&&layer->selectNumber<=354));
+                        soluthm::skin::beatorajaSelectLateNumber(layer->selectNumber)||layer->selectNumber==400||
+                        std::any_of(layer->conditions.begin(),layer->conditions.end(),
+                            [](int option){return std::abs(option)==178||std::abs(option)==179||std::abs(option)==1177;}));
                 });
                 gBeatorajaSelectFolderBars=layout&&std::any_of(layout->elements.begin(),layout->elements.end(),[](const auto& element){
                     return element.beatoraja&&element.beatoraja->kind==soluthm::skin::BeatorajaLayer::Kind::FolderLamps&&
@@ -1208,7 +1272,10 @@ bool presentLr2Select(int width,int height) {
 }
 
 void setSelectSliderValue(int slider,float value) {
-    if(slider==1) {
+    if(slider==8&&gBeatorajaSelectSkin.active()) {
+        // The ranking list; the very end would start it after its last row, so beatoraja ignores it.
+        if(value>=0&&value<1)gSelectRankingOffset=static_cast<std::size_t>(value*float(irSkinView()->rowCount));
+    } else if(slider==1) {
         const int count=ListView_GetItemCount(gList);
         if(count<=1)return;
         const int row=static_cast<int>(std::lround(double(value)*(count-1)));
@@ -1578,6 +1645,15 @@ void pressBeatorajaSelectButton(int id,bool forward) {
             gBeatorajaSelectMedia.openDocument=chart.path.parent_path();
             gBeatorajaSelectMedia.updateDocument(&chart,true);
         }
+        return;
+    }
+    case 211:case 212:{ // read the song's folder again, open it in Explorer
+        const int index=selectedIndex();
+        if(index<0||static_cast<std::size_t>(index)>=gCharts.size())return;
+        const auto folder=gCharts[static_cast<std::size_t>(index)].path.parent_path();
+        if(folder.empty())return;
+        if(id==212)ShellExecuteW(gWindow,L"open",folder.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        else {gSongPreview.clearCache();gBrowseAudioKey.clear();startLibraryValidation(folder);}
         return;
     }
     case 19:startSelectedReplay(bms::ReplaySlot::Best);return;

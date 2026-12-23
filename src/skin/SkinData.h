@@ -92,6 +92,10 @@ struct BeatorajaPlayState {
     // Select screen: the highlighted bar's type (BeatorajaSelectBar::type, -1 elsewhere) and its lamp (0..10).
     int selectBar=-1,selectLamp=-1,selectPanel{},selectReplaySlot=-1;
     unsigned courseOptions{};
+    // Select: the highlighted bar is a random select command (1030) and a rival is chosen (624/625).
+    bool selectRandom{},rival{};
+    // Every screen with a chart: it is in a difficulty table (1008), has #RANDOM (178/179) and STOPs (1177).
+    bool tableSong{},songRandom{},bpmStop{};
     bool stageFile{},backBmp{},banner{},secondReplay{},thirdReplay{},fourthReplay{},selectPlayable{},songDocument{};
     // Result screen: this play against the best before it, by option number from 330 (score, max combo, miss count,
     // -, -, score rank, target) and from 1330 for "the same"; the best's rank (0 AAA .. 7 F) and the target's; the
@@ -111,6 +115,10 @@ inline unsigned irOptionBits(const IrRankingView* ir) noexcept {
     return bits;
 }
 std::optional<bool> beatorajaOption(const BeatorajaPlayState&,int id) noexcept;
+// A course's constraint names as BeatorajaPlayState::courseOptions (bit 0 is option 1002).
+unsigned beatorajaCourseOptions(const std::vector<std::wstring>& constraints) noexcept;
+// Graphs 103 and 105-109: the level's share of beatoraja's highest level for the key mode; 0 for a mode it has none for.
+double beatorajaLevelRate(int keyMode,int level) noexcept;
 // Event indices the host fills on every screen, not just music select: LN mode 308, gauge 40, the lane option
 // (beatoraja 42/43, BMZ arrange 344/345), the DP option 54 and the chart's favourite mark 90.
 constexpr bool beatorajaEventOnEveryScreen(int ref) noexcept {
@@ -129,9 +137,18 @@ int beatorajaNextRankDiff(int ex,int maxEx) noexcept;
 // redraw every conditional layer. Index with beatorajaRateSlot; -1 means the type is not supported.
 enum class BeatorajaRate { MusicProgress, LoadProgress, Score, ScoreNow, BestNow, Best, TargetNow, Target, Cover1, Cover2,
     SelectPosition, MasterVolume, KeyVolume, BgmVolume, SelectCombo, SelectExScore, SelectPerfect, SelectGreat,
-    SelectGood, SelectBad, SelectPoor, SkinSelectScroll, RankingPosition, Count };
+    SelectGood, SelectBad, SelectPoor, SkinSelectScroll, RankingPosition,
+    Level, LevelBeginner, LevelNormal, LevelHyper, LevelAnother, LevelInsane, Count };
 int beatorajaRateSlot(int type,bool slider) noexcept;
 bool beatorajaSelectNumberRef(int ref) noexcept;
+// Of those, the ones a background read of the chart fills a moment after it is selected.
+constexpr bool beatorajaSelectLateNumber(int ref) noexcept {return (ref>=350&&ref<=354)||(ref>=360&&ref<=365);}
+// And those of the selected chart, its record or the rival's, which Lua reads as Integer.MIN_VALUE while there is none.
+// Player totals, settings and folder counts stay 0.
+constexpr bool beatorajaSelectChartNumber(int ref) noexcept {
+    return (ref>=71&&ref<=92)||ref==96||(ref>=110&&ref<=114)||ref==271||(ref>=280&&ref<=289)||ref==368||ref==371||ref==400||
+        ref==1163||ref==1164;
+}
 // BMZ select text "bmz_select_mode" has no ref; this internal ref carries the key mode filter name.
 inline constexpr int beatorajaBmzSelectModeText=20900;
 int beatorajaSelectTextSlot(int ref) noexcept;
@@ -231,7 +248,7 @@ private:
     std::shared_ptr<const BeatorajaRecentJudges> recent_;
     std::shared_ptr<const BeatorajaTimingDistribution> timing_;
     std::array<std::optional<std::int64_t>,1165> selectNumbers_{};
-    std::array<std::string,45> selectTexts_; // see beatorajaSelectTextSlot
+    std::array<std::string,50> selectTexts_; // see beatorajaSelectTextSlot
     std::array<std::optional<int>,401> selectEvents_{};
     std::array<std::optional<std::int64_t>,beatorajaHostNumbers> hostNumbers_{};
     std::array<std::string,beatorajaHostTexts> hostTexts_;

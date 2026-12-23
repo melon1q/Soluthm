@@ -1822,7 +1822,9 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 const int rateType=integer(def[L"type"],isSlider?0:101);
                 callbacks.value=callback(def[L"value"]);
                 const bool folderLamps=target==ScreenKind::Select&&!isSlider&&rateType==-1;
-                if(!folderLamps&&!callbacks.value&&(beatorajaRateSlot(rateType,isSlider)<0||(isSlider&&rateType==8&&target!=ScreenKind::Result))){
+                if(!folderLamps&&!callbacks.value&&(beatorajaRateSlot(rateType,isSlider)<0||
+                   (isSlider&&rateType==8&&target!=ScreenKind::Result&&target!=ScreenKind::Select)||
+                   (!isSlider&&(rateType==103||(rateType>=105&&rateType<=109))&&target!=ScreenKind::Select))){
                     note(std::string(isSlider?"slider":"graph")+" type "+std::to_string(rateType)+" is not supported");continue;
                 }
                 const auto sprite=atlas(def);
@@ -1836,7 +1838,7 @@ ConvertResult convert(const std::filesystem::path& file, Limits limits, ScreenKi
                 visual->direction=std::clamp(integer(def[L"angle"],isSlider?0:1),0,3);
                 visual->range=std::clamp(integer(def[L"range"]),-100000,100000);
                 visual->selectSlider=isSlider&&!callbacks.value&&visual->range!=0&&
-                    (target==ScreenKind::Select?rateType==1||rateType==7||(rateType>=17&&rateType<=19):target==ScreenKind::Result&&rateType==8)&&
+                    (target==ScreenKind::Select?rateType==1||rateType==7||rateType==8||(rateType>=17&&rateType<=19):target==ScreenKind::Result&&rateType==8)&&
                     (def[L"changeable"].type==T::Null||def[L"changeable"].boolean);
                 callbacks.spriteTimer=callback(def[L"timer"]);
                 e.kind=ElementKind::Box;

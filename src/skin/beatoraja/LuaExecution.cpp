@@ -827,8 +827,13 @@ return H
         if(name.empty()&&vm.rankingScreen()&&IrRankingView::isBeatorajaNumber(idArg(l))){
             lua_pushinteger(l,vm.rankingNumber(idArg(l)));return 1;
         }
-        if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select)
-            if(const auto value=vm.snapshot_->beatorajaSelectNumber(idArg(l))){lua_pushinteger(l,*value);return 1;}
+        if(name.empty()&&vm.snapshot_&&vm.screenKind()==ScreenKind::Select) {
+            const int id=idArg(l);
+            if(const auto value=vm.snapshot_->beatorajaSelectNumber(id)){lua_pushinteger(l,*value);return 1;}
+            // Without a value (no record, not a song) beatoraja answers Integer.MIN_VALUE and skins test for it
+            // (mz-select's number(71) < 0).
+            if(beatorajaSelectChartNumber(id)){lua_pushinteger(l,INT_MIN);return 1;}
+        }
         if(name.empty()&&vm.hostNumberRef(idArg(l))){
             lua_pushinteger(l,vm.snapshot_->beatorajaHostNumber(idArg(l)).value_or(0));return 1;
         }

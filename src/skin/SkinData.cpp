@@ -35,10 +35,10 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     else if(option==20500||option==20501)value=option==20500&&state.keyMode==16;
     else if(option==1921)value=state.selectHeld;
     else if(option==1901)value=state.floating;
-    else if(option>=1002&&option<=1017)value=(state.courseOptions>>(option-1002))&1;
+    else if(option>=1002&&option<=1017&&option!=1008)value=(state.courseOptions>>(option-1002))&1;
     else switch(option){
     // Select screen bar kind and lamp of the highlighted bar.
-    case 1:value=state.selectBar==1||state.selectBar==2||state.selectBar==5||state.selectBar==6;break;
+    case 1:value=!state.selectRandom&&(state.selectBar==1||state.selectBar==2||state.selectBar==5||state.selectBar==6);break;
     case 2:value=state.selectBar==0||state.selectBar==4;break;    // song (with or without the file)
     case 3:value=state.selectBar==3;break;                        // grade course
     case 5:value=state.selectPlayable;break;
@@ -75,15 +75,20 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     case 51:case 334:case 601:case 602:case 603:case 604:case 606:case 608:
         value=(state.irOptions>>(std::find(irStateOptions.begin(),irStateOptions.end(),option)-irStateOptions.begin()))&1;break;
     case 605:case 607:value=false;break;
-    // Result: this play against its target (352 won, 353 lost, 354 the same EX score).
+    // Result: this play against its target; music select: my best against the rival's (352 won, 353 lost, 354 the same EX score).
     case 352:value=state.targetSide==1;break;
     case 353:value=state.targetSide==-1;break;
     case 354:value=state.targetSide==0;break;
-    // Not provided by Soluthm: rival comparison (624 off, 625 on), random select bar (1030), 24KEY DOUBLE (1161).
     case 21:case 22:case 23:case 24:case 25:case 26:value=state.selectPanel==option-20;break;
-    case 624:value=true;break;
-    case 625:case 1030:
-    case 1161:value=false;break;
+    case 624:value=!state.rival;break;
+    case 625:value=state.rival;break;
+    case 1030:value=state.selectRandom;break;
+    // Not provided by Soluthm: random course bar (1031), 24KEY DOUBLE (1161).
+    case 1031:case 1161:value=false;break;
+    case 178:value=!state.songRandom;break;
+    case 179:value=state.songRandom;break;
+    case 1008:value=state.tableSong;break;
+    case 1177:value=state.bpmStop;break;
     case 1160:value=state.keyMode==16;break;
     case 80:value=!state.loaded;break;
     case 81:value=state.loaded;break;
@@ -143,6 +148,21 @@ std::optional<bool> beatorajaOption(const BeatorajaPlayState& state,int id) noex
     default:return {};
     }
     return negate?!value:value;
+}
+unsigned beatorajaCourseOptions(const std::vector<std::wstring>& constraints) noexcept {
+    constexpr std::pair<std::wstring_view,int> options[]{{L"grade",1002},{L"grade_mirror",1003},{L"grade_random",1004},
+        {L"no_speed",1005},{L"no_good",1006},{L"no_great",1007},{L"gauge_lr2",1010},{L"gauge_5k",1011},{L"gauge_7k",1012},
+        {L"gauge_9k",1013},{L"gauge_24k",1014},{L"ln",1015},{L"cn",1016},{L"hcn",1017}};
+    unsigned bits=0;
+    for(const auto& name:constraints)for(const auto& [text,option]:options)if(name==text){
+        bits|=1u<<(option-1002);
+        if(option==1003||option==1004)bits|=1u; // these are class courses too
+    }
+    return bits;
+}
+double beatorajaLevelRate(int keyMode,int level) noexcept {
+    const int highest=keyMode==1||keyMode==3?9:keyMode==0||keyMode==2?12:keyMode==4?50:keyMode==16?10:0;
+    return highest&&level>0?std::min(1.,double(level)/highest):0.;
 }
 void compareBeatorajaResult(BeatorajaPlayState& state,const BeatorajaResultComparison& play) noexcept {
     const auto rank=[&](int ex){return play.maxEx>0?std::clamp(8-static_cast<int>(ex*9LL/play.maxEx),0,7):7;};
@@ -410,6 +430,8 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
     switch(type){
     // beatoraja reads graph and slider types from one table, so a graph may show a volume (BMZ settings window).
     case 17:return int(R::MasterVolume);case 18:return int(R::KeyVolume);case 19:return int(R::BgmVolume);
+    case 103:return int(R::Level); // music select
+    case 105:case 106:case 107:case 108:case 109:return int(R::LevelBeginner)+type-105;
     case 101:return int(R::MusicProgress);case 102:return int(R::LoadProgress);
     case 110:return int(R::Score);case 111:return int(R::ScoreNow);case 112:return int(R::BestNow);case 113:return int(R::Best);
     case 114:return int(R::TargetNow);case 115:return int(R::Target);
@@ -421,9 +443,10 @@ int beatorajaRateSlot(int type,bool slider) noexcept {
 }
 bool beatorajaSelectNumberRef(int ref) noexcept {
     return (ref>=17&&ref<=19)||(ref>=27&&ref<=29)||(ref>=57&&ref<=59)||
-        (ref>=30&&ref<=37)||(ref>=45&&ref<=49)||(ref>=71&&ref<=84)||(ref>=360&&ref<=365)||ref==333||
+        (ref>=30&&ref<=37)||(ref>=45&&ref<=49)||(ref>=71&&ref<=89)||(ref>=360&&ref<=365)||ref==333||
         (ref>=90&&ref<=92)||(ref>=101&&ref<=106)||(ref>=110&&ref<=114)||
-        (ref>=320&&ref<=330)||(ref>=350&&ref<=354)||
+        (ref>=280&&ref<=289)||(ref>=320&&ref<=330)||(ref>=350&&ref<=354)||
+        ref==96||ref==271||ref==371||ref==400||
         ref==10||ref==12||ref==300||ref==310||ref==311||ref==312||ref==313||ref==368||ref==370||
         ref==1163||ref==1164;
 }
@@ -432,9 +455,10 @@ int beatorajaSelectTextSlot(int ref) noexcept {
     // Skin select (type 9): 50 skin name, 100-105 custom option names, 110-115 their values.
     if(ref>=100&&ref<=105)return 14+ref-100;
     if(ref>=110&&ref<=115)return 20+ref-110;
-    // Target list around the current target (text 3): 201-209 the 9th..1st previous, 210-218 the 1st..9th next.
+    // Target list around the current target (text 3): 200-209 the 10th..1st previous, 210-219 the 1st..10th next.
+    // 1 the rival's name, 1030/1031 the chart's MD5 and SHA-256.
     if(ref>=201&&ref<=218)return 27+ref-201;
-    switch(ref){case 3:return 10;case 30:return 11;case 1000:return 12;case 50:return 13;
+    switch(ref){case 200:return 45;case 219:return 46;case 1:return 47;case 1030:return 48;case 1031:return 49;case 3:return 10;case 30:return 11;case 1000:return 12;case 50:return 13;
     case beatorajaBmzSelectModeText:return 26;default:return -1;}
 }
 int beatorajaHostNumberSlot(int ref,ScreenKind screen) noexcept {

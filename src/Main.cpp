@@ -2852,6 +2852,14 @@ void captureBeatorajaTableTexts(soluthm::skin::SkinDataProvider& provider,const 
     provider.setBeatorajaHostText(1002,table.level);
     provider.setBeatorajaHostText(1003,table.name.empty()?table.level:table.name+L" "+table.level);
 }
+// Options 1008, 178/179 and 1177. A chart known only from the library's cache has neither its #RANDOM nor its
+// STOPs; music select reads them with the graphs (captureBeatorajaSelectAnalysis).
+void fillBeatorajaChartOptions(soluthm::skin::BeatorajaPlayState& state,const bms::Chart& chart) {
+    const auto& table=chartTableText(chart);
+    state.tableSong=!table.name.empty()||!table.level.empty();
+    state.songRandom=!chart.randomSelections.empty();
+    state.bpmStop=!chart.stops.empty();
+}
 #endif
 #include "CourseHost.inl"
 // The song list's filters: key mode (Tab, LR2 button 11), difficulty (LR2 button 10) and, inside a
@@ -6682,13 +6690,15 @@ const ChartTempoSummary& chartTempoSummary(const bms::Chart& chart) {
 
 namespace {
 void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,const bms::Chart* chart,
-    bool needed,Lr2SelectClock::time_point selectedAt) {
+    bool needed,Lr2SelectClock::time_point selectedAt,soluthm::skin::BeatorajaPlayState& state) {
     using soluthm::skin::BeatorajaGraphImage;
     struct Analysis {
         BeatorajaGraphImage notes,bpm;
         std::array<int,5> counts{};
         int mainBpm{};
         bms::NoteDensity density;
+        bool random{},stop{};
+        int judgePercent{}; // #DEFEXRANK or BMSON judge_rank, 0 without one
     };
     static std::future<Analysis> pending;
     static std::filesystem::path requested,complete;
@@ -6703,6 +6713,8 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
     provider.setBeatorajaGraph(3,available?result.bpm:BeatorajaGraphImage{});
     if(available){
         provider.setBeatorajaSelectNumber(92,result.mainBpm);
+        state.songRandom=result.random;state.bpmStop=result.stop;
+        if(result.judgePercent>0)provider.setBeatorajaSelectNumber(400,result.judgePercent);
         for(std::size_t i=0;i<result.counts.size();++i)
             provider.setBeatorajaSelectNumber(350+static_cast<int>(i),result.counts[i]);
         // 360-365: peak, end and average density, each as a whole part and two decimals.
@@ -6730,6 +6742,8 @@ void captureBeatorajaSelectAnalysis(soluthm::skin::SkinDataProvider& provider,co
             }
             data.counts[4]=static_cast<int>(chart.mines.size());
             data.density=bms::noteDensity(chart);
+            data.random=!chart.randomSelections.empty();data.stop=!chart.stops.empty();
+            data.judgePercent=chart.extendedRank>0?static_cast<int>(std::lround(std::min(chart.extendedRank,1e6))):0;
             return data;
         });
     }catch(...){complete=requested;result={};}
@@ -7048,6 +7062,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.loaded=gPlaying&&!gPlaybackLoad.preparing();
                 state.practice=gPracticeStandby; // beatoraja STATE_PRACTICE: the setup only, not a run
                 state.judgeRank=std::clamp(chart.rank,0,4); // beatoraja 180-184: the chart's #RANK, as on the select screen
+                fillBeatorajaChartOptions(state,chart);
                 {
                     const auto& tempos=chartTempoSummary(chart);
                     state.bpmChange=tempos.maxBpm-tempos.minBpm>1e-6;
@@ -7220,6 +7235,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 // The chart that was played (a course: its last one), as on the play screen.
                 state.keyMode=beatorajaKeyMode(chart.mode);
                 state.judgeRank=std::clamp(chart.rank,0,4);
+                fillBeatorajaChartOptions(state,chart);
                 state.longNotes=chart.catalogSummary.hasLongNotes;
                 state.bpmChange=maxBpm-minBpm>1e-6;
                 state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
