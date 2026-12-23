@@ -56,8 +56,8 @@ enum class BindingId : std::uint8_t {
     PlayerName,
     // BMZ ref 1978: EX score minus the next grade border over all notes (E 2/9 .. AAA 8/9, MAX); 0 at MAX.
     PlayDiffNextBorder,
-    // beatoraja 374/375 and 376/377: mean timing error of this play in ms (+ late) and its standard deviation,
-    // whole part and two decimals.
+    // beatoraja 374/375 and 376/377: mean timing error of this play in ms (+ early) and its standard deviation,
+    // whole part and two decimals (both signed).
     PlayTimingMean, PlayTimingMeanDecimal, PlayTimingDeviation, PlayTimingDeviationDecimal,
     // beatoraja 368 the chart's TOTAL, 20 frames per second, 27-29 how long Soluthm has been running.
     PlayChartTotal, PlayFps, AppUptimeHour, AppUptimeMinute, AppUptimeSecond,
@@ -136,7 +136,7 @@ struct BeatorajaGraphImage {
 };
 inline constexpr int beatorajaGraphSlots=5;
 // The latest 100 judged presses for the timing / hit-error visualizers: offsets in ms (early positive,
-// INT32_MIN empty), index of the newest, judge windows as early/late pairs PG, GR, GD, BD, PR.
+// INT32_MIN empty), index of the newest, judge windows as late/early pairs PG, GR, GD, BD, PR.
 struct BeatorajaRecentJudges {
     std::array<int,100> offsets;
     int index{};

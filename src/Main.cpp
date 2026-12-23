@@ -2186,13 +2186,14 @@ JudgementWindows currentJudgementWindows() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 // Recent presses for the beatoraja timing / hit-error visualizers; replaced (not edited) so snapshots stay valid.
 std::shared_ptr<const soluthm::skin::BeatorajaRecentJudges> gBeatorajaRecentJudges;
+// Judge windows in ms as late/early pairs PG, GR, GD, BD, PR. Early is positive, as in beatoraja.
 std::array<int,10> beatorajaJudgeArea() {
     const auto w=currentJudgementWindows();
     const auto ms=[](double v){return static_cast<int>(std::lround(v));};
     const int earlyPoor = playUsesLr2Judgement() ? ms(bms::lr2EmptyPoorMs) : ms(w.badMs*2);
     const int latePoor = playUsesLr2Judgement() ? 0 : ms(w.badMs);
     return {-ms(w.pGreatMs),ms(w.pGreatMs),-ms(w.greatMs),ms(w.greatMs),-ms(w.goodMs),ms(w.goodMs),
-        -ms(w.badMs),ms(w.badMs),-earlyPoor,latePoor};
+        -ms(w.badMs),ms(w.badMs),-latePoor,earlyPoor};
 }
 void pushBeatorajaRecentJudge(int offsetMs) {
     static std::uint64_t revision=0;
@@ -3527,9 +3528,13 @@ void captureBeatorajaJudgeTotals(soluthm::skin::SkinDataProvider& provider) {
     set(BindingId::PlayComboBreak,counts[3]+counts[4]);set(BindingId::PlayPoorMiss,counts[4]+emptyPoors);set(BindingId::PlayBadPoorMiss,counts[3]+counts[4]+emptyPoors);
     set(BindingId::PlayBeatorajaGauge,gGrooveGauge.value());
     const auto split=[&](BindingId whole,BindingId decimals,double value){
-        set(whole,std::trunc(value));set(decimals,std::floor(std::abs(value-std::trunc(value))*100+1e-6));
+        set(whole,std::trunc(value));
+        // The hundredths keep the sign: skins add both parts to tell FAST from SLOW.
+        const double hundredths=std::floor(std::abs(value-std::trunc(value))*100+1e-6);
+        set(decimals,value<0?-hundredths:hundredths);
     };
-    split(BindingId::PlayTimingMean,BindingId::PlayTimingMeanDecimal,gTimingStats.count?gTimingStats.mean():0.);
+    // Early is positive in beatoraja, late in TimingStats.
+    split(BindingId::PlayTimingMean,BindingId::PlayTimingMeanDecimal,gTimingStats.count?-gTimingStats.mean():0.);
     split(BindingId::PlayTimingDeviation,BindingId::PlayTimingDeviationDecimal,gTimingStats.count?gTimingStats.deviation():0.);
 }
 #endif
@@ -6434,8 +6439,6 @@ std::shared_ptr<const soluthm::skin::BeatorajaTimingDistribution> beatorajaResul
     static_assert(std::tuple_size_v<decltype(timing->counts)> ==std::tuple_size_v<decltype(gTimingStats.fine)>);
     std::reverse_copy(gTimingStats.fine.begin(),gTimingStats.fine.end(),timing->counts.begin());
     timing->area=beatorajaJudgeArea();
-    // The empty POOR window lies on the early side, which is positive here.
-    timing->area[8]=-std::exchange(timing->area[9],-timing->area[8]);
     timing->revision=revision;
     return timing;
 }

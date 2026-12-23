@@ -83,7 +83,7 @@ return {
 - `note.dst` 순서는 beatoraja와 같다. 7KEY는 건반 1~7 다음 스크래치, DP는 1P 건반·스크래치 다음 2P 건반·스크래치, 9KEY는 버튼 1~9이다. 개수가 키 모드와 다르면 노트 배치를 건너뛰고 경고를 남긴다.
 - 스킨 키 모드와 곡 키 모드가 다르면(예: 7KEY 스킨으로 5KEY 곡) 스킨 노트 배치 대신 엔진 기본 노트를 그린다.
 - `timingvisualizer`: 판정 범위 띠(PG~PR 색, 10ms 격자)와 최근 판정 100개의 오차선을 그린다. 이른 입력이 오른쪽이고, 최신 선이 가장 진하며, `drawDecay`면 오래된 선일수록 짧아진다.
-- `hiterrorvisualizer`: 최근 `windowLength`개 오차선(이른 입력이 왼쪽), `colorMode`의 판정별 색, 가운데 선, `emaMode` 1~3의 EMA 선·삼각형(`alpha`는 EMA 계수)을 따른다. 두 시각화 모두 JsonSkin 기본값을 쓰고, PR 범위는 BAD 범위의 이른 쪽 두 배로 둔다.
+- `hiterrorvisualizer`: 최근 `windowLength`개 오차선(이른 입력이 왼쪽), `colorMode`의 판정별 색, 가운데 선, `emaMode` 1~3의 EMA 선·삼각형(`alpha`는 EMA 계수)을 따른다. 두 시각화 모두 JsonSkin 기본값을 쓰고, PR 범위는 BAD 범위의 이른 쪽 두 배로 둔다(LR2 판정이면 이른 쪽 공POOR 범위). 2026-12-23 전에는 PR 띠의 좌우가 반대였다.
 - 노트와 마디·BPM·STOP·시간 마커 이미지의 `divx`·`divy`·`cycle` 스프라이트 애니메이션을 재생한다(최대 64프레임).
 - BGA `dst`가 여러 개면 그 사각형을 플레이 시각(초)에 맞춰 보간해 BGA 영역을 움직인다. `loop`가 있으면 그 시점부터 반복한다. 투명도는 `a`를 같은 방식으로 보간해 BGA 어둡기에 곱한다. 회전은 반영하지 않는다.
 - JSON 관용 처리: 주석, 끝 쉼표, 값 사이 쉼표 누락, 기본 `play5.json`의 `{{` 오타를 libGDX처럼 받아들인다.
@@ -99,7 +99,7 @@ return {
   - `judgegraph` type 0/1/2(노트·판정·FAST/SLOW 분포)를 결과 화면에서도 그린다. 재생 위치 선은 그리지 않는다.
   - `timingdistributiongraph`: 이번 플레이의 판정 오차를 1ms 단위로 세어 그린다(±149ms, 이른 입력이 오른쪽). 판정 범위 띠, 10ms 눈금, 평균 선(`drawAverage`), 평균 ± 표준편차 선(`drawDev`), 막대 순으로 겹친다. `width`, `lineWidth`, `graphColor`, `averageColor`, `devColor`, `PGColor`~`PRColor`를 따르고 기본값은 JsonSkin과 같다. 원본 클래스가 읽지 않는 `backTexOff`는 여기서도 무시한다. 오차는 노트를 친 입력만 세며, CN·HCN의 끝 판정과 LR2 판정에서 한 입력이 함께 BAD로 만든 앞 노트는 넣지 않는다. 한 칸이 1024개를 넘으면 높이를 줄여 그린다. 구현은 `src/skin/BeatorajaTimingDistribution.h`, 확인은 `SoluthmBeatorajaSkinTests`·`SoluthmSkinRenderTests`이며 게임 화면은 미확인이다.
 - IR 값은 아래 "인터넷 랭킹"을 따른다.
-- 점수율: 155/156 → 이번 플레이, 183/184 → 이번 플레이 전 최고(기록이 없으면 비움), 122/123과 157/158 → 타깃. 407 → 게이지 소수부, 350~354 → 종류별 노트 수, 368 → TOTAL, 372/373 → 평균 판정 오차(절댓값, ms 정수·소수 둘째 자리까지).
+- 점수율: 155/156 → 이번 플레이, 183/184 → 이번 플레이 전 최고(기록이 없으면 비움), 122/123과 157/158 → 타깃. 407 → 게이지 소수부, 350~354 → 종류별 노트 수, 368 → TOTAL, 372/373 → 평균 판정 오차(절댓값, ms 정수·소수 둘째 자리까지), 374/375 → 부호 있는 평균(이른 쪽이 +), 376/377 → 표준편차.
 
 ## 스킨 세부 설정
 - beatoraja 스킨의 `property`(커스텀 옵션), `filepath`(파일 고르기), `offset`(위치·크기·회전·투명도 보정)을 스킨 선택 화면에서 바꿀 수 있다. Soluthm 스킨 선택 화면, LR2 스킨 선택 스킨, beatoraja 스킨 선택 스킨 모두 같은 행을 보여 준다.
