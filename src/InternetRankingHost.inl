@@ -365,6 +365,8 @@ void irAcceptSession(const std::wstring& token, const bms::ir::SavedAccount& acc
     gDisplayPlayerNameStale = true; // a new IR user ID stands in for an empty player name
 }
 
+bool irSigningIn() { return gIrLogin.valid(); }
+
 // Signed in, signing in, or why not. Shared by the ranking window and the Player page.
 std::wstring irSessionText() {
     return !gIrSessionToken.empty() ? std::wstring(L"로그인되어 있습니다.") :

@@ -35,6 +35,7 @@ constexpr std::chrono::milliseconds frameTime{2};
 
 std::atomic<int> gLoadDifficulty=-1; // see setLoadDifficulty
 std::atomic<bool> gLoadOnline=false; // see setLoadOnline
+std::atomic<bool> gLoadReadOnline=false; // see loadReadOnline
 thread_local const SkinDataSnapshot* gLoadState=nullptr; // see LoadStateScope
 thread_local bool gLoadReadState=false; // see loadReadState
 struct LuaMemory {
@@ -817,6 +818,7 @@ return H
     static int option(lua_State* l) {
         const auto id=idArg(l);
         const auto& vm=(std::abs(id)>=900&&std::abs(id)<1000)||id==50||id==51?self(l):asked(l);
+        if(!vm.snapshot_&&(id==50||id==51))gLoadReadOnline=true;
         bool value=false;
         if(id>=900&&id<1000)value=vm.options_.contains(id);
         else if(id>-1000&&id<=-900)value=!vm.options_.contains(-id);
@@ -1159,7 +1161,8 @@ LuaSkinDocument executeSkin(const Limits& limits,const ReadLuaScript& read,
 }
 
 void setLoadDifficulty(int difficulty) noexcept {gLoadDifficulty=difficulty;}
-void setLoadOnline(bool online) noexcept {gLoadOnline=online;}
+void setLoadOnline(bool online) noexcept {gLoadOnline=online;gLoadReadOnline=false;}
+bool loadReadOnline() noexcept {return gLoadReadOnline;}
 LoadStateScope::LoadStateScope(const SkinDataSnapshot* state) noexcept {gLoadState=state;gLoadReadState=false;}
 LoadStateScope::~LoadStateScope() {gLoadState=nullptr;}
 bool loadReadState() noexcept {return gLoadReadState;}

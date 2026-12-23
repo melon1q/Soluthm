@@ -922,6 +922,25 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
         selectPackage.lua->endFrame();
         check(closed==SkinValue{false},"side panel closes after a second click");
         {
+            // Ranking rows a skin builds only for a signed-in player (Luxez-Flat's SCORE window).
+            write(root / L"selectonline.luaskin", R"(
+                local state=require("main_state")
+                if not skin_config then return {type=5} end
+                local skin={source={{id=0,path="parts/frame-a.png"}},value={{id="score",src=0,digit=4,ref=380}},
+                    destination={{id="score",dst={{w=40,h=20}}}}}
+                if state.option(51) then table.insert(skin.destination,{id="score",dst={{y=20,w=40,h=20}}}) end
+                return skin
+            )");
+            const auto rows=[&](bool online){
+                beatoraja::setLoadOnline(online);
+                const auto skin=beatoraja::convert(root / L"selectonline.luaskin",{},ScreenKind::Select);
+                const bool asked=beatoraja::loadReadOnline();
+                beatoraja::setLoadOnline(false);
+                return asked&&skin.loaded?skin.loaded.package->screens.at(ScreenKind::Select).elements.size():0;
+            };
+            check(rows(false)==1&&rows(true)==2&&!beatoraja::loadReadOnline(),"ranking rows follow the sign-in state and the skin is known to ask for it");
+        }
+        {
             // Music select refs: rival and chart values, level graphs, the ranking slider and the options beside them.
             write(root / L"selectrefs.luaskin", R"(
                 local state=require("main_state")

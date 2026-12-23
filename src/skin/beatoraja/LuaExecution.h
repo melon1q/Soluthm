@@ -85,6 +85,8 @@ void setLoadDifficulty(int difficulty) noexcept;
 // Whether main_state.option(50/51) reports a signed-in player while a skin is built: ModernChic builds its
 // ranking menu only then. Same use as setLoadDifficulty; false is the default.
 void setLoadOnline(bool online) noexcept;
+// Whether a skin asked for the sign-in state while it was built, since the last setLoadOnline.
+bool loadReadOnline() noexcept;
 // The state main_state answers with while a skin is built. beatoraja builds a result skin as the result opens, so a
 // skin may lay itself out by the score; null (the default) is a skin loaded before there is a play. UI thread only.
 class LoadStateScope {

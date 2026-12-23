@@ -497,6 +497,7 @@ soluthm::skin::SkinApplication gBeatorajaSelectSkin;
 soluthm::skin::SkinDataProvider gBeatorajaSelectData;
 bool gBeatorajaSelectNeedsAnalysis{};
 bool gBeatorajaSelectFolderBars{};
+bool gBeatorajaSelectBuiltOnline{},gBeatorajaSelectReadsOnline{}; // sign-in state the skin was built with, and whether it asked
 std::size_t gSelectRankingOffset{}; // first ranking row shown (slider 8); a new selection starts at the top
 
 std::shared_ptr<const soluthm::skin::IrRankingView> selectRankingView() {
@@ -1190,10 +1191,26 @@ bool presentLr2Select(int width,int height) {
     auto& started=gLr2SelectShownAt;
     if(started==Lr2SelectClock::time_point{})started=Lr2SelectClock::now();
     if(beatorajaSkinFile(file)) {
-        if(!gLr2SelectAttempted) {
+        // A skin may build its ranking rows only for a signed-in player (Luxez-Flat), and the saved account signs in
+        // after the first frame: build such a skin again then. Not while an expired session signs in again.
+        const bool online=!gIrSessionToken.empty();
+        const bool rebuild=gLr2SelectAttempted&&gBeatorajaSelectSkin.active()&&gBeatorajaSelectReadsOnline&&
+            gBeatorajaSelectBuiltOnline!=online&&(online||!irSigningIn())&&
+            gLr2SelectFadeAt==Lr2SelectClock::time_point{}&&!lr2SkinSelectShowing()&&!lr2KeyConfigShowing();
+        if(rebuild) {
+            gLr2SelectActive=false;
+            resetLr2SelectControls();
+            gCompositionPresenter.reset();
+        }
+        if(!gLr2SelectAttempted||rebuild) {
             gLr2SelectAttempted=true;
             gBeatorajaSelectSkin.clear();
-            if(const auto error=gBeatorajaSelectSkin.load(file,std::max(1,width),std::max(1,height),soluthm::skin::ScreenKind::Select)) {
+            gBeatorajaSelectBuiltOnline=online;
+            soluthm::skin::beatoraja::setLoadOnline(online);
+            const auto error=gBeatorajaSelectSkin.load(file,std::max(1,width),std::max(1,height),soluthm::skin::ScreenKind::Select);
+            gBeatorajaSelectReadsOnline=soluthm::skin::beatoraja::loadReadOnline();
+            soluthm::skin::beatoraja::setLoadOnline(false);
+            if(error) {
                 std::ofstream log(gSettingsFile.parent_path()/L"skin-render.log",std::ios::app);
                 log<<"beatoraja select: "<<error->path<<": "<<error->message<<'\n';
                 gBeatorajaSelectSkin.clear();

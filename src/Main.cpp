@@ -1028,6 +1028,7 @@ void irAutoSubmitResult(bool cleared, bool improved); // InternetRankingHost.inl
 std::wstring gIrSessionToken;
 // InternetRankingHost.inl: the ranking skins show for the chart on screen (never null).
 std::shared_ptr<const soluthm::skin::IrRankingView> irSkinView();
+bool irSigningIn();
 void irSkinInvalidate();
 bool openInternetRanking();
 // beatoraja's ranking request timers: begun (172), answered (173) and failed (174). On a result they mean

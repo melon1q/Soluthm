@@ -210,14 +210,19 @@ Soluthm IR에 로그인하면 선곡(선택이 0.6초 멈춘 채보)과 결과 �
 - 결과 화면에서 제출하기 전에는 179(내 순위)가 비어 있고, 기존 최고 기록의 순위는 182에 있다. F11 창에서 새로 고침이나 제출을 하거나 자동 제출이 성공하면 179가 채워진다.
 - Lua `main_state.number()`는 모르는 IR 값을 beatoraja처럼 `Integer.MIN_VALUE`로 답한다.
 - 결과 스킨은 로드할 때의 로그인 상태로 `option(51)`에 답한다(ModernChic은 이때만 IR 메뉴를 만든다). 로그인 상태가 바뀌면 다음 결과 화면에서 다시 읽는다.
+- 선곡 스킨도 로드할 때의 로그인 상태로 `option(50/51)`에 답한다. 로드 중에 이를 물어본 스킨(Luxez-Flat의 SCORE 창 순위 줄)은 로그인·로그아웃하면 선곡 화면에서 다시 읽으며, 이때 열어 둔 창은 닫힌다. 만료된 세션을 자동으로 다시 로그인하는 동안에는 다시 읽지 않는다.
 - 결과 화면의 랭킹 스크롤: `slider` type 8을 끌거나 마우스 휠을 돌리면 380~399·120~129의 시작 행이 바뀐다. 처음에는 beatoraja처럼 내 순위가 10위 밖이면 내 순위보다 4행 위부터 보여 준다(받은 행 안에 있을 때).
 - 선곡 화면의 랭킹 스크롤: `slider` type 8을 끌면 시작 행이 바뀐다. 다른 곡을 고르면 1위로 돌아간다. 마우스 휠은 곡 목록을 움직인다.
 - 서버는 상위 20명만 보내므로 20명이 차면 참가 인원·분포는 비운다. 한 번에 10행씩 보인다.
 - 지원하지 않는 것: IR 라이벌, 갱신까지 남은 시간(220), 코스 순위.
 
+## 확인 상태 (2026-12-23, 선곡 IR 순위 줄)
+
+기준 커밋 `0acc8fc`에 더한 변경: 선곡 스킨을 로그인 상태로 만들고, 로그인 상태가 바뀌면 다시 만든다. 근거는 `src/Lr2SelectHost.inl`(`presentLr2Select`)과 `src/skin/beatoraja/LuaExecution.cpp`(`loadReadOnline`)이다. Release 빌드와 `SoluthmBeatorajaSkinTests`, `SoluthmSkinRenderTests`가 통과했다. 실제 Luxez-Flat 파일을 임시 프로그램으로 실행해, 만든 순위 자료로 SCORE 창에 순위 요소가 51개(로그아웃으로 만들면 0개) 표시 대상이 되는 것을 확인했다. Lua 시간은 프레임당 중앙값 0.19 ms, 최대 0.77 ms였다(한도 2 ms). 게임 화면에서 로그인 뒤 다시 만들어지는 것은 확인하지 않았다.
+
 ## 확인 상태 (2026-12-23, Lua 콜백 오류)
 
-기준 커밋 `6c365ab`에 더한 변경: 숨은 숫자의 `value` 실행과 콜백 오류 격리. 기록이 있는 곡에서 Luxez-Flat의 SCORE 창을 열면 스킨 Lua 전체가 꺼지던 문제를 고치려는 것이다. 근거는 `src/skin/SkinRenderer.cpp`(`updateLua`), `src/skin/beatoraja/LuaExecution.cpp`(`callbackFailed`·`spareBudget`)와 beatoraja 공개 소스의 `SkinNumber`·`SkinLuaAccessor` 동작이다. Release 빌드와, 같은 상황을 만든 합성 스킨 확인을 추가한 `SoluthmSkinRenderTests`가 통과했다. 게임에서 실제 Luxez-Flat의 SCORE 창은 확인하지 않았다.
+기준 커밋 `6c365ab`에 더한 변경: 숨은 숫자의 `value` 실행과 콜백 오류 격리. 기록이 있는 곡에서 Luxez-Flat의 SCORE 창을 열면 스킨 Lua 전체가 꺼지던 문제를 고치려는 것이다. 근거는 `src/skin/SkinRenderer.cpp`(`updateLua`), `src/skin/beatoraja/LuaExecution.cpp`(`callbackFailed`·`spareBudget`)와 beatoraja 공개 소스의 `SkinNumber`·`SkinLuaAccessor` 동작이다. Release 빌드와, 같은 상황을 만든 합성 스킨 확인을 추가한 `SoluthmSkinRenderTests`가 통과했다. 게임에서 Luxez-Flat의 SCORE 창이 열리는 것은 사용자가 확인했다.
 
 ## 확인 상태 (2026-12-23, 선곡 화면)
 
