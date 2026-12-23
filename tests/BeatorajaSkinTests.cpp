@@ -983,6 +983,41 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
                         "a missing chart number is Integer.MIN_VALUE, a folder count 0");
                 }
             }
+            // Luxez-Flat's ranking DIFF: the larger of 170 and 171 minus the row's score.
+            write(root / L"selectdiff.luaskin", R"(
+                local state=require("main_state")
+                if not skin_config then return {type=5} end
+                return {
+                    source={{id=0,path="parts/frame-a.png"}},
+                    value={{id="diff",value=function() return math.max(state.number(170),state.number(171))-state.number(380) end},
+                           {id="best",src=0,digit=4,ref=170},{id="score",src=0,digit=4,ref=171}},
+                    destination={{id="diff",dst={{w=40,h=20}}},{id="best",dst={{w=40,h=20}}},{id="score",dst={{w=40,h=20}}}}
+                }
+            )");
+            const auto diffSkin=beatoraja::convert(root / L"selectdiff.luaskin",{},ScreenKind::Select);
+            check(bool(diffSkin.loaded),"ranking difference skin loads");
+            if(diffSkin.loaded){
+                const auto& diffPackage=*diffSkin.loaded.package;
+                const auto& parts=diffPackage.screens.at(ScreenKind::Select).elements;
+                check(parts.size()==3&&parts[1].beatoraja->selectNumber==170&&parts[2].beatoraja->selectNumber==171,"select best score refs imported");
+                if(parts.size()==3){
+                    auto ranking=std::make_shared<IrRankingView>();
+                    ranking->status=IrStatus::Loaded;ranking->rowCount=1;ranking->rows[0].exScore=669;
+                    const auto diff=[&](int best,bool record){
+                        SkinDataProvider data;
+                        data.beginFrame(ScreenKind::Select);data.resetBeatorajaSelectRefs();
+                        data.setBeatorajaSelectNumber(170,best);
+                        if(record)data.setBeatorajaSelectNumber(171,best);
+                        data.setInternetRanking(ranking);data.endFrame();
+                        diffPackage.lua->beginFrame(&data.snapshot(),0,{});
+                        const auto value=diffPackage.lua->evaluate(parts[0].lua->value);
+                        diffPackage.lua->endFrame();
+                        return value;
+                    };
+                    check(diff(669,true)==SkinValue{std::int64_t(0)}&&diff(700,true)==SkinValue{std::int64_t(31)}&&
+                        diff(0,false)==SkinValue{std::int64_t(-669)},"select 170 and 171 give the player's best to a ranking difference");
+                }
+            }
             BeatorajaPlayState state;
             check(beatorajaOption(state,624)==true&&beatorajaOption(state,625)==false&&beatorajaOption(state,178)==true&&
                 beatorajaOption(state,1177)==false&&beatorajaOption(state,1008)==false&&beatorajaOption(state,1030)==false,"select options off");

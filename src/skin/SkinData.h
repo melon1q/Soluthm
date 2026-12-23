@@ -146,7 +146,7 @@ constexpr bool beatorajaSelectLateNumber(int ref) noexcept {return (ref>=350&&re
 // And those of the selected chart, its record or the rival's, which Lua reads as Integer.MIN_VALUE while there is none.
 // Player totals, settings and folder counts stay 0.
 constexpr bool beatorajaSelectChartNumber(int ref) noexcept {
-    return (ref>=71&&ref<=92)||ref==96||(ref>=110&&ref<=114)||ref==271||(ref>=280&&ref<=289)||ref==368||ref==371||ref==400||
+    return (ref>=71&&ref<=92)||ref==96||(ref>=110&&ref<=114)||ref==171||ref==271||(ref>=280&&ref<=289)||ref==368||ref==371||ref==400||
         ref==1163||ref==1164;
 }
 // BMZ select text "bmz_select_mode" has no ref; this internal ref carries the key mode filter name.

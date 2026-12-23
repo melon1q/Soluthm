@@ -777,6 +777,8 @@ void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
         if(number)data.setBeatorajaSelectNumber(ref,*number);
     };
     set(71,best.exScore);set(101,best.exScore);
+    // On select both are this record too; beatoraja answers 0 for 170 without one. Luxez-Flat's ranking DIFF uses them.
+    set(171,best.exScore);data.setBeatorajaSelectNumber(170,best.exScore.value_or(0));
     set(75,best.maxCombo);set(105,best.maxCombo);
     set(76,best.missCount);set(77,best.playCount);set(78,best.clearCount);
     if(best.playCount)data.setBeatorajaSelectNumber(79,std::max(0,*best.playCount-best.clearCount.value_or(0)));

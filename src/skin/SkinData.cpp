@@ -446,7 +446,7 @@ bool beatorajaSelectNumberRef(int ref) noexcept {
         (ref>=30&&ref<=37)||(ref>=45&&ref<=49)||(ref>=71&&ref<=89)||(ref>=360&&ref<=365)||ref==333||
         (ref>=90&&ref<=92)||(ref>=101&&ref<=106)||(ref>=110&&ref<=114)||
         (ref>=280&&ref<=289)||(ref>=320&&ref<=330)||(ref>=350&&ref<=354)||
-        ref==96||ref==271||ref==371||ref==400||
+        ref==96||ref==170||ref==171||ref==271||ref==371||ref==400||
         ref==10||ref==12||ref==300||ref==310||ref==311||ref==312||ref==313||ref==368||ref==370||
         ref==1163||ref==1164;
 }
