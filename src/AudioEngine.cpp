@@ -9,6 +9,7 @@
 #include "PitchStretch.h"
 
 #include <algorithm>
+#include <utility>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -667,6 +668,13 @@ bool AudioEngine::setReplayRate(double rate){
     const auto hr=clock->SetSampleRate(float(sampleRate_*rate));
     clock->Release();
     if(FAILED(hr))return false;
+    if(!replayMixClock_){
+        positionSeconds();
+        const double position=unsmoothedPositionSeconds_; // the smoothed one may still be settling
+        if(position-static_cast<double>(transportStartFrame_)/sampleRate_>0.2*playbackRate_)
+            replayLagSeconds_=std::clamp((consumedPositionSeconds()-position)/playbackRate_,0.0,0.1);
+        replayMixClock_=true;
+    }
     replaySpeed_=rate;
     smoother_.reset();
     return true;
@@ -724,10 +732,12 @@ bool AudioEngine::resume() noexcept {
         playedBeforeResetSeconds_ += static_cast<double>(position) / clockFrequency_;
         // The queued audio was dropped with the reset, so mix from what was actually heard.
         nextFrame_ = static_cast<uint64_t>(std::llround(transportStartFrame_ / playbackRate_) +
-            std::llround(playedBeforeResetSeconds_ * sampleRate_));
+            std::llround(playedBeforeResetSeconds_ * sampleRate_)) + skippedFrames_.load();
         ResetEvent(audioEvent_);
         if (!renderAvailable()) return false;
     }
+    // The frames taken before the pause are not older for it.
+    if (consumedAt_.load()) consumedAt_ = std::chrono::steady_clock::now().time_since_epoch().count();
     if (FAILED(audioClient_->Start())) return false;
     paused_ = false;
     return true;
@@ -895,8 +905,9 @@ bool AudioEngine::startOutput(std::wstring& error, bool effectsOnly, double star
 
 void AudioEngine::prepareTransport(uint32_t mixFrames, double startSeconds) {
     mixBuffer_.resize(static_cast<size_t>(mixFrames) * channels_);
-    voices_.reserve(512);
+    voices_.reserve(4096); // the render thread must not grow it
     triggeredSlices_.clear();
+    if (slicedChart_) for (const auto& sample : samples_) triggeredSlices_.emplace(sample.first, false);
     equalizer_.reset();
     keyBus_.resize(mixBuffer_.size());
     bgmBus_.resize(mixBuffer_.size());
@@ -905,6 +916,10 @@ void AudioEngine::prepareTransport(uint32_t mixFrames, double startSeconds) {
     lastRawPositionSeconds_ = lastPositionSeconds_ = static_cast<double>(transportStartFrame_) / sampleRate_;
     useWallClock_ = false;
     playedBeforeResetSeconds_ = 0;
+    skippedFrames_ = 0;
+    replayMixClock_ = false; // a new stream runs at normal speed until setReplayRate()
+    replaySpeed_ = 1;
+    consumedAt_ = 0;
     nextFrame_ = static_cast<uint64_t>(std::llround(transportStartFrame_ / playbackRate_)); nextBgm_ = 0; voices_.clear();
     musicFadeStartFrame_ = nextFrame_.load(std::memory_order_relaxed);
     const uint64_t fadeFrames = musicFadeDurationFrames_.load(std::memory_order_relaxed);
@@ -1015,15 +1030,20 @@ double AudioEngine::positionSeconds() const {
     if (haveClock) {
         // Use the stream clock for the sample currently reaching the output device;
         // wall time alone can run ahead of buffered audio and make BGA lead the song.
-        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds + deviceSeconds * playbackRate_);
+        const double skippedSeconds = static_cast<double>(skippedFrames_.load()) / sampleRate_;
+        lastRawPositionSeconds_ = std::max(lastRawPositionSeconds_, startSeconds + (deviceSeconds + skippedSeconds) * playbackRate_);
         // Interpolate only from the clock's own timestamp to keep the rendered playhead smooth.
         const double audioPositionSeconds = lastRawPositionSeconds_ + sampleAge * playbackRate_ * replaySpeed_;
         // An output underrun can stop the stream clock while the device emits silence.
-        // Preserve the game's real-time transport, then keep it on wall time for this run.
-        if (!replayClock_ && !useWallClock_ && wallPositionSeconds - audioPositionSeconds > 0.10 * playbackRate_)
-            useWallClock_ = true;
+        // Preserve the game's real-time transport on wall time until the stream clock has caught up:
+        // the renderer passes over the lost frames, so afterwards that clock is what is heard again.
+        const double behind = wallPositionSeconds - audioPositionSeconds;
+        if (!replayClock_ && behind > 0.10 * playbackRate_) useWallClock_ = true;
+        else if (behind < 0.05 * playbackRate_) useWallClock_ = false;
         if (!useWallClock_) positionSeconds = audioPositionSeconds;
+        if (replayMixClock_) positionSeconds = consumedPositionSeconds() - replayLagSeconds_ * playbackRate_ * replaySpeed_;
     }
+    unsmoothedPositionSeconds_ = positionSeconds;
     // The endpoint clock moves in device-period steps; follow it with an evenly advancing clock so notes
     // scroll the same distance per frame. A new start, seek or resume changes the epoch and restarts it.
     if (smootherEpoch_ != playbackEpoch_ || smootherStartFrame_ != transportStartFrame_) {
@@ -1045,16 +1065,20 @@ bool AudioEngine::renderAvailable() {
     if (!exclusiveModeActive_.load(std::memory_order_relaxed) && padding == 0 && running_.load() && !paused_.load())
         ++emptyPaddingEvents_;
 #endif
+    publishConsumed(padding);
     // The fill before Start() takes the whole buffer: the render thread is not up yet to follow it.
     const uint32_t target = playbackEpoch_ == std::chrono::steady_clock::time_point{}
         ? deviceBufferFrames_ : queueTargetFrames_;
     const UINT32 available = exclusiveModeActive_.load(std::memory_order_relaxed)
         ? deviceBufferFrames_ : padding < target ? target - padding : 0;
     if (!available) return true;
-    if (playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
+    // Real time decides what sounds next after an underrun. A replay has no player to keep up with, and its
+    // speed may differ from real time, so it simply goes on from where it stopped.
+    if (!replayClock_ && playbackEpoch_ != std::chrono::steady_clock::time_point{}) {
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration<double>(std::chrono::steady_clock::now() - playbackEpoch_).count() * sampleRate_);
         const auto outputStart = static_cast<uint64_t>(std::llround(transportStartFrame_ / playbackRate_));
-        if (outputStart + elapsed + padding > nextFrame_.load()) nextFrame_ = outputStart + elapsed + padding;
+        const uint64_t due = outputStart + elapsed + padding, next = nextFrame_.load();
+        if (due > next) { skippedFrames_ += due - next; nextFrame_ = due; }
     }
     BYTE* output{};
     if (FAILED(renderClient_->GetBuffer(available, &output))) return false;
@@ -1071,6 +1095,31 @@ bool AudioEngine::renderAvailable() {
         offset += frames;
     }
     return SUCCEEDED(renderClient_->ReleaseBuffer(available, 0));
+}
+
+void AudioEngine::publishConsumed(uint32_t padding) noexcept {
+    const uint64_t next = nextFrame_.load();
+    consumedAt_ = 0;
+    consumedFrame_ = next > padding ? next - padding : 0;
+    consumedAt_ = std::chrono::steady_clock::now().time_since_epoch().count();
+}
+
+double AudioEngine::consumedPositionSeconds() const noexcept {
+    uint64_t frame{};
+    int64_t at{};
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        at = consumedAt_.load();
+        frame = consumedFrame_.load();
+        if (at && at == consumedAt_.load()) break;
+    }
+    const double age = at ? std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch() -
+        std::chrono::steady_clock::duration(at)).count() : 0;
+    return (static_cast<double>(frame) / sampleRate_ + std::clamp(age, 0.0, 0.05) * replaySpeed_) * playbackRate_;
+}
+
+bool AudioEngine::firstSliceTrigger(const std::wstring& id) {
+    const auto slice = triggeredSlices_.try_emplace(id, false).first;
+    return !std::exchange(slice->second, true);
 }
 
 void AudioEngine::startSongVoice(const std::wstring* sampleId, const AudioData* data, uint64_t frame, bool keySound) {
@@ -1099,7 +1148,7 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
     while (!effectsOnly_ && nextBgm_ < bgm_.size() && bgm_[nextBgm_].frame / playbackRate_ < end) {
         const auto& event = bgm_[nextBgm_++];
         const auto sample = songSamples.find(event.id);
-        if (sample != songSamples.end() && (!slicedChart_ || triggeredSlices_.insert(event.id).second))
+        if (sample != songSamples.end() && (!slicedChart_ || firstSliceTrigger(event.id)))
             startSongVoice(&sample->first, sample->second.get(), static_cast<uint64_t>(std::llround(event.frame / playbackRate_)), false);
     }
     {
@@ -1112,7 +1161,7 @@ void AudioEngine::fillBuffer(int16_t* target, uint32_t frames) {
 #endif
         if (!effectsOnly_) for (const auto& id : pendingTriggers_) {
             const auto sample = songSamples.find(id);
-            if (sample != songSamples.end() && (!slicedChart_ || triggeredSlices_.insert(id).second))
+            if (sample != songSamples.end() && (!slicedChart_ || firstSliceTrigger(id)))
                 startSongVoice(&sample->first, sample->second.get(), start, true);
         }
         pendingTriggers_.clear();

@@ -198,7 +198,10 @@ private:
     LatestEffectRequest pendingEffect_;
     bool effectsOnly_{};
     bool slicedChart_{};
-    std::set<std::wstring> triggeredSlices_;
+    // Every sample id of a sliced chart and whether it has sounded; filled before output starts, so the
+    // render thread only sets flags.
+    std::unordered_map<std::wstring, bool> triggeredSlices_;
+    bool firstSliceTrigger(const std::wstring& id);
     std::atomic_bool running_{ false };
     std::atomic_bool paused_{ false };
     bool endpointFallback_{};
@@ -209,12 +212,22 @@ private:
     double pausedPositionSeconds_{};
     std::chrono::steady_clock::time_point pausedAt_{};
     std::atomic<uint64_t> nextFrame_{ 0 };
+    // Song frames passed over after an underrun. The device clock never counts them, the position must.
+    std::atomic<uint64_t> skippedFrames_{ 0 };
     std::atomic<uint64_t> musicFadeDurationFrames_{};
     uint64_t musicFadeStartFrame_{}, musicFadeEndFrame_{};
     std::atomic<float> masterVolume_{ 1.0f }, musicVolume_{ 1.0f }, keyVolume_{ 1.0f }, effectVolume_{ 1.0f };
     float songGain_=1;
     bool replayClock_{};
     double replaySpeed_=1;
+    // A changed replay speed is not followed by every device's clock, so from then on the position comes from
+    // the song frames the device has taken: published by the render thread with the time they were read.
+    bool replayMixClock_{};
+    double replayLagSeconds_{0.015}; // output time from being taken to being heard; measured at normal speed
+    std::atomic<uint64_t> consumedFrame_{};
+    std::atomic<int64_t> consumedAt_{}; // steady_clock ticks; 0 while the pair is being written
+    void publishConsumed(uint32_t padding) noexcept;
+    double consumedPositionSeconds() const noexcept;
     IAudioClient* audioClient_{};
     IAudioRenderClient* renderClient_{};
     IAudioClock* audioClock_{};
@@ -240,6 +253,7 @@ private:
     std::vector<float> keyBus_, bgmBus_; // used only while a slot targets the key or BGM sounds
     mutable double lastRawPositionSeconds_{};
     mutable double lastPositionSeconds_{};
+    mutable double unsmoothedPositionSeconds_{};
     mutable bool useWallClock_{};
     mutable bms::PlayheadSmoother smoother_;
     mutable std::chrono::steady_clock::time_point smootherEpoch_{};

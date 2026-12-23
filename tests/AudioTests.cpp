@@ -255,6 +255,61 @@ struct AudioEngineTestAccess {
         if (out[2 * 400] != 1000 || out[2 * (500 + fade + 10)] != 1000) throw std::runtime_error("BGM retrigger did not cut the key sound");
         mixer.running_ = false;
     }
+    // How far the frame now leaving the buffer is ahead of the position the game judges with, averaged.
+    static double skewSeconds(AudioEngine& audio) {
+        double sum = 0;
+        for (int i = 0; i < 30; ++i) {
+            {
+                std::lock_guard lock(audio.deviceMutex_);
+                UINT32 padding{};
+                audio.audioClient_->GetCurrentPadding(&padding);
+                sum += (double(audio.nextFrame_.load()) - padding) / audio.sampleRate_ * audio.playbackRate_ - audio.positionSeconds();
+            }
+            Sleep(10);
+        }
+        return sum / 30;
+    }
+    static void stall(AudioEngine& audio, int milliseconds) {
+        std::lock_guard lock(audio.deviceMutex_);
+        Sleep(milliseconds);
+    }
+    static void verifySoundFollowsPosition(AudioEngine& audio) {
+        std::wstring error;
+        for (const int stallMs : {40, 60, 80, 150}) {
+            if (!audio.start(error)) throw std::runtime_error("underrun sync stream could not start");
+            Sleep(900); // the smoothed position settles on the device clock
+            const double before = skewSeconds(audio);
+            stall(audio, stallMs);
+            Sleep(700);
+            const double after = skewSeconds(audio);
+            audio.stop();
+            std::cout << "Underrun " << stallMs << " ms: sound-position " << before * 1000 << " -> " << after * 1000 << " ms\n";
+            if (std::abs(after - before) > 0.01) throw std::runtime_error("an underrun left the sound away from the position");
+        }
+        for (const double speed : {0.5, 2.0}) {
+            audio.enableReplayClock(true);
+            if (!audio.start(error)) throw std::runtime_error("replay stream could not start");
+            Sleep(900);
+            // Sound still on its way to the speaker: the same time at any speed, so its song length scales with it.
+            const double latency = skewSeconds(audio);
+            if (audio.setReplayRate(speed)) {
+                Sleep(300);
+                const double from = audio.positionSeconds(), before = skewSeconds(audio);
+                const auto started = std::chrono::steady_clock::now();
+                const double position = audio.positionSeconds();
+                Sleep(900);
+                const double advance = (audio.positionSeconds() - position) /
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+                const double after = skewSeconds(audio);
+                std::cout << "Replay " << speed << "x: advance " << advance << ", latency at 1x " << latency * 1000 << " ms, sound-position "
+                    << before * 1000 << " -> " << after * 1000 << " ms\n";
+                if (from < 0.9 || std::abs(advance / speed - 1) > 0.05 || std::abs(after / speed - latency) > 0.012 || std::abs(after - before) > 0.02)
+                    throw std::runtime_error("replay speed separated the sound from the position");
+            } else std::cout << "Replay " << speed << "x: not supported by this device\n";
+            audio.stop();
+            audio.enableReplayClock(false);
+        }
+    }
     static void pauseMixer(AudioEngine& audio) {
         audio.running_ = false;
         SetEvent(audio.audioEvent_);
@@ -427,6 +482,7 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("underrun recovery replayed overdue audio");
             audio.stop();
             std::cout << "AudioTests: WASAPI six sizes, 256 voices, forced underrun and real-time recovery passed.\n";
+            AudioEngineTestAccess::verifySoundFollowsPosition(audio);
             chart.bgm.push_back({0, L"01"});
             if (!audio.prepare(chart, error) || !audio.startAt(0.5, error)) throw std::runtime_error("preview seek failed");
             Sleep(60);
