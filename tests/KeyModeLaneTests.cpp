@@ -611,8 +611,9 @@ void testCaptureOrder() {
 // 4K, 6K and 8K: every lane is a key, and the controller plays the 7KEY buttons their channels come from.
 void testSmallModes() {
     using bms::ChartMode;
-    const struct { ChartMode mode; int keys; std::vector<int> slots; } cases[] = {{ChartMode::FourKey, 4, {1, 2, 4, 5}},
-        {ChartMode::SixKey, 6, {1, 2, 3, 5, 6, 7}}, {ChartMode::EightKey, 8, {0, 1, 2, 3, 4, 5, 6, 7}}};
+    const struct { ChartMode mode; int keys; std::vector<int> slots; std::vector<UINT> keyboard; } cases[] = {{ChartMode::FourKey, 4, {1, 2, 4, 5}, {'D', 'F', 'J', 'K'}},
+        {ChartMode::SixKey, 6, {1, 2, 3, 5, 6, 7}, {'S', 'D', 'F', 'J', 'K', 'L'}},
+        {ChartMode::EightKey, 8, {0, 1, 2, 3, 4, 5, 6, 7}, {'A', 'S', 'D', 'F', 'J', 'K', 'L', VK_OEM_1}}};
     for (const auto& c : cases) {
         bms::Chart chart;
         chart.mode = c.mode;
@@ -626,7 +627,8 @@ void testSmallModes() {
         check(slots == c.slots, name + "controller slots");
         for (int at = 0; at < c.keys; ++at) chart.notes.push_back({at, 1, 0, L"01"});
         bms::KeyProfiles profiles;
-        check(bms::laneKeyFor(profiles, c.mode, 0) == 'Z' && bms::laneKeyFor(profiles, c.mode, c.keys) == 0, name + "keyboard keys");
+        for (int lane = 0; lane < c.keys; ++lane) check(bms::laneKeyFor(profiles, c.mode, lane) == c.keyboard[static_cast<size_t>(lane)], name + "keyboard keys");
+        check(bms::laneKeyFor(profiles, c.mode, c.keys) == 0, name + "has no further keyboard keys");
         check(static_cast<int>(bms::chartKeyLanes(chart, false).size()) == c.keys, name + "lanes of the extra options");
     }
 }

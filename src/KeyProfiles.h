@@ -33,10 +33,10 @@ struct KeyProfiles {
         // The second octave has no free row of its own, so it runs along the row right of Q and W.
         keys[5]={'Z','S','X','D','C','V','G','B','H','N','J','M',
             'E','R','T','Y','U','I','O','P',VK_OEM_4,VK_OEM_6,VK_OEM_5,VK_OEM_7,VK_LSHIFT,VK_LCONTROL};
-        // 4K and 6K: the 7KEY keys without the middle one. 8K: 7KEY's keys and the next one.
-        keys[6]={'Z','S','D','C'};
-        keys[7]={'Z','S','X','C','F','V'};
-        keys[8]={'Z','S','X','D','C','F','V','G'};
+        // 4K, 6K and 8K: the home row, split evenly between the hands.
+        keys[6]={'D','F','J','K'};
+        keys[7]={'S','D','F','J','K','L'};
+        keys[8]={'A','S','D','F','J','K','L',VK_OEM_1};
         scratchB={{{VK_LCONTROL,0},{VK_LCONTROL,0},{0,0},{VK_LCONTROL,VK_RCONTROL},{VK_LCONTROL,VK_RCONTROL}}};
     }
     void warn(const std::wstring& text){warnings.push_back(text);OutputDebugStringW((text+L"\n").c_str());}
