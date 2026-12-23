@@ -38,7 +38,7 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"중단한 플레이 숨기기", L"Hide quit plays", L"中断したプレイを隠す"}, {L"(라이브러리에 없는 채보)", L"(chart not in the library)", L"（ライブラリにない譜面）"},
     {L"날짜", L"Date", L"日付"}, {L"정확도", L"Accuracy", L"精度"}, {L"게이지", L"Gauge", L"ゲージ"}, {L"배치", L"Arrange", L"配置"},
     {L"목록", L"List", L"一覧"}, {L"리플레이 보기", L"Watch Replay", L"リプレイを見る"},
-    {L"직전 플레이 없음", L"No earlier play of this chart", L"この譜面の前回プレイなし"}, {L"직전 플레이 대비", L"Against the play before", L"前回プレイとの差"},
+    {L"비교할 이전 플레이 없음", L"No earlier play to compare with", L"比較できる前回プレイなし"}, {L"직전 플레이(중단 제외) 대비", L"Against the last finished play", L"前回プレイ（中断を除く）との差"},
     {L"평균 타이밍", L"Mean Timing", L"平均タイミング"}, {L"표준 편차", L"Std. Deviation", L"標準偏差"},
     {L"판정", L"Judgements", L"判定"}, {L"미도달", L"Not reached", L"未到達"}, {L"빈 POOR", L"Empty POOR", L"空POOR"},
     {L"게이지 변화", L"Gauge Over Time", L"ゲージ推移"}, {L"클리어 기준", L"Clear border", L"クリア基準"}, {L"0%가 되면 실패", L"Fails at 0%", L"0%で失敗"},

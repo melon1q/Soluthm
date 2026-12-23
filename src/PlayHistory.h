@@ -211,9 +211,9 @@ public:
         while(sqlite3_step(s.get())==SQLITE_ROW)out.push_back(row(s.get()));
         return out;
     }
-    // The last play of the same chart and rule saved before this one.
+    // The last play of the same chart and rule saved before this one; one that was quit says nothing to compare with.
     std::optional<Play> playBefore(const Play& play) const {
-        auto s=prepare((std::string("SELECT ")+columns+" FROM plays WHERE chart=? AND rule=? AND source='play' AND id<? ORDER BY id DESC LIMIT 1").c_str());
+        auto s=prepare((std::string("SELECT ")+columns+" FROM plays WHERE chart=? AND rule=? AND source='play' AND NOT abandoned AND id<? ORDER BY id DESC LIMIT 1").c_str());
         if(!s)return std::nullopt;
         text(s.get(),1,play.chart);text(s.get(),2,play.rule);sqlite3_bind_int64(s.get(),3,play.id);
         if(sqlite3_step(s.get())!=SQLITE_ROW)return std::nullopt;

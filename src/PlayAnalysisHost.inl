@@ -426,10 +426,10 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
     if (data) info += dot + L"FAST " + std::to_wstring(data->fast()) + L" / SLOW " + std::to_wstring(data->slow());
     playAnalysisText(dc, {left, y, right, y + line}, info, uiForeground());
     y += line;
-    std::wstring change = chartUiText(L"직전 플레이 없음");
+    std::wstring change = chartUiText(L"비교할 이전 플레이 없음");
     if (state.previous) {
         const int ex = play.ex - state.previous->ex, miss = play.miss - state.previous->miss;
-        change = chartUiText(L"직전 플레이 대비") + L"  EX " + signedText(ex, 0) + dot + L"BP " + signedText(miss, 0);
+        change = chartUiText(L"직전 플레이(중단 제외) 대비") + L"  EX " + signedText(ex, 0) + dot + L"BP " + signedText(miss, 0);
     }
     if (!state.working) playAnalysisText(dc, {left, y, right, y + line}, change, uiMuted());
     y += line + ui(8);
