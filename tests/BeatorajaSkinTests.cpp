@@ -1074,6 +1074,21 @@ return {type = 5, name = "Bmz", w = 1280, h = 720, destination = {}})");
                 lua.loaded.package->screens.at(ScreenKind::Play).elements[0].binding == "play.accuracyLimitText",
                 "soluthm block from a Lua skin");
 
+            // A skin built by running Lua keeps the same objects as a declarative one.
+            write(root / L"executed-result.luaskin", R"(if not skin_config then return {type=7} end
+return { type = 7, w = 1280, h = 720, gaugegraph = { { id = "gauge" } },
+  destination = { { id = "gauge", dst = { { x = 0, y = 0, w = 100, h = 50 } } } } })");
+            const auto executedResult = beatoraja::convert(root / L"executed-result.luaskin", {}, ScreenKind::Result);
+            check(executedResult.loaded && executedResult.notes.empty() &&
+                executedResult.loaded.package->screens.at(ScreenKind::Result).elements.size() == 1, "gaugegraph from an executed Lua skin");
+            write(root / L"executed-play.luaskin", R"(if not skin_config then return {type=0} end
+return { type = 0, w = 1280, h = 720, timingvisualizer = { { id = "timing" } }, hiterrorvisualizer = { { id = "error" } },
+  destination = { { id = "timing", dst = { { x = 0, y = 0, w = 100, h = 20 } } }, { id = "error", dst = { { x = 0, y = 30, w = 100, h = 20 } } } },
+  soluthm = { version = 1, text = { { id = "label", size = 24, ref = "play.accuracyLimitText" } },
+    destination = { { id = "label", dst = { { x = 0, y = 60, w = 100, h = 24 } } } } } })");
+            const auto executedPlay = beatoraja::convert(root / L"executed-play.luaskin");
+            check(executedPlay.loaded && executedPlay.notes.empty() &&
+                executedPlay.loaded.package->screens.at(ScreenKind::Play).elements.size() == 3, "visualizers and soluthm block from an executed Lua skin");
             write(root / L"soluthm-set.json", R"({
   "type": 5, "w": 1280, "h": 720,
   "source": [{"id": 0, "path": "parts/frame-a.png"}],

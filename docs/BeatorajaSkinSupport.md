@@ -5,6 +5,7 @@
 동봉 스킨은 [BeatorajaDefaultSkin.md](BeatorajaDefaultSkin.md)에서 설명한다.
 
 2026-12-22에 `e475b96` 기준 작업 트리의 `src/skin/beatoraja/BeatorajaSkin.cpp`에서 이미지 경로의 와일드카드 후보에 폴더가 포함되던 문제를 수정했다. `SoluthmBeatorajaSkinTests`에서 같은 패턴의 폴더와 파일을 함께 둔 경우를 검증했다. 외부 스킨 실기 확인은 하지 않았다.
+2026-12-23에 `7edd23b` 기준으로, 실행형 Lua 스킨에서 버려지던 `gaugegraph`·`timingvisualizer`·`hiterrorvisualizer`·`soluthm`을 읽도록 고쳤다(`src/skin/beatoraja/LuaExecution.cpp`의 `loadDocument`). `SoluthmBeatorajaSkinTests`로 변환 결과를 확인했고 게임 화면은 확인하지 않았다. `timingdistributiongraph`는 지원하지 않는다.
 Soluthm 전용 `soluthm` 블록(판정 제한 표시·변경, 곡 메모 표시, 이름 `ref`를 쓰는 `imageset`)은 [SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)를 본다.
 
 ## 사용법
