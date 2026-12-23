@@ -12,9 +12,11 @@
 1. **CFG-1**: 시작할 때 플레이 기록 파일을 한 번 못 읽으면, 다음 저장에서 기존 기록이 모두 지워진다.
 2. **ERR-1**: 260자를 넘는 폴더가 하나 있으면, 그 뒤 폴더의 곡이 경고 없이 목록에서 빠진다. Windows 기본 설정에서 일어난다.
 3. **AUD-1**: 소리가 잠깐 끊긴 뒤 배경음이 판정보다 앞선 상태로 곡이 끝날 때까지 간다. 60ms 끊김에서 약 50ms 어긋났다.
-4. **SKN-1**: beatoraja 플레이 스킨을 불러오지 못하면, 그 슬롯을 비워도 플레이 화면이 검게 남는다.
+4. **SKN-1**: beatoraja 플레이 스킨을 불러오지 못하면 선곡·플레이·결과 화면이 모두 검게 되고, 그 슬롯을 비워도 돌아오지 않는다.
 
-메모리 누수와 데드락은 확인된 것이 없다. 2026-11-29 감사의 17개 항목은 현재 코드에서 모두 고쳐져 있었다(정적 확인).
+메모리 누수와 데드락은 확인된 것이 없다. 2026-11-29 감사의 17개 항목은 현재 코드에서 모두 해결된 상태다(정적 확인). 그중 17번의 끝없이 기다리는 영상 함수는 남아 있지만, 게임에는 대기를 켜고 부르는 곳이 없다.
+
+**모든 소스를 읽지는 못했다.** 스킨 에디터, 런처, 외부 라이브러리는 보지 않았다. `Main.cpp`, 설정 창, `BeatorajaSkin.cpp`, `SkinRenderer.cpp`, `Lr2Preview.cpp`는 일부만 읽었다. 자세한 범위는 4절에 있다.
 
 ### 판정 등급
 
@@ -51,22 +53,23 @@
 | PAR-4 | 낮음 | 재현·추정 | 채보가 곡 폴더 밖의 절대 경로를 읽게 할 수 있음 | W7 |
 | PAR-5 | 낮음 | 정적 확인 | 알 수 없는 채널을 노트 채널로 읽음 | W7 |
 | PAR-6 | 낮음 | 정적 확인 | 롱노트 정리가 노트 수의 제곱에 가깝게 느려짐 | W7 |
-| JDG-1 | 낮음 | 정적 확인 | CN 몸통 콤보가 IR 상한을 넘음 | W13 |
-| JDG-2 | 낮음 | 정적 확인 | CN 머리를 놓치면 IR 판정 합계가 모자람 | W13 |
+| JDG-1 | 낮음 | 정적 확인 | CN 몸통 콤보가 노트 수를 넘어 IR과 스킨 표시에 영향 | W13 |
+| JDG-2 | 낮음 | 정적 확인 | CN 머리를 놓치면 POOR 수가 하나 적고 IR이 거부함 | W13 |
 | JDG-3 | 낮음 | 정적 확인 | 판정 보정이 크면 마지막 노트 POOR가 빠질 수 있음 | W14 |
-| JDG-4 | 낮음 | 정적 확인 | 지뢰 판정이 프레임 시점에 좌우됨 | W14 |
+| JDG-4 | 낮음 | 정적 확인 | 지뢰 판정이 프레임 시점에 좌우됨 | W15 |
 | AUD-3 | 낮음 | 정적 확인 | 입력 시각이 발생 시점이 아니라 처리 시점임 | 보류 |
 | AUD-4 | 낮음 | 정적 확인 | 오디오 스레드가 재생 중 메모리를 할당할 수 있음 | W3 |
 | SKN-3 | 낮음 | 정적 확인 | 스킨 실패 화면에 안내가 없고 1초마다 전체 재로드 | W4 |
 | SKN-4 | 낮음 | 재현 | 특정 Lua 호출이 로딩을 끝없이 멈춤 | W6 |
 | CFG-3 | 낮음 | 정적 확인 | LR2 스킨 설정 파일을 못 읽으면 다른 스킨 설정이 지워짐 | W10 |
-| CFG-4 | 낮음 | 정적 확인 | 설정 저장 실패를 알리지 않는 곳이 있음 | W14 |
+| CFG-4 | 낮음 | 정적 확인 | 설정 저장 실패를 알리지 않는 곳이 있음 | W17 |
 | CFG-5 | 낮음 | 정적 확인 | 못 읽은 보관 리플레이를 덮어씀 | W10 |
 | ERR-3 | 낮음 | 정적 확인 | IR 자동 제출·이력 저장 실패가 보이지 않음 | W9 |
-| THR-1 | 낮음 | 추정 | ASIO 콜백과 장치 해제의 경합 | W14 |
+| ERR-4 | 낮음 | 재현(게임에서는 도달 안 함) | 곡 그룹 정렬이 실패하면 목록 전체가 비워짐 | W18 |
+| THR-1 | 낮음 | 추정 | ASIO 콜백과 장치 해제의 경합 | W16 |
 | MEM-1 | 낮음 | 정적 확인 | `skin-render.log`가 상한 없이 커짐 | W4 |
 | L10N-2 | 낮음 | 정적 확인 | 설치기·업데이트 창이 한국어만 지원 | W12 |
-| PER-1~3 | 낮음 | 추정 | 이미지 중복 보관 등(측정하지 않음) | 보류 |
+| PER-1~4 | 낮음 | 추정 | 이미지 중복 보관 등(측정하지 않음) | 보류 |
 
 ## 2. 상세
 
@@ -87,6 +90,8 @@
 ### 2.2 데이터 레이스·데드락·스레드 안전성
 
 확인된 데드락은 없다. 로딩 워커, 곡 색인, 미리듣기, 영상 디코더, 이력 저장 스레드의 잠금과 종료 순서를 읽었다.
+
+로딩 스레드를 만들 때 생기는 예외도 처리하지 않는다([PlaybackLoadWorker.inl:26](../src/PlaybackLoadWorker.inl)). 시스템 자원이 부족할 때만 해당된다(낮음, 정적 확인).
 
 #### THR-1. ASIO 콜백과 장치 해제의 경합 (낮음, 추정)
 - **위치:** [AsioOutput.h:320-338](../src/AsioOutput.h)
@@ -162,24 +167,26 @@ bmson은 `version`이 `1.0.0`이거나 legacy일 때만 읽는다([BmsonParser.h
 
 ### 2.4 판정·게이지·점수
 
-판정 창, 게이지 증감, EX 점수, 랭크, 롱노트 상태를 읽었으며 일반 노트의 계산 오류는 찾지 못했다. JDG-1과 JDG-2는 **로컬 점수·램프가 아니라 IR 제출만** 영향을 받는다.
+판정 창, 게이지 증감, EX 점수, 랭크, 롱노트 상태를 읽었으며 일반 노트의 계산 오류는 찾지 못했다. JDG-1과 JDG-2는 CN·HCN 채보에서만 일어난다. 두 항목 모두 EX 점수, 게이지, 램프, BP는 맞고, 콤보와 관련된 표시값, 결과의 POOR 수, IR 제출이 영향을 받는다.
 
-#### JDG-1. CN 몸통 콤보가 IR 콤보 상한을 넘음 (낮음, 정적 확인)
+#### JDG-1. CN 몸통 콤보가 노트 수를 넘음 (낮음, 정적 확인)
 - **위치:** [PlaybackFrame.inl:18-22](../src/PlaybackFrame.inl), [GameplayInput.inl:161](../src/GameplayInput.inl), [ChartRegistration.h:14-20](../src/ChartRegistration.h), [worker.mjs:260-266, 326](../tools/ir/cloudflare/worker.mjs)
 - **조건:** CN 채보가 `combo_limit` 없이 IR에 등록돼 있고, 플레이어가 몸통을 충분히 유지한다.
 - **원인:** 몸통 콤보는 LN에만 더하지 않는다. CN도 0.1초마다 콤보가 늘지만, 등록 규칙은 HCN만 예외로 둔다. 서버는 상한이 없으면 노트 수를 상한으로 쓴다.
-- **범위:** 자동 등록은 CN이 대개 탈락하므로([IrChartAutoRegistration.md:145](IrChartAutoRegistration.md)) 주로 운영자가 직접 등록한 채보가 해당된다.
-- **수정:** 등록할 때 CN·HCN 모두 `combo_limit`을 계산해 넣는다. 게임의 콤보 표시는 바꾸지 않는다.
+- **로컬 영향:** beatoraja 스킨에 표시하는 점수는 `최대 콤보 / 노트 수`를 쓰므로([ResultScore.h:47-60](../src/ResultScore.h)) 7키 계열에서 만점을 넘을 수 있다. 선곡 스킨의 콤보 비율([Lr2SelectHost.inl:795](../src/Lr2SelectHost.inl))도 100%를 넘을 수 있다.
+- **IR 범위:** 자동 등록은 CN이 대개 탈락하므로([IrChartAutoRegistration.md:145](IrChartAutoRegistration.md)) 주로 운영자가 직접 등록한 채보가 해당된다.
+- **수정:** 등록할 때 CN·HCN 모두 `combo_limit`을 계산해 넣는다. 스킨용 점수와 비율은 노트 수를 상한으로 자른다. 게임의 콤보 표시는 바꾸지 않는다.
 - **검증:** `tools/ir/cloudflare/test_api.py`에 콤보가 노트 수보다 큰 CN 점수를 추가한다.
-- **영향:** 플레이 화면과 로컬 기록은 그대로다.
+- **영향:** 콤보와 로컬 기록은 그대로다. 만점을 넘던 스킨 표시만 만점으로 바뀐다.
 
 #### JDG-2. CN 머리를 놓치면 판정 합계가 모자람 (낮음, 정적 확인)
 - **위치:** [PlaybackFrame.inl:50-58](../src/PlaybackFrame.inl), [PlaybackGauge.h:20-24](../src/PlaybackGauge.h), [worker.mjs:266](../tools/ir/cloudflare/worker.mjs)
 - **조건:** CN·HCN의 머리를 치지 않고 지나간 채 클리어한다.
 - **원인:** 머리의 POOR 2단위만 점수에 기록한다. 꼬리의 POOR는 호환 게이지에만 반영하고 점수에는 남기지 않는다. 서버는 클리어한 점수의 합계가 노트 수의 2배와 같기를 요구하므로 거부한다.
-- **수정:** 꼬리의 POOR도 점수에 2단위로 기록할지 먼저 정한다. beatoraja와 같은 방식이면 그렇게 한다. 결과 화면의 POOR 수와 BP가 달라지므로 기존 기록의 의미가 바뀐다. 기록을 유지하려면 IR 제출값에만 모자란 단위를 POOR로 더한다. 후자를 권한다.
+- **로컬 영향:** 결과 화면의 POOR 수가 놓친 CN마다 하나 적다. BP는 처리되지 않은 단위도 미스로 세므로([ResultScore.h:75-82](../src/ResultScore.h)) 맞다.
+- **수정:** 꼬리의 POOR도 점수에 2단위로 기록할지 먼저 정한다. 그러면 결과 화면의 POOR 수가 노트 수와 맞고 IR도 받아들이며, BP는 바뀌지 않는다. 다만 `PlaybackGauge.h`의 주석은 점수를 일부러 바꾸지 않는다고 적고 있다. 화면을 유지하려면 IR 제출값에만 모자란 단위를 POOR로 더한다. 전자를 권한다.
 - **검증:** CN 하나를 놓치고 클리어한 점수의 합계를 `BmsResultScoreTests`에서 확인한다.
-- **영향:** 권장안은 로컬 기록과 리플레이 결과를 바꾸지 않는다.
+- **영향:** 권장안은 새 플레이의 POOR 수만 바꾼다. EX 점수, BP, 램프는 같다. 리플레이는 BP만 저장하고 비교하므로([Replay.h:60](../src/Replay.h)) 기존 리플레이와도 맞는다.
 
 #### JDG-3. 마지막 노트의 POOR가 빠질 수 있음 (낮음, 정적 확인)
 - **위치:** [PlaybackFrame.inl:210](../src/PlaybackFrame.inl), [AudioEngine.cpp:531-546](../src/AudioEngine.cpp)
@@ -275,7 +282,7 @@ bmson은 `version`이 `1.0.0`이거나 legacy일 때만 읽는다([BmsonParser.h
 - **위치:** [SkinApplicationHost.inl:258-266](../src/SkinApplicationHost.inl) `syncBeatorajaSkinSlots`, 196-208행 `applySkinFile`, [PlayerWindow.inl:744](../src/PlayerWindow.inl)
 - **조건:** 스킨 선택 화면에서 헤더는 읽히지만 본문을 불러올 수 없는 beatoraja 플레이 스킨을 고른다.
 - **원인:** 불러오기에 실패하면 메인 스킨을 비우고 `false`를 돌려준다. 이 값을 그대로 "슬롯이 메인 스킨을 대신하는 중"이라는 표시로 쓴다. 이후 슬롯을 비워도 복구 분기에 들어가지 않는다. 재시도 타이머는 계속 깨진 파일을 불러온다.
-- **결과:** 다른 메인 스킨을 고르거나 게임을 다시 켤 때까지 플레이 화면이 검다. 설정 창은 "해당 화면은 Soluthm 스킨으로 표시됩니다"라고 안내해 실제와 다르다([Lr2SkinSettings.inl:457](../src/Lr2SkinSettings.inl)).
+- **결과:** 메인 스킨이 비어 있으면 그리기가 검은 화면에서 끝난다. 이 검사는 플레이 중인지 보지 않으므로, LR2 스킨이 그리는 화면을 뺀 선곡·플레이·결과 화면이 모두 검고 곡 목록도 숨겨진다. 슬롯을 비운 뒤 메인 스킨을 다시 고르거나 게임을 다시 켜야 돌아온다. 슬롯을 비우지 않으면 다시 켜도 같은 실패를 반복한다. 설정 창은 "해당 화면은 Soluthm 스킨으로 표시됩니다"라고 안내해 실제와 다르다([Lr2SkinSettings.inl:457](../src/Lr2SkinSettings.inl)).
 - **수정:** 슬롯 스킨이 실패하면 바로 메인 스킨을 되살리고 오류를 표시한다. "대신하는 중"과 "불러오기 성공"을 별도 값으로 둔다. 재시도 대상에는 메인 스킨만 넣는다.
 - **검증:** `SoluthmSkinApplicationTests`에 깨진 슬롯 스킨 → 메인 스킨 표시 → 슬롯 비움 순서를 추가한다.
 - **영향:** 메인 스킨 실패 시 검은 화면으로 두는 문서화된 정책([DefaultSkinRuntime.md](DefaultSkinRuntime.md))은 바꾸지 않는다. 정상 스킨의 표시도 같다.
@@ -307,7 +314,7 @@ bmson은 `version`이 `1.0.0`이거나 legacy일 때만 읽는다([BmsonParser.h
 - **검증:** 두 호출이 1초 안에 `LimitExceeded`로 끝나는지 확인한다.
 - **영향:** 정상적인 `rep`·`move` 결과는 같다.
 
-파일 선택용 폴더에 항목이 정해진 수보다 많으면 그 옵션만이 아니라 스킨 전체를 거부한다([BeatorajaSkin.cpp:637-639](../src/skin/beatoraja/BeatorajaSkin.cpp)). 해당 옵션만 기본값으로 두고 경고를 남기는 편이 낫다(낮음, 정적 확인).
+파일 선택용 폴더에 항목이 정해진 수보다 많으면 그 옵션만이 아니라 스킨 전체를 거부한다([BeatorajaSkin.cpp:637-639](../src/skin/beatoraja/BeatorajaSkin.cpp)). 해당 옵션만 기본값으로 두고 경고를 남기는 편이 낫다(낮음, 정적 확인). LR2 비트맵 글꼴의 시트 이름이 Shift_JIS로 적혀 있으면 그 글자가 빠질 수 있다(낮음, 추정, 해당 글꼴로 시험하지 않음).
 
 ### 2.7 불필요한 CPU/GPU 사용
 
@@ -318,6 +325,7 @@ bmson은 `version`이 `1.0.0`이거나 legacy일 때만 읽는다([BmsonParser.h
 | PER-1 | [SkinApplication.cpp](../src/skin/SkinApplication.cpp) | 플레이·결과 스킨의 이미지를 CPU용과 GPU용 렌더러가 각각 보관하고, 인스턴스마다 D3D11 장치를 만든다 | 큰 스킨에서 메모리와 VRAM 비교 |
 | PER-2 | [BgaRaster.h:227](../src/BgaRaster.h) | 작은 정지 BGA를 화면 크기로 CPU에서 키운다. GPU 경로는 있으나 기본값이 꺼짐이다 | `SOLUTHM_BGA_GPU_SCALE`을 0과 1로 번갈아 P99 비교 |
 | PER-3 | [SkinApplicationHost.inl](../src/SkinApplicationHost.inl) | 결과 화면에 들어갈 때 UI 스레드에서 스킨을 다시 만든다. 문서에는 0.17~0.27초로 적혀 있다 | 큰 결과 스킨의 진입 시간 측정 |
+| PER-4 | [BrowseBackdrop.h](../src/BrowseBackdrop.h) | 영상 배경을 쓰면 선곡 화면이 프레임마다 UI 스레드에서 창 전체를 확대·합성한다 | 영상 배경을 켜고 끄며 선곡 화면 P99 비교 |
 
 2026-12-10 렌더링 감사의 지적 가운데 출력 대기 순서, 투명 명령 제외, 지뢰·롱노트 탐색은 현재 코드에서 고쳐져 있다.
 
@@ -399,9 +407,10 @@ CFG-1, 2, 3, 5는 원인이 같다. **읽기 실패를 빈 데이터로 보고, 
 - **위치:** [SongLibrary.cpp:257-272](../src/SongLibrary.cpp) `scanSongFolder`, [SongScanner.h:41, 45](../src/SongScanner.h)
 - **조건:** 곡 폴더 안에 전체 경로가 260자를 넘는 폴더가 있다. 검색 중 폴더가 사라져도 같은 경로로 갈 수 있다(추정).
 - **원인:** 하위 폴더를 열다가 오류가 나면 표준 라이브러리의 순회자가 끝으로 바뀐다. 코드는 오류를 지우고 계속하려 하지만 반복은 이미 끝난다. 이후 짧아진 목록을 시작용 스냅샷에도 저장한다.
+- **같은 패턴:** LR2 스킨 목록([Lr2SkinLibrary.h:20-22](../src/skin/lr2/Lr2SkinLibrary.h)), 스킨 설정([Lr2SkinSettings.inl:242-244](../src/Lr2SkinSettings.inl)), 런처 스킨 목록([LauncherSkinSettings.inl:83-85](../src/LauncherSkinSettings.inl)), 음원 폴더 목록([BmsParser.cpp:232](../src/BmsParser.cpp)).
 - **재현 결과:** `a`, 긴 폴더, `z` 순서로 두고 검색하니 `a`의 곡만 나왔다. 오류나 경고는 없었다. 재현 프로그램에는 긴 경로 매니페스트가 없어, 정책이 꺼진 PC와 같은 조건이다.
 - **배포 환경:** 게임에는 매니페스트가 있지만 Windows의 `LongPathsEnabled`도 켜져 있어야 한다. 기본값은 꺼짐이며 개발 PC는 켜져 있다. [LongSongImportFix.md](LongSongImportFix.md)에 실제로 260자를 넘은 곡 폴더 사례가 있다.
-- **수정:** 폴더마다 따로 열어 직접 순회하고, 실패한 폴더만 건너뛴다. 건너뛴 폴더는 기존 `warnings`로 알린다. `\\?\` 접두사로 열면 정책과 관계없이 읽을 수 있지만, 이후 음원 읽기까지 같은 처리가 필요해 별도 작업으로 둔다.
+- **수정:** 폴더마다 따로 열어 직접 순회하고, 실패한 폴더만 건너뛴다. 건너뛴 폴더는 기존 `warnings`로 알린다. 건너뛴 폴더가 있으면 메타데이터 캐시 정리와 스냅샷 저장을 생략해, 빠진 곡의 캐시가 지워지지 않게 한다. `\\?\` 접두사로 열면 정책과 관계없이 읽을 수 있지만, 이후 음원 읽기까지 같은 처리가 필요해 별도 작업으로 둔다.
 - **검증:** `BmsLibraryTests`에 긴 폴더를 가운데 둔 시험을 추가한다. 정책이 켜진 PC에서는 통과해 버리므로, 순회 함수에 실패를 넣을 수 있게 만든다.
 - **영향:** 곡 순서와 메타데이터 캐시 형식은 그대로다.
 
@@ -421,6 +430,15 @@ CFG-1, 2, 3, 5는 원인이 같다. **읽기 실패를 빈 데이터로 보고, 
 - **수정:** 결과 화면에 실패를 짧게 표시하고 수동 제출을 안내한다. 이력은 첫 실패만 상태 표시줄에 알리고, DB 열기를 `try` 안으로 옮긴다.
 - **검증:** 네트워크를 끊고 자동 제출, 이력 DB를 잠그고 플레이.
 - **영향:** 표시만 추가된다. IR 제출 자격 규칙은 바꾸지 않는다.
+
+#### ERR-4. 곡 그룹 정렬이 실패하면 목록 전체가 비워짐 (낮음, 재현, 게임에서는 도달하지 않음)
+- **위치:** [lib.rs:352-361](../rust/song_selection/src/lib.rs) `build_groups`, [SongSelectionRust.cpp:218-222](../src/SongSelectionRust.cpp), [SongSelection.cpp:75-84](../src/SongSelection.cpp)
+- **조건:** 한 곡 그룹에 채보가 21개 이상이고, 난이도가 같은 채보의 부제목 언어가 섞여 있다. 현재 게임은 항상 채보마다 그룹을 따로 만들어([Main.cpp:3571](../src/Main.cpp)) 이 비교를 하지 않는다.
+- **원인:** 부제목을 왼쪽 항목의 언어 규칙으로만 비교해, A와 B의 순서가 비교 방향에 따라 달라진다. Rust의 정렬은 이런 비교를 발견하면 패닉한다. 패닉은 오류값으로 바뀌고, C++은 목록 전체를 비운다.
+- **재현 결과:** 그룹 묶기를 켠 임시 프로그램에서 영문·일본어 부제목 30개를 섞으니 300번 중 237번 목록이 비었다. 다른 곡까지 함께 사라졌다. 20개 이하나 한 언어만 쓴 경우는 0번이었다.
+- **수정:** 부제목의 언어 그룹을 먼저 비교하고, 같을 때만 문자열을 비교한다. C++ 구현도 똑같이 고친다.
+- **검증:** `BmsSongSelectionTests`에 채보 30개짜리 곡을 추가한다.
+- **영향:** 지금 화면에는 없다. 곡별로 묶는 화면을 다시 쓰기 전에 고쳐야 한다.
 
 LR2 스킨이 아닌 결과 화면은 창이 포커스를 잃으면 닫힌다([PlayerWindow.inl:482-487](../src/PlayerWindow.inl)). Alt+Tab으로 결과를 놓칠 수 있는데, 의도인지 코드에서 알 수 없었다.
 
@@ -447,13 +465,15 @@ LR2 스킨이 아닌 결과 화면은 창이 포커스를 잃으면 닫힌다([P
 |---|---|
 | BMS/BMSON 파서, 제어 흐름, 인코딩 | 전부 |
 | 판정, 게이지, 점수, 롱노트, 리플레이 형식 | 전부. `LaneOption.h` 후반부, `AutoPlay.h`, `PlayFeedback.h`, `ChartOptions.h`는 안 봄 |
-| 오디오 엔진, ASIO, 입력, 컨트롤러 | 전부. 독점 모드와 ASIO는 실행하지 않음 |
+| 오디오 엔진, ASIO, 컨트롤러 장치, 플레이 입력 | 전부. 독점 모드와 ASIO는 실행하지 않음. 키 설정 화면(`ControlHost.inl`)은 앞부분만 봄 |
 | 로딩·색인·미리듣기·영상 스레드 | 전부 |
 | 스킨 | Lua 실행, ZIP, 이미지, LR2 파서, 글꼴, 적용 경로는 전부. `BeatorajaSkin.cpp`, `Lr2Preview.cpp`, `SkinRenderer.cpp`는 일부 |
-| 설정, 기록, 즐겨찾기, 이력, 메모, 점수 가져오기 | 전부 |
+| 기록, 즐겨찾기, 이력, 메모, 점수 가져오기, 설정 파일 읽기·쓰기 | 전부 |
+| 설정 창(`SettingsWindow.inl`, `SettingsSearch.inl`, `PlayerSettings.inl`) | 번역 여부와 저장 경로만 봄 |
+| Rust 선곡 코드(`rust/song_selection`) | 전부. 메모리 해제와 패닉 처리는 문제없음, ERR-4 참고 |
 | 설치기, 업데이트 | C++ 부분 전부. NSIS 스크립트는 언어 설정만 봄 |
 | `Main.cpp`와 화면 `.inl` | 위 항목과 연결된 구간 |
-| 스킨 에디터, 런처, Rust 코드 | 안 봄. Rust 연결부(`SongSelectionRust.cpp`)의 문자열 변환만 확인 |
+| 스킨 에디터, 런처, 실험용 Rust 백엔드(`rust/bms_backend`) | 안 봄 |
 | 외부 라이브러리 | 안 봄 |
 
 문제를 찾지 못한 주요 부분은 다음과 같다. 스킨 ZIP의 경로·압축비 검사, 이미지 크기 검사, Lua 메모리 한도와 파일 접근 제한, 난이도표 다운로드 상한, 업데이트의 SHA-256 검사와 설치 실패 시 되돌리기, 외부 점수 DB 읽기.
@@ -472,7 +492,7 @@ LR2 스킨이 아닌 결과 화면은 창이 포커스를 잃으면 닫힌다([P
 | 작업 | 발견 | 바꿀 파일 | 위험도 | 실행할 테스트 | 바뀌면 안 되는 것 |
 |---|---|---|---|---|---|
 | **W1** 기록 보호 | CFG-1 | `PlayRecordStore.h`, `Main.cpp`의 안내 | 중간 | `BmsPlayRecordStoreTests` | 기록 파일 형식, 새 파일 생성 |
-| **W2** 곡 검색 복구 | ERR-1 | `SongLibrary.cpp`, `SongScanner.h` | 중간 | `BmsLibraryTests` | 곡 순서, 캐시 형식 |
+| **W2** 곡 검색 복구 | ERR-1 | `SongLibrary.cpp`, `SongScanner.h`, 이어서 같은 패턴 네 곳 | 중간 | `BmsLibraryTests` | 곡 순서, 캐시 형식 |
 | **W3** 오디오 시계 | AUD-1, AUD-2, AUD-4 | `AudioEngine.cpp`, `AudioEngine.h` | 높음 | `BmsAudioTests`(직접 실행), `BmsReplayPlaybackTests` | 끊김 없는 1배속의 판정 시각 |
 | **W4** 스킨 실패 복구 | SKN-1, SKN-3, MEM-1 | `SkinApplicationHost.inl`, `PlayerWindow.inl`, 로그를 쓰는 `Lr2SelectHost.inl`·`SongIntroHost.inl` | 중간 | `SoluthmSkinApplicationTests` | 메인 스킨의 재시도 정책, 정상 스킨 표시 |
 
@@ -485,7 +505,7 @@ W3은 AUD-1, AUD-2, AUD-4 순서로 커밋을 나눈다.
 | **W5** F10 | INP-1 | `PlayerLoop.inl`, `LibraryShortcuts.inl` | 낮음 | `BmsReplayPlaybackTests` | Alt 조합 |
 | **W6** Lua 한도 | SKN-2, SKN-4 | `LuaExecution.cpp`, `LuaExecution.h` | 중간 | `SoluthmBeatorajaSkinTests` | 메모리·명령 수 한도, 샌드박스 |
 | **W7** 파서 입력 검사 | PAR-1, 3, 4, 5, 6 | `BmsParser.cpp`, `BmsonParser.h` | 중간 | `BmsCoreTests`, `BmsCompatibilityTests` | 정상 채보의 노트·해시 |
-| **W8** 인코딩 복구 | PAR-2 | `BmsText.h` | 중간 | `BmsCompatibilityTests` | 지금 읽히는 채보의 글자 |
+| **W8** 인코딩 복구 | PAR-2 | `BmsText.h`, `BmsParser.cpp`의 경고 | 중간 | `BmsCompatibilityTests` | 지금 읽히는 채보의 글자 |
 | **W9** IR 오류 처리 | ERR-2, ERR-3 | `InternetRankingHost.inl`, `HistoryHost.inl` | 낮음 | 기존 시험 없음 | 제출 자격 규칙 |
 | **W10** 목록 파일 보호 | CFG-2, 3, 5 | `Favorites.h`, `FavoriteHost.inl`, `Lr2SkinConfig.h`, `Replay.h` | 낮음 | `BmsFavoritesTests`, `SoluthmLr2ParserTests`, `BmsReplayTests` | 파일 형식 |
 
@@ -495,20 +515,27 @@ W3은 AUD-1, AUD-2, AUD-4 순서로 커밋을 나눈다.
 |---|---|---|---|---|---|
 | **W11** 컨트롤러 재연결 | INP-2 | `ControllerDevice.h`, `GameplayInput.inl`, `PlayerWindow.inl` | 중간 | `BmsControllerTests` | 키 배치, 연결 중 입력 |
 | **W12** 번역 | L10N-1, L10N-2 | 번역표, 화면별 `.inl`, RML, 설치기 | 낮음 | `BmsRmlSettingsHostTests` | 한국어 문구, 외부 스킨의 글자 |
-| **W13** CN 채보 IR | JDG-1, JDG-2 | `PlaybackTransitions.inl`, `ChartRegistration.h`, `tools/ir/` | 중간 | `BmsResultScoreTests`, `test_api.py` | 로컬 기록, 콤보 표시 |
-| **W14** 작은 정리 | JDG-3, JDG-4, THR-1, CFG-4 | 항목별로 다름 | 낮음 | `BmsJudgementTests`, `BmsReplayTests` | 기존 리플레이 결과 |
+| **W13** CN 채보 집계 | JDG-1, JDG-2 | `PlaybackFrame.inl`, `ResultScore.h`, `Lr2SelectHost.inl`, `ChartRegistration.h`, `tools/ir/` | 높음 | `BmsResultScoreTests`, `test_api.py` | EX 점수, BP, 램프, 콤보 표시 |
+| **W14** 곡 종료 시각 | JDG-3 | `PlaybackFrame.inl` | 중간 | `BmsJudgementTests`, `BmsReplayPlaybackTests` | 보정 50ms 이하에서의 종료 시각 |
+| **W15** 지뢰 판정 | JDG-4 | `PlaybackFrame.inl`, `GameplayInput.inl`, `Replay.h` | 높음 | `BmsJudgementTests`, `BmsReplayTests` | 기존 리플레이 결과(옛 규칙 유지) |
+| **W16** ASIO 해제 | THR-1 | `AsioOutput.h` | 높음 | `BmsAudioTests`(직접 실행), ASIO 장치 확인 | 오디오 콜백에 잠금을 넣지 않음 |
+| **W17** 저장 실패 안내 | CFG-4 | `Main.cpp`, `CourseHost.inl`, 저장 호출부 | 낮음 | 기존 시험 없음 | 저장 형식 |
+| **W18** 곡 그룹 정렬 | ERR-4 | `rust/song_selection/src/lib.rs`, `SongSelection.cpp` | 낮음 | `BmsSongSelectionTests` | 현재 곡 목록 순서 |
 
-W12와 W14는 화면이나 항목마다 커밋을 나눈다. AUD-3과 PER-1~3은 측정한 뒤 결정한다.
+W12는 화면마다 커밋을 나눈다. AUD-3과 PER-1~4는 측정한 뒤 결정한다.
 
 ### 순서와 충돌
 - **W3을 W5보다 먼저** 한다. F10이 살아나면 2배속의 어긋남이 드러난다.
-- **W4와 W11**은 `PlayerWindow.inl`을 함께 고친다. W4를 먼저 한다.
-- **W7과 W8**은 파일이 다르지만 같은 테스트 파일에 추가하므로 차례로 한다.
-- 나머지는 서로 순서와 관계없이 진행할 수 있다.
+- **W4를 W11보다 먼저** 한다. `PlayerWindow.inl`을 함께 고친다.
+- **W1을 W17보다 먼저** 한다. `Main.cpp`를 함께 고치고, 실패 안내 방식을 W1에서 정한다.
+- **W7과 W8**은 `BmsParser.cpp`와 같은 테스트 파일을 고치므로 차례로 한다. W2의 `BmsParser.cpp` 부분도 이 둘과 겹치지 않게 한다.
+- **W13, W14, W15**는 `PlaybackFrame.inl`을 함께 고치므로 차례로 한다. W15는 `GameplayInput.inl`에서 W11과도 겹친다.
+- **W12는 마지막**에 한다. W1, W4, W9, W17이 새 안내 문구를 추가하고 W9와는 파일도 겹친다.
+- 그 밖의 작업은 순서와 관계없이 진행할 수 있다.
 - 테스트는 각 작업에 포함한다. 3절의 나머지 항목(번역 비교, `BmsAudioTests` 등록)은 별도 커밋으로 추가한다.
 
 ### 먼저 정할 것
 1. **INP-2:** 컨트롤러가 끊기면 설정을 끄는 것이 의도인가? 권장안은 저장값을 유지하는 것이다.
-2. **JDG-2:** 놓친 CN 꼬리를 로컬 POOR 수에도 넣을 것인가? 권장안은 IR 제출값에만 넣는 것이다.
+2. **JDG-2:** 놓친 CN 꼬리를 로컬 POOR 수에도 넣을 것인가? 권장안은 넣는 것이다. 새 플레이의 POOR 수만 늘고 BP는 같다.
 3. **L10N-1:** 이번 출시에서 어느 화면까지 번역할 것인가? 권장안은 설정, 키 설정, 스킨 선택이다.
 4. **결과 화면:** 포커스를 잃을 때 닫히는 것이 의도인가?
