@@ -2437,6 +2437,7 @@ void loadPlayRecords() {
         }
     }
     gSongPreview.setNormalization(gNormalizePreview?gSettingsFile.parent_path():std::filesystem::path{});
+    if(!gPlayRecordStore.readable())gPlayRecordStore.flush(); // last chance for plays kept in memory before the file changes
     gPlayRecordsFile = gOriginalRecords;
     if(!gLnChoice && !gOriginalRecords.empty()){
         // Preserve untagged original records before legacy path adoption or a v2 write.
@@ -2450,6 +2451,8 @@ void loadPlayRecords() {
     }
     if(!ruleSuffix().empty()&&!gOriginalRecords.empty()) gPlayRecordsFile.replace_filename(gOriginalRecords.stem().wstring()+ruleSuffix()+L".ini");
     gPlayRecordStore.load();
+    if(!gPlayRecordStore.readable())
+        setStatus(L"플레이 기록 파일을 읽지 못했습니다. 기존 기록은 그대로 두고, 파일을 읽을 수 있게 되면 새 기록과 합쳐 저장합니다.");
     loadRivalProfile();
     historyAttach();
 }
@@ -2545,6 +2548,9 @@ bool savePlayRecord(const bms::Chart& chart, bool cleared, unsigned maxCombo, in
             gResultScore.exScore(), gResultScore.judgementCounts(), gResultScore.missCount(), gResultScore.noteCount(),
             currentPlayOptions(chart), currentPlaySeconds());
     if (updated && gList) InvalidateRect(gList, nullptr, FALSE);
+    if (updated && !gPlayRecordStore.lastWriteSucceeded())
+        setStatus(gPlayRecordStore.readable() ? L"플레이 기록을 저장하지 못했습니다." :
+            L"플레이 기록 파일을 읽지 못해 저장을 미뤘습니다. 다음 저장 때 다시 시도합니다.");
     return updated && gPlayRecordStore.lastWriteSucceeded();
 }
 // Tests and tools that only know a path record it under the path key.

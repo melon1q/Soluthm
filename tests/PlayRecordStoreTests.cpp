@@ -303,6 +303,34 @@ int main(int argc, char** argv) {
             require(blocked.saveChart(movedId,true,1,1)&&!blocked.lastWriteSucceeded(),"a failed write is reported");
             std::filesystem::remove(hashFile);
         }
+        {
+            // A file that cannot be read keeps its records; plays made meanwhile join them later.
+            const auto lockedFile=root/L"locked.ini";
+            auto backup=lockedFile;backup+=L".bak";
+            std::filesystem::remove(lockedFile);std::filesystem::remove(backup);
+            {
+                PlayRecordStore before;before.file=lockedFile;before.load();
+                require(before.readable(),"a missing file is not an unreadable one");
+                for(int i=0;i<20;++i)
+                    require(before.save(root/(std::to_wstring(i)+L".bms"),true,10,500000)&&before.lastWriteSucceeded(),"seed records");
+            }
+            const auto original=std::filesystem::file_size(lockedFile);
+            const HANDLE lock=CreateFileW(lockedFile.c_str(),GENERIC_READ,0,nullptr,OPEN_EXISTING,0,nullptr);
+            require(lock!=INVALID_HANDLE_VALUE,"lock");
+            PlayRecordStore during;during.file=lockedFile;during.load();
+            require(!during.readable()&&during.records.empty(),"a locked file is reported");
+            require(during.save(root/L"0.bms",true,30,600000)&&!during.lastWriteSucceeded(),"a save waits for the file");
+            require(during.save(root/L"new.bms",false,5,100000)&&!during.lastWriteSucceeded(),"a second save waits too");
+            CloseHandle(lock);
+            require(std::filesystem::file_size(lockedFile)==original,"a locked file was overwritten");
+            require(during.flush()&&during.readable(),"the next save succeeds");
+            PlayRecordStore after;after.file=lockedFile;after.load();
+            const auto* both=after.findPlayed(normalizedRecordPath(root/L"0.bms"));
+            require(after.records.size()==21&&both&&both->playCount==2&&both->maxCombo==30&&both->bestAccuracyScore==600000,
+                "old and new plays are both kept");
+            require(std::filesystem::is_regular_file(backup),"the previous file is backed up");
+            std::filesystem::remove(lockedFile);std::filesystem::remove(backup);
+        }
 
         std::filesystem::remove(file);
         std::cout << "PlayRecordStore tests passed\n";

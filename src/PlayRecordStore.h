@@ -12,9 +12,14 @@
 // once and rewritten as UTF-16LE (with BOM) through a temporary file that replaces the
 // original, so a crash mid-save leaves the previous file intact and non-ANSI paths survive.
 // Sections this store does not understand are written back unchanged.
+//
+// A file that exists but cannot be read (locked by a backup or antivirus program) is never overwritten:
+// plays are kept in memory and merged with the file's records once a later save can read it.
+// The previous file is copied to <file>.bak at most once a day.
 #include <windows.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <cwctype>
@@ -230,20 +235,34 @@ struct PlayRecordStore {
     // Whether the last write reached the disk.
     bool lastWriteSucceeded() const noexcept {return lastWriteSucceeded_;}
 
+    // False while the file exists but could not be read; nothing is written until it can be.
+    bool readable() const noexcept {return readable_;}
+
     void load() {
         using namespace play_record_detail;
+        // Plays made since this same file could not be read.
+        auto pending = !readable_ && unreadableFile_ == file ? std::move(records) : decltype(records){};
         records.clear();
         foreign_.clear();
         cachedTotals_.reset();
+        readable_ = true;
         if (file.empty()) return;
         std::string bytes;
-        {
-            std::ifstream in(file, std::ios::binary);
-            if (!in) return;
-            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        if (!readFile(bytes)) {
+            readable_ = false;
+            unreadableFile_ = file;
+            records = std::move(pending);
+            return;
         }
         for (auto& section : parseIni(decodeIni(bytes))) {
             if (!loadSection(section)) foreign_.push_back(std::move(section));
+        }
+        for (const auto& [key, record] : pending) {
+            auto& into = records[key];
+            mergeRecord(into, record);
+            if (!record.path.empty()) into.path = record.path;
+            if (record.lastOptions) into.lastOptions = record.lastOptions;
+            if (record.noteCount) into.noteCount = record.noteCount;
         }
     }
 
@@ -347,6 +366,10 @@ struct PlayRecordStore {
     bool flush() {
         lastWriteSucceeded_ = false;
         if (file.empty()) return false;
+        if (!readable_) {
+            load(); // merges this session's plays when the file can be read again
+            if (!readable_) return false;
+        }
         std::wstring text;
         std::map<std::wstring, std::pair<const std::wstring*, const PlayRecord*>> ordered; // stable file order
         for (const auto& [key, record] : records) ordered.emplace(recordSectionForPath(key), std::pair{&key, &record});
@@ -356,6 +379,7 @@ struct PlayRecordStore {
             text += L"[" + section.name + L"]\r\n";
             for (const auto& [name, value] : section.entries) text += name + L"=" + value + L"\r\n";
         }
+        backUpDaily();
         lastWriteSucceeded_ = replaceFile(text);
         return lastWriteSucceeded_;
     }
@@ -365,6 +389,41 @@ private:
     mutable std::size_t totalsComputed_{};
     std::vector<play_record_detail::IniSection> foreign_;
     bool lastWriteSucceeded_{};
+    bool readable_{true};
+    std::filesystem::path unreadableFile_;
+
+    // True with the file's bytes, or with none when there is no file yet. A short lock is waited out.
+    bool readFile(std::string& bytes) const {
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            if (attempt) Sleep(50);
+            bytes.clear();
+            const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (handle == INVALID_HANDLE_VALUE) {
+                const DWORD error = GetLastError();
+                if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return true;
+                continue;
+            }
+            std::vector<char> buffer(1 << 16);
+            DWORD read{};
+            bool ok;
+            while ((ok = ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr) != 0) && read)
+                bytes.append(buffer.data(), read);
+            CloseHandle(handle);
+            if (ok) return true;
+        }
+        return false;
+    }
+    void backUpDaily() const {
+        auto backup = file; backup += L".bak";
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(file, error)) return;
+        const auto saved = std::filesystem::last_write_time(backup, error);
+        if (!error && std::filesystem::file_time_type::clock::now() - saved < std::chrono::hours(24)) return;
+        // CopyFile keeps the source's time, which would make every save look a day late.
+        if (CopyFileW(file.c_str(), backup.c_str(), FALSE))
+            std::filesystem::last_write_time(backup, std::filesystem::file_time_type::clock::now(), error);
+    }
 
     static std::array<int,5> addedCounts(const std::array<int,5>& a, const std::array<int,5>& b) {
         std::array<int,5> total{};
