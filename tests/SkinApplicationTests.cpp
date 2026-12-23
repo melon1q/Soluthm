@@ -465,6 +465,13 @@ return { type = 7, w = 640, h = 480, source = { { id = 0, path = "parts.png" } }
     const bool favorite=isFavoriteChart(gCharts[0]);
     click(420,320);require(isFavoriteChart(gCharts[0])!=favorite,"the favourite button did nothing");
     click(420,320);require(isFavoriteChart(gCharts[0])==favorite,"the favourite button did not toggle back");
+    // The same button when the result is composed on the GPU, which has a renderer of its own.
+    const bool unavailable=gGpuUnavailable;
+    gCompositionEnabled=true;gGpuUnavailable=false;gResultReplaySaved={};
+    require(presentBeatorajaResult(640,480),"GPU result host presentation failed");
+    click(320,320);require(gResultReplaySaved[1],"the replay button did nothing on the GPU result");
+    gCompositionPresenter.reset();gCompositionEnabled=false;gGpuUnavailable=unavailable;
+    pixel(1,1);
     gResultFade.start(ResultFade::Clock::now());gResultReplaySaved={};
     click(320,320);require(!gResultReplaySaved[1],"a click during the fade reached the skin");
     resetResultFade();

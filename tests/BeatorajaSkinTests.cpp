@@ -27,8 +27,11 @@ static const SkinElement* findBinding(const SkinScreen& screen, const std::strin
 }
 
 // A finished 7KEYS play of 1000 notes, as the host fills it: EX 1700 (AA), with or without a best before it.
-static void fillResult(SkinDataProvider& provider, bool record) {
+static void fillResult(SkinDataProvider& provider, bool record, IrStatus ranking = IrStatus::Offline) {
     provider.beginFrame(ScreenKind::Result);
+    auto view = std::make_shared<IrRankingView>();
+    view->status = ranking;
+    provider.setInternetRanking(view);
     const auto set = [&](const char* name, std::int64_t value) { check(provider.set(SkinBindingRegistry::find(name)->id, value), name); };
     set("result.totalNotes", 1000); set("result.exScore", 1700); set("result.maxCombo", 400); set("result.missCount", 20);
     set("result.perfect", 750); set("result.great", 200); set("result.good", 30); set("result.bad", 5); set("result.poor", 15);
@@ -1175,6 +1178,7 @@ return { type = 0, w = 1280, h = 720, timingvisualizer = { { id = "timing" } }, 
 local ms = main_state
 local destination = { { id = "bar", dst = { { x = 0, y = 0, w = ms.number(71) / ms.number(74) * 100, h = 20 } } } }
 if ms.option(160) then destination[#destination+1] = { id = "bar", dst = { { x = 0, y = 40, w = 10, h = 20 } } } end
+if ms.option(51) then destination[#destination+1] = { id = "bar", dst = { { x = 0, y = 160, w = 10, h = 20 } } } end
 if ms.number(176) < 0 then destination[#destination+1] = { id = "bar", dst = { { x = 0, y = 80, w = 10, h = 20 } } } end
 if ms.event_index(40) == 2 and ms.number(154) == 78 and ms.number(1163) == 2 then destination[#destination+1] = { id = "bar", dst = { { x = 0, y = 120, w = 10, h = 20 } } } end
 return { type = 7, w = 1280, h = 720, source = { { id = 0, path = "parts/frame-a.png" } },
@@ -1201,6 +1205,8 @@ return { type = 7, w = 1280, h = 720, source = { { id = 0, path = "parts/frame-a
             check(elements.size() == 9 && std::abs(elements[0].width - 170) < 1e-6, "built from a play with a record");
             check(elements[3].beatoraja->selectButton == 316 && elements[4].beatoraja->selectButton == 0 && elements[5].beatoraja->selectAction > 0 &&
                 elements[6].beatoraja->selectSlider && elements[7].boxMode == "title" && elements[8].boxMode == "backbmp", "result buttons, ranking slider and images");
+            fillResult(provider, true, IrStatus::Waiting);
+            check(build(&provider.snapshot()).loaded.package->screens.at(ScreenKind::Result).elements.size() == 10, "signed in while built from the play");
             {
                 const beatoraja::LoadStateScope scope(nullptr);
                 check(!beatoraja::loadReadState(), "a new load starts over");
