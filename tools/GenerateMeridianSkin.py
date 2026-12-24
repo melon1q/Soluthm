@@ -555,7 +555,8 @@ def selection_outline(w, h, corner, frames):
 
 
 def song_list(sk):
-    slots, step, first, center, bw, bh = 13, 64, 136, 6, 940, 58
+    slots, step, first, center, bw, bh = 13, 66, 124, 6, 940, 62
+    list_height = (slots - 1) * step + bh
     lamp_width, corner = 14, 10
     # Bar pictures by type: song, folder, table, course, missing song, command, search.
     kinds = [(INK, (36, 36, 36), (46, 46, 46), ""), ((38, 38, 38), PLATE, DIM, "DIR"),
@@ -588,7 +589,7 @@ def song_list(sk):
     for name in tones:
         sk.define("text", f"title-{name}", size=30, align=0, overflow=2)
     order = ["song", "new", "song", "new", "folder", "folder", "table", "course", "gone", "song", "table"]
-    texts = [{"id": f"title-{n}", "dst": [{"x": 94, "y": 13, "w": 676, "h": 31, **dict(zip("rgb", tones[n]))}]} for n in order]
+    texts = [{"id": f"title-{n}", "dst": [{"x": 94, "y": (bh - 31) // 2, "w": 676, "h": 31, **dict(zip("rgb", tones[n]))}]} for n in order]
     lamps = []
     for i, (name, color) in enumerate(LAMPS):
         badge = Image.new("RGBA", (lamp_width, bh), color)
@@ -606,26 +607,25 @@ def song_list(sk):
     strip = sk.atlas.add(("digits", MD, 10), digit_strip(*MD, 10))
     for i, color in enumerate(DIFFICULTY):
         ident = sk.define("value", f"bar-level-{i}", src=1, x=strip[0], y=strip[1], w=strip[2], h=strip[3], divx=10, digit=2, align=2)
-        levels.append({"id": ident, "dst": [{"x": 27, "y": 15, "w": MD[0], "h": MD[1], **dict(zip("rgb", color))}]})
+        levels.append({"id": ident, "dst": [{"x": 27, "y": (bh - MD[1]) // 2, "w": MD[0], "h": MD[1], **dict(zip("rgb", color))}]})
     labels = []
     for text, x, color in (("LN", 782, BLUE), ("R", 822, TEXT), ("M", 848, RED), ("CN", 782, DIM), ("HCN", 782, PURPLE)):
         w = 36 if x == 782 else 22
         img = plate(w, 22, mix(PLATE, color, 0.35), mix(PLATE, color, 0.2), color, 4)
         img.alpha_composite(words(text, 13, mix(color, WHITE, 0.4), (w, 22), "c"))
         ident = sk.picture(f"bar-label-{text}", sk.atlas.add(("label", text), img))
-        labels.append({"id": ident, "dst": [{"x": x, "y": 18, "w": w, "h": 22, "r": 255, "g": 255, "b": 255}]})
-    sk.d["songlist"] = {"id": "songlist", "center": center, "clickable": list(range(slots)), "listoff": entries, "liston": entries,
-                        "text": texts, "lamp": lamps, "level": levels, "label": labels,
-                        "graph": {"id": "bar-lamps", "dst": [{"x": 94, "y": 5, "w": 676, "h": 4, **white}]}}
-
-    sk.place("songlist", 0, 0, 1, 1)
-    active_bar = entries[center]["dst"][0]
-    active_top = H - active_bar["y"] - bh
+        labels.append({"id": ident, "dst": [{"x": x, "y": (bh - 22) // 2, "w": w, "h": 22, "r": 255, "g": 255, "b": 255}]})
     frames = 36
     sheet = sk.atlas.add("selection-outline", selection_outline(bw, bh, corner, frames))
     outline = sk.picture("selection-outline", sheet, divy=frames, cycle=1440)
-    sk.place(outline, active_bar["x"], active_top, bw, bh, op=[2])
-    sk.fill(1850, active_top + 12, 4, bh - 24, TEXT, op=[-2])
+    sk.d["songlist"] = {"id": "songlist", "center": center, "clickable": list(range(slots)), "listoff": entries, "liston": entries,
+                        "text": texts, "lamp": lamps, "level": levels, "label": labels,
+                        # Bar graph destinations follow the row and only draw for populated slots.
+                        "graph": [{"id": "bar-lamps", "dst": [{"x": 94, "y": 5, "w": 676, "h": 4, **white}]},
+                                  {"id": outline, "dst": [{"x": 0, "y": 0, "w": bw, "h": bh}]}]}
+
+    sk.place("songlist", 0, 0, 1, 1)
+    sk.fill(1850, first + center * step + 12, 4, bh - 24, TEXT)
 
     # Speed, FLOATING (BMZ 1901/1902) and search above the list; the gutter hides the bars' right ends.
     sk.panel("gutter", "000000FF")
@@ -641,11 +641,11 @@ def song_list(sk):
     sk.fill(1250, 118, 622, 2, EDGE)
     sk.words("SEARCH", 1264, 90, 14, FAINT)
     sk.text(1336, 85, 526, 28, TEXT, ref=30)
-    sk.fill(1900, first, 4, slots * step - 6, EDGE)
+    sk.fill(1900, first, 4, list_height, EDGE)
     handle = sk.atlas.add("handle", plate(18, 54, TEXT, mix(TEXT, INK, 0.25), TEXT, 5))
     sk.known.add("list-slider")
     sk.d["slider"].append({"id": "list-slider", "src": 1, "x": handle[0], "y": handle[1], "w": handle[2], "h": handle[3],
-                           "angle": 2, "range": slots * step - 6 - 54, "type": 1})
+                           "angle": 2, "range": list_height - 54, "type": 1})
     sk.place("list-slider", 1893, first, 18, 54)
 
 
