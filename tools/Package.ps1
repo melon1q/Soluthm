@@ -42,6 +42,12 @@ $licenseFiles = @{
 }
 # Folders taken from the source tree (git-tracked, so no leftovers from local experiments).
 $sourceFolders = @('Assets/Fonts', 'Assets/Skins/DefaultSkin', 'Assets/Skins/Lr2Default', 'Assets/Songs/Soluthm Test')
+# Meridian has a fixed set of assets; do not ship locally saved skin options or experiments.
+$meridianFiles = @(
+    'select.json', 'play7.json', 'decide.json', 'result.json',
+    'img/bg.png', 'img/parts.png', 'img/nyc.jpg', 'img/play7-bg.png', 'img/play7-parts.png',
+    'img/decide-nyc.jpg', 'img/decide-parts.png', 'img/result-parts.png'
+) | ForEach-Object { "Assets/Skins/Meridian/$_" }
 $uiFolder = 'Assets/UI'   # *.rml and *.rcss only
 $readme = Join-Path $projectRoot 'docs/BetaREADME.md'
 
@@ -52,6 +58,9 @@ foreach ($relative in $buildFiles) {
 }
 foreach ($relative in $sourceFolders + $uiFolder) {
     if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative) -PathType Container)) { throw "Missing source folder: $relative" }
+}
+foreach ($relative in $meridianFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $relative) -PathType Leaf)) { throw "Missing Meridian asset: $relative" }
 }
 if (-not (Test-Path -LiteralPath $readme -PathType Leaf)) { throw 'docs/BetaREADME.md is missing.' }
 foreach ($relative in $licenseFiles.Values) {
@@ -104,6 +113,7 @@ foreach ($folder in $sourceFolders) {
     New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null
     Copy-Item -LiteralPath (Join-Path $projectRoot $folder) -Destination $target -Recurse
 }
+foreach ($relative in $meridianFiles) { Copy-Relative $projectRoot $relative }
 # These two older sounds stay in the source tree for local builds but are not distributed.
 foreach ($name in 'click.mp3', 'songlistscroll.mp3') {
     $unshipped = Join-Path $destination "Assets/Skins/DefaultSkin/sounds/$name"
@@ -126,7 +136,7 @@ New-Item -ItemType Directory -Path (Join-Path $destination 'Theme') | Out-Null
 
 # Final guard against anything that must not ship.
 $skinDirs = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Assets/Skins') -Directory | ForEach-Object Name)
-$unexpectedSkins = @($skinDirs | Where-Object { $_ -notin 'DefaultSkin', 'Lr2Default' })
+$unexpectedSkins = @($skinDirs | Where-Object { $_ -notin 'DefaultSkin', 'Lr2Default', 'Meridian' })
 if ($unexpectedSkins.Count) { throw "Unexpected skin folders in package: $($unexpectedSkins -join ', ')" }
 $themeItems = @(Get-ChildItem -LiteralPath (Join-Path $destination 'Theme') -Force | Where-Object Name -ne 'README.txt')
 if ($themeItems.Count) { throw 'Theme folder must ship empty (README only).' }

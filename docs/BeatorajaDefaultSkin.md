@@ -2,7 +2,7 @@
 
 작성일: 2026-12-09. 생성기: `tools/GenerateBeatorajaDefaultSkin.py`, 결과: `Assets/Skins/DefaultSkin/beatoraja/`.
 
-Soluthm이 기본으로 들고 다니는 스킨이다. beatoraja JSON 스킨 형식으로 만들었고, 필수 기능만 담았다. 그림은 모두 스크립트가 직접 그리며 다른 스킨의 파일을 복사하지 않는다. 문자는 시스템 글꼴을 쓰므로 한글·일본어 곡명도 그대로 나온다.
+Soluthm이 동봉하는 기존 beatoraja 스킨이며, Meridian을 제공하지 않는 화면의 기본 스킨으로 사용한다. beatoraja JSON 형식으로 만들었고, 필수 기능만 담았다. 그림은 모두 스크립트가 직접 그리며 다른 스킨의 파일을 복사하지 않는다. 문자는 시스템 글꼴을 쓰므로 한글·일본어 곡명도 그대로 나온다.
 
 ## 화면별 파일
 
@@ -48,8 +48,8 @@ START(키보드 Q), SELECT(W)를 누르고 있는 동안, 또는 둘을 함께 �
 
 ## 적용 방식
 
-- 새로 설치할 때(첫 실행 설정) 비어 있는 화면 슬롯에 이 스킨이 자동으로 배정된다. 위 표의 모든 화면이 대상이며, 같은 화면에 번들 LR2 스킨(`Lr2Default`)도 있으면 이쪽이 우선한다. `LauncherSkinSettings`의 스킨 파일 선택이나 스킨 선택 화면에서 언제든 바꿀 수 있다.
-- 이미 슬롯을 지정해 둔 설치본은 바뀌지 않는다. 설정의 화면별 스킨에서 `[beatoraja] Soluthm Default …`를 고르면 된다.
+- 첫 실행 및 기본 스킨 초기화는 [Meridian](MeridianSkin.md)을 우선 배정한다. 5KEY·14KEY·10KEY·9KEY 플레이, 스킨 선택, 코스 결과는 현재 이 문서의 스킨을 기본으로 사용한다. 동봉 beatoraja 파일이 있는 화면에서는 번들 LR2 스킨보다 우선한다.
+- 이전 설치본에서 동봉 기본 스킨을 사용하던 Meridian 지원 화면만 한 번 자동 전환한다. 직접 선택한 다른 스킨은 유지하며, 언제든 화면별 스킨 선택에서 `[beatoraja] Soluthm Default …`로 돌아갈 수 있다.
 - 빌드는 `Assets/Skins/DefaultSkin/` 폴더 전체를 실행 파일 옆으로 복사하므로 따로 설정할 것이 없다. `tools/Package.ps1`도 같은 폴더를 배포 대상으로 삼는다.
 
 ## 다시 만들기

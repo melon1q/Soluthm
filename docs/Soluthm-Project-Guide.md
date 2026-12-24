@@ -103,6 +103,7 @@ flowchart LR
 | `src/skin/` | `.semaskin` 패키지 로드, 데이터 바인딩, 요소 레이아웃·애니메이션·렌더링 |
 | `src/editor/` | Soluthm 스킨 에디터 문서 모델·화면·편집 기능 |
 | `Assets/Skins/DefaultSkin/` | 기본 스킨 패키지와 기본 참조 화면 |
+| `Assets/Skins/Meridian/` | 우선 적용되는 기본 beatoraja 스킨(선곡·7KEY 플레이·결정·결과) |
 | `src/Launcher.cpp`, `src/SharedStartupSettings.h` | 앱 시작 설정, 경로·라이브러리·스킨 옵션을 다루는 런처 |
 | `Assets/` | 폰트, UI, 기본 HUD 이미지, 아이콘·효과음 등 배포 리소스 |
 
@@ -282,8 +283,8 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 - `SoluthmSkin-Phase*-Implementation.md`와 `SoluthmSkin-Phase4-Progress.md`는 단계별 구현 범위를 담는다.
 - [LR2 스킨 호환 현황](Lr2SkinCompatibility.md), [LR2 파서 규칙](Lr2SkinPhase1.md)
 - [beatoraja JSON 스킨 부분 지원 (플레이 화면)](BeatorajaSkinSupport.md)
-- [기본 스킨 (beatoraja 형식, 전 화면)](BeatorajaDefaultSkin.md)
-- [Meridian 스킨 (BMZ·Soluthm 확장, 선곡·7KEY 플레이·결정·결과)](MeridianSkin.md)
+- [기존 기본 스킨 (beatoraja 형식, Meridian 미지원 화면의 기본)](BeatorajaDefaultSkin.md)
+- [Meridian 기본 스킨 (BMZ·Soluthm 확장, 선곡·7KEY 플레이·결정·결과)](MeridianSkin.md)
 - [Soluthm 전용 스킨 규격 초안 (beatoraja 확장, 판정 제한까지 구현)](SoluthmSkinExtension-v1-draft.md)
 - [런처](Launcher-2026-11-03.md), [결과 기록 표시](PreviousRecordDisplayFix-2026-11-02.md)
 

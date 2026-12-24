@@ -12,7 +12,22 @@
 
 ## 적용
 
-스킨 선택 화면의 **선곡** 슬롯에서 `[BMZ] Soluthm Meridian Select`를 고른다. 첫 실행 설정은 이 스킨을 자동으로 배정하지 않는다. `BmsPlayer`를 빌드하면 실행 파일 옆 `Assets/Skins/Meridian/`에 복사되지만 `tools/Package.ps1`의 배포 목록에는 넣지 않았다.
+Meridian은 Soluthm의 기본 beatoraja 스킨이다. 첫 실행 및 설정의 **모두 기본 스킨으로** 동작에서 아래 네 화면을 우선 배정한다.
+
+| 화면 | 기본 파일 |
+| --- | --- |
+| 선곡 | `Meridian/select.json` |
+| 7KEY 플레이 | `Meridian/play7.json` |
+| 결정 | `Meridian/decide.json` |
+| 결과 | `Meridian/result.json` |
+| 5KEY·14KEY·10KEY·9KEY 플레이 | `DefaultSkin/beatoraja/play5.json`, `play14.json`, `play10.json`, `play9.json` |
+| 스킨 선택·코스 결과 | `DefaultSkin/beatoraja/skinselect.json`, `courseresult.json` |
+
+동봉 beatoraja 파일이 없는 모드에서는 기존 내장 렌더러를 사용한다. 이전 프로필의 동봉 beatoraja 기본 스킨은 지원 화면에 한해 한 번 Meridian으로 전환하고, 별도로 지정한 다른 스킨이나 명시적으로 선택한 내장 스킨은 유지한다. 이후 사용자가 이전 기본 스킨을 다시 선택할 수 있다.
+
+`BmsPlayer`를 빌드하면 실행 파일 옆 `Assets/Skins/Meridian/`에 복사되며, `tools/Package.ps1`의 배포 대상에도 포함한다. 스킨 선택 화면의 **선곡** 슬롯에서는 `[BMZ] Soluthm Meridian Select`를 개별 선택할 수 있다.
+
+기본 배정 변경 확인(2026-12-24, 기준 커밋 `3f3d4ca`): `src/Lr2SkinSettings.inl`과 `tools/Package.ps1`을 수정했다. Release 빌드와 `SoluthmLr2SkinSettingsTests`에서 신규 배정, 기존 기본 스킨의 1회 전환, 사용자 선택 보존을 검증했다. 임시 배포 폴더에서 Meridian 12개 자산과 기존 beatoraja 보완 화면 6개가 포함되는 것을 확인했다. 실제 사용자 프로필 전환 및 NSIS 설치 마법사는 실행하지 않았다.
 
 **7KEY 플레이** 슬롯에서는 `Soluthm Meridian 7KEY` (`play7.json`)을 고른다.
 

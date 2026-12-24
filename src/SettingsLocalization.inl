@@ -333,6 +333,7 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"오프셋 값", "Offset", "オフセット"},
     {"플레이 스코어 그래프", "In-Game Score Graph", "プレイ中のスコアグラフ"},
     {"Soluthm 기본 스킨", "Default Soluthm Skin", "Soluthm標準スキン"},
+    {"Soluthm 내장 스킨", "Built-in Soluthm Skin", "Soluthm内蔵スキン"},
     {"스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다.", "Used when no skin is assigned or when it fails to load.", "スキンが未指定、または読み込みに失敗した画面に使います。"},
     {"기본 화면 사용 중", "Using the Default Skin", "標準スキンを使用中"},
     {"시스템 자원 표시", "Show System Metrics", "システム情報を表示"},

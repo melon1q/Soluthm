@@ -380,18 +380,51 @@ bool bundledLr2Skin(const std::filesystem::path& file) {
     return !relative.empty()&&*relative.begin()!=L"..";
 }
 
-// The game's own beatoraja-format skins (Assets/Skins/DefaultSkin/beatoraja, tools/GenerateBeatorajaDefaultSkin.py),
-// one file per screen type: play 7/5/14/10/9KEY, select, decide, result, skin select and course result.
-std::map<int,std::filesystem::path> bundledBeatorajaSkins() {
+std::map<int,std::filesystem::path> bundledBeatorajaSkins(const std::filesystem::path& folder) {
     std::map<int,std::filesystem::path> found;
     std::error_code error;
-    std::filesystem::directory_iterator it(gLr2SkinRoot/L"DefaultSkin"/L"beatoraja",error);
+    std::filesystem::directory_iterator it(folder,error);
     for(;!error&&it!=std::filesystem::directory_iterator{};it.increment(error)) {
         const auto& path=it->path();
         if(!beatorajaSkinFile(path))continue;
         if(const auto header=soluthm::skin::beatoraja::readHeader(path))found.emplace(header->type,path);
     }
     return found;
+}
+
+// Meridian is the default wherever it has a screen. The previous bundled beatoraja skin covers the other modes.
+std::map<int,std::filesystem::path> bundledBeatorajaSkins() {
+    auto found=bundledBeatorajaSkins(gLr2SkinRoot/L"Meridian");
+    found.merge(bundledBeatorajaSkins(gLr2SkinRoot/L"DefaultSkin"/L"beatoraja"));
+    return found;
+}
+
+// Existing profiles that used the previous bundled defaults switch once. Explicitly chosen other skins,
+// and later choices of the old bundled skin, remain valid.
+void migrateMeridianDefaults() {
+    if(gSettingsFile.empty()||gLr2CommandLine||
+       GetPrivateProfileIntW(L"LR2Skin",L"MeridianDefaultsApplied",0,gSettingsFile.c_str()))return;
+    const auto meridian=bundledBeatorajaSkins(gLr2SkinRoot/L"Meridian");
+    if(meridian.empty())return;
+    const auto previous=bundledBeatorajaSkins(gLr2SkinRoot/L"DefaultSkin"/L"beatoraja");
+    auto defaults=meridian;
+    defaults.insert(previous.begin(),previous.end());
+    bool saved=true;
+    for(const auto& slot:lr2ScreenSlots()) {
+        const int type=static_cast<int>(slot.type);
+        const auto next=defaults.find(type);
+        if(next==defaults.end())continue;
+        const auto old=previous.find(type);
+        const bool oldDefault=meridian.contains(type)&&old!=previous.end()&&sameLr2SkinFile(*slot.file,old->second);
+        // An absent key predates per-screen setup; a saved empty value explicitly requests the built-in renderer.
+        wchar_t first[2]{};
+        GetPrivateProfileStringW(L"LR2Skin",slot.iniKey,L"?",first,2,gSettingsFile.c_str());
+        if(!oldDefault&&!(slot.file->empty()&&first[0]==L'?'))continue;
+        *slot.file=next->second;
+        writeLr2IniPath(slot.iniKey,*slot.file);
+        saved&=sameLr2SkinFile(readLr2IniPath(slot.iniKey),*slot.file);
+    }
+    if(saved)WritePrivateProfileStringW(L"LR2Skin",L"MeridianDefaultsApplied",L"1",gSettingsFile.c_str());
 }
 
 bool finishLr2StartupSetup(bool assignSkins=true) {
@@ -422,11 +455,15 @@ bool finishLr2StartupSetup(bool assignSkins=true) {
             writeLr2IniPath(slot.iniKey,*slot.file);
         }
     }
-    if(found&&assignSkins)WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",L"0",gSettingsFile.c_str());
+    if(found&&assignSkins) {
+        WritePrivateProfileStringW(L"LR2Skin",L"SetupPending",L"0",gSettingsFile.c_str());
+        migrateMeridianDefaults();
+    }
     return found;
 }
 
 bool needsLr2StartupSetup() {
+    migrateMeridianDefaults();
     if(GetPrivateProfileIntW(L"LR2Skin",L"SetupPending",0,gSettingsFile.c_str()))
         return !finishLr2StartupSetup();
     const auto slots=lr2ScreenSlots();
@@ -490,7 +527,7 @@ void syncLr2SkinSettings(const std::wstring& status=L"") {
     bool unchecked=false;
     for(std::size_t index=0;index<slots.size();++index) {
         const auto& slot=slots[index];
-        Options options{{"none",settingsText(slot.type==soluthm::skin::lr2::ScreenType::SoundSet?"기본 소리":"Soluthm 기본 스킨")}};
+        Options options{{"none",settingsText(slot.type==soluthm::skin::lr2::ScreenType::SoundSet?"기본 소리":"Soluthm 내장 스킨")}};
         std::string selected="none";
         for(std::size_t i=0;i<gLr2Skins.size();++i) {
             const auto& skin=gLr2Skins[i];
@@ -639,7 +676,13 @@ bool handleLr2SkinSetting(const std::string& id,const std::string& value) {
     if(id=="lr2-rescan"){rescanLr2Skins();syncLr2SkinSettings();return true;}
     const auto slots=lr2ScreenSlots();
     if(id=="lr2-clear") {
-        for(const auto& slot:slots)slot.file->clear();
+        const auto bundled=bundledBeatorajaSkins();
+        for(const auto& slot:slots) {
+            if(const auto found=bundled.find(static_cast<int>(slot.type));found!=bundled.end())
+                *slot.file=found->second;
+            else slot.file->clear();
+        }
+        migrateMeridianDefaults();
         saveLr2SkinSettings();
         applyLr2SkinSettings();
         syncLr2SkinSettings(L"모든 화면에 기본 스킨을 사용합니다.");

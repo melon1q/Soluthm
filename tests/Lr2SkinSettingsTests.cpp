@@ -106,6 +106,13 @@ int wmain(int argc,wchar_t** argv) {
             // The game's own beatoraja skins cover play, select, skin select and course result slots, ahead of any LR2 skin.
             const auto own=output/L"Assets/Skins/DefaultSkin/beatoraja";
             writeText(own/L"play7.json",R"({"type":0,"name":"Bundled","destination":[]})");
+            writeText(own/L"play5.json",R"({"type":1,"name":"Bundled","destination":[]})");
+            writeText(own/L"play14.json",R"({"type":2,"name":"Bundled","destination":[]})");
+            writeText(own/L"play10.json",R"({"type":3,"name":"Bundled","destination":[]})");
+            writeText(own/L"play9.json",R"({"type":4,"name":"Bundled","destination":[]})");
+            writeText(own/L"select.json",R"({"type":5,"name":"Bundled","destination":[]})");
+            writeText(own/L"decide.json",R"({"type":6,"name":"Bundled","destination":[]})");
+            writeText(own/L"result.json",R"({"type":7,"name":"Bundled","destination":[]})");
             writeText(own/L"skinselect.json",R"({"type":9,"name":"Bundled","destination":[]})");
             writeText(own/L"courseresult.json",R"({"type":15,"name":"Bundled","destination":[]})");
             gSettingsFile=output/L"beatoraja-profile.ini";
@@ -113,7 +120,40 @@ int wmain(int argc,wchar_t** argv) {
             loadLr2SkinSettings(output);
             require(finishLr2StartupSetup()&&samePath(gLr2PlayFile,own/L"play7.json")&&
                 samePath(gLr2SkinSelectFile,own/L"skinselect.json")&&samePath(gLr2CourseResultFile,own/L"courseresult.json")&&
-                gLr2ResultFile.empty(),"new profile gets the bundled beatoraja skin for the screens it covers");
+                samePath(gLr2ResultFile,own/L"result.json"),"new profile gets the bundled beatoraja skin for the screens it covers");
+
+            const auto meridian=output/L"Assets/Skins/Meridian";
+            writeText(meridian/L"play7.json",R"({"type":0,"name":"Meridian","destination":[]})");
+            writeText(meridian/L"select.json",R"({"type":5,"name":"Meridian","destination":[]})");
+            writeText(meridian/L"decide.json",R"({"type":6,"name":"Meridian","destination":[]})");
+            writeText(meridian/L"result.json",R"({"type":7,"name":"Meridian","destination":[]})");
+            const auto customResult=installed/L"custom-result.json";
+            writeText(customResult,R"({"type":7,"name":"Custom","destination":[]})");
+            writeLr2IniPath(L"Result",customResult);
+            writeLr2IniPath(L"Play5",{}); // An explicitly selected built-in screen remains selected.
+            WritePrivateProfileStringW(L"LR2Skin",L"Play14",nullptr,gSettingsFile.c_str()); // Older profiles may lack a slot.
+            loadLr2SkinSettings(output);
+            require(!needsLr2StartupSetup()&&samePath(gLr2PlayFile,meridian/L"play7.json")&&
+                samePath(gLr2SelectFile,meridian/L"select.json")&&samePath(gLr2DecideFile,meridian/L"decide.json")&&
+                samePath(gLr2ResultFile,customResult)&&gLr2Play5File.empty()&&samePath(gLr2Play14File,own/L"play14.json")&&
+                soluthm::iniText(gSettingsFile,L"LR2Skin",L"MeridianDefaultsApplied")==L"1",
+                "existing defaults migrate once; custom and explicitly built-in slots are preserved");
+            writeLr2IniPath(L"Play7",own/L"play7.json");
+            loadLr2SkinSettings(output);
+            require(!needsLr2StartupSetup()&&samePath(gLr2PlayFile,own/L"play7.json"),
+                "choosing the previous default after migration is persistent");
+
+            gSettingsFile=output/L"meridian-profile.ini";
+            require(soluthm::seedLr2SetupForNewSettings(gSettingsFile,gSettingsFile),"Meridian profile setup initialized");
+            loadLr2SkinSettings(output);
+            require(!needsLr2StartupSetup()&&samePath(gLr2PlayFile,meridian/L"play7.json")&&
+                samePath(gLr2SelectFile,meridian/L"select.json")&&samePath(gLr2DecideFile,meridian/L"decide.json")&&
+                samePath(gLr2ResultFile,meridian/L"result.json")&&samePath(gLr2Play5File,own/L"play5.json")&&
+                samePath(gLr2Play14File,own/L"play14.json")&&samePath(gLr2Play10File,own/L"play10.json")&&
+                samePath(gLr2Play9File,own/L"play9.json")&&samePath(gLr2SkinSelectFile,own/L"skinselect.json")&&
+                samePath(gLr2CourseResultFile,own/L"courseresult.json"),"new profiles get Meridian and per-screen beatoraja fallbacks");
+            std::filesystem::remove(customResult);
+            std::filesystem::remove_all(meridian);
             std::filesystem::remove_all(output/L"Assets/Skins/DefaultSkin");
             gSettingsFile=output/L"new-profile.ini";
             loadLr2SkinSettings(output);

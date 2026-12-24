@@ -215,7 +215,7 @@
 <div class="row" id="lr2-custom-offset-row" style="display:none"><label for="lr2-custom-offset">오프셋 값</label><div class="ctl"><input id="lr2-custom-offset" type="range" min="-640" max="640" step="1" value="0" /><div id="lr2-custom-offset-value" class="range-value">0</div></div></div>
 <div class="row"><label for="lr2-score-graph">플레이 스코어 그래프</label><div class="ctl"><select id="lr2-score-graph" style="white-space: nowrap; overflow: hidden;"></select></div></div>
 <div id="lr2-status" class="hint"></div>
-<h3><button class="help-toggle" id="help-toggle-default-skin">Soluthm 기본 스킨 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
+<h3><button class="help-toggle" id="help-toggle-default-skin">Soluthm 내장 스킨 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
 <div class="description" id="help-text-default-skin">스킨을 지정하지 않은 화면이나 로드에 실패한 화면에 적용됩니다.</div>
 <div id="skin-state" class="hint">기본 화면 사용 중</div>
 <div id="skin-path" class="hint"></div>

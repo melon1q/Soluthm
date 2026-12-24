@@ -79,7 +79,7 @@ std::filesystem::path gSkinPreviewRequested; // the last picture asked for, so i
 SkinPicture skinPicture(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type, HWND notify) {
     if (type == soluthm::skin::lr2::ScreenType::SoundSet)
         return {{}, {}, skin.empty() ? "기본 소리 (설정의 사운드 폴더)" : "사운드셋"};
-    if (skin.empty()) return {{}, {}, "Soluthm 기본 스킨"};
+    if (skin.empty()) return {{}, {}, "Soluthm 내장 스킨"};
     auto found = gSkinPreviewFound.find(skin.wstring());
     if (found == gSkinPreviewFound.end())
         found = gSkinPreviewFound.emplace(skin.wstring(), soluthm::skin::lr2::findThumbnail(skin)).first;
@@ -273,7 +273,7 @@ void syncSkinTheme() {
 
 // What a screen without a chosen file uses.
 std::string noSkinName(const Lr2ScreenSlot& slot) {
-    return slot.type == soluthm::skin::lr2::ScreenType::SoundSet ? "기본 소리" : "Soluthm 기본 스킨";
+    return slot.type == soluthm::skin::lr2::ScreenType::SoundSet ? "기본 소리" : "Soluthm 내장 스킨";
 }
 // One screen's page: its skin, the preview, and that skin's option rows.
 void syncSkinScreen(const Lr2ScreenSlot& slot) {
@@ -562,7 +562,7 @@ void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame, int visibleRows
     const auto& file = *slots[static_cast<std::size_t>(lr2PanelSlot(gLr2PanelTab))].file;
     if (!gLr2PanelCache || gLr2PanelCache->file != file) {
         // Only this skin's own header is read: scanning the skin folders here would stall the paint.
-        Lr2PanelCache cache{file, L"Soluthm 기본 스킨", L"", skinSelectRows(file)};
+        Lr2PanelCache cache{file, L"Soluthm 내장 스킨", L"", skinSelectRows(file)};
         if (!file.empty()) {
             const auto document = lr2SkinHeader(file);
             const auto* entry = skinSelectEntry(file); // the name as the skin lists write it, once they were read

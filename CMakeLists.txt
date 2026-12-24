@@ -472,8 +472,7 @@ add_custom_target(BmsPlayerLr2DefaultSkin
  DEPENDS "${bundled_lr2_skin}/Play/play_7.lr2skin"
  VERBATIM)
 add_dependencies(BmsPlayer BmsPlayerLr2DefaultSkin)
-# The arcade-style beatoraja skin (tools/GenerateMeridianSkin.py), select, 7KEY play, decide and result. Local builds get it;
-# first-run setup does not assign it and tools/Package.ps1 does not ship it.
+# Meridian is the default beatoraja skin for select, 7KEY play, decide and result; Package.ps1 ships it.
 add_custom_target(BmsPlayerMeridianSkin
  COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Skins/Meridian"
  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets/Skins/Meridian" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Skins/Meridian"

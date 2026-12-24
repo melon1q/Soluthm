@@ -139,7 +139,7 @@ ctest --test-dir Build-Release -C Release -R <테스트이름> --output-on-failu
 | `rust/song_selection` | 선곡 모델의 고정 폭 C ABI(`include/BmsSongSelectionAbi.h`, UTF-8 포인터+길이, 불투명 핸들, 호출자 소유 출력 버퍼). 어댑터 `src/SongSelectionRust.cpp`. Win32가 입력·포커스·스크롤의 권위를 가진다 |
 | `rust/bms_backend` | 선택적 실험 helper |
 | `Assets/UI/` | RmlUi 문서(`song-list`, `settings`, `keyconfig`, `skinselect`). RmlUi는 표시 전용이며 선택 상태·입력을 소유하지 않는다 |
-| `Assets/Skins/` | `DefaultSkin/`(기본 `.semaskin` + `beatoraja/` 기본 스킨), `Lr2Default/`(동봉 LR2 스킨) |
+| `Assets/Skins/` | `Meridian/`(선곡·7KEY 플레이·결정·결과 기본 스킨), `DefaultSkin/`(내장 `.semaskin` + `beatoraja/` 보완 스킨), `Lr2Default/`(동봉 LR2 스킨) |
 | `tests/`, `samples/` | 테스트 소스와 작은 합성 샘플 |
 | `tools/` | 측정·분석·에셋 생성·패키징 스크립트(PowerShell/Python), `tools/ir/` IR 관련 |
 
@@ -155,7 +155,7 @@ ctest --test-dir Build-Release -C Release -R <테스트이름> --output-on-failu
 - **기존 동작 불변:** 확장을 추가해도 확장을 쓰지 않는 기존 beatoraja·LR2 스킨의 동작은 바뀌지 않아야 한다.
 - **독자 확장은 beatoraja 형식의 `soluthm` 블록으로만 한다**(`docs/SoluthmSkinExtension-v1-draft.md`). 새 `ref`·`op`·`act` **번호**를 만들지 않고 **이름**으로 참조하며, 이름은 블록 안에서만 해석한다. 구버전 구동기가 블록을 무시해 전용 요소를 그리지 않게 하기 위함이다. 원본 beatoraja에서 열리는지는 요구 사항이 아니다. LR2 문법 상위집합 방향(`docs/SoluthmSkin-V2-Roadmap.md`)은 이 방향으로 대체 중이다.
 - **샌드박스:** 스킨 Lua는 제한된 표준 라이브러리만 쓰며 OS·파일 쓰기·네트워크·네이티브 모듈·게임 상태 변경 API를 열지 않는다. VM 메모리·명령 수 한도와 오류 시 콜백 중단 후 정적 레이어 유지 동작을 유지한다. 파일 읽기는 스킨 폴더 범위로 제한한다.
-- **동봉 스킨:** 기본 스킨과 `Lr2Default`는 `tools/GenerateBeatorajaDefaultSkin.py`, `tools/GenerateLr2DefaultSkin.py`로, `Meridian`(선곡 화면만, 배포본 제외)은 `tools/GenerateMeridianSkin.py`로 생성하며 다른 스킨의 파일을 복사하지 않는다. 생성 결과를 고칠 때는 생성기도 함께 고친다.
+- **동봉 스킨:** 기본 `Meridian`은 `tools/GenerateMeridianSkin.py`로, 미지원 화면에 적용하는 기존 beatoraja 스킨 및 `Lr2Default`는 `tools/GenerateBeatorajaDefaultSkin.py`, `tools/GenerateLr2DefaultSkin.py`로 생성하며 다른 스킨의 파일을 복사하지 않는다. 세 스킨 모두 배포 대상에 포함한다. 생성 결과를 고칠 때는 생성기도 함께 고친다.
 
 ## 6. 성능 및 메모리 관리 정책
 
