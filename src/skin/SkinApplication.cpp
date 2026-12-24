@@ -1,6 +1,7 @@
 ﻿#include "SkinApplication.h"
 #include "SelectionSlotLayout.h"
 #include "HudFrameProbe.h"
+#include "FrameProfiler.h"
 #include "SkinInternal.h"
 #include "SkinAnchors.h"
 #include "beatoraja/BeatorajaSkin.h"
@@ -156,6 +157,7 @@ struct Surface {
     }
     void readback(OverlayPixels& output) {
         HUD_SCOPE(Readback);HUD_COUNT(Readbacks);
+        FRAME_STAGE(Readback);frameprof::note(frameprof::Counter::Readbacks);
         GdiFlush();context->CopyResource(staging.Get(),texture.Get());D3D11_MAPPED_SUBRESOURCE mapped{};
         check(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped),"Cannot read overlay surface");
         for(int y=0;y<height;++y)std::copy_n(static_cast<const BYTE*>(mapped.pData)+std::size_t(y)*mapped.RowPitch,std::size_t(width)*4,output.pixels+std::size_t(y)*width*4);
@@ -354,6 +356,7 @@ bool SkinApplication::animating() const noexcept {
 }
 void SkinApplication::setJudgementRainbow(bool enabled) noexcept {if(impl_)impl_->judgementRainbow=enabled;}
 void SkinApplication::setJudgementAnchor(double x,double y,double w,double h) noexcept {if(impl_&&(impl_->anchorX!=x||impl_->anchorY!=y||impl_->anchorWidth!=w||impl_->anchorHeight!=h)){impl_->anchorX=x;impl_->anchorY=y;impl_->anchorWidth=w;impl_->anchorHeight=h;impl_->invalidateOverlays();}}
+void SkinApplication::redrawOverlays() noexcept {if(impl_)impl_->invalidateOverlays();}
 void SkinApplication::setJudgementOffset(double offset) noexcept {if(impl_&&impl_->judgementOffset!=offset){impl_->judgementOffset=offset;impl_->invalidateOverlays();}}
 bool SkinApplication::scrolling() const noexcept {return impl_&&impl_->renderers[0]&&impl_->renderers[0]->scrolling();}
 bool SkinApplication::hasBox(std::string_view mode,ScreenKind screen) const noexcept {
@@ -556,13 +559,14 @@ bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind
             check(result,"Cannot draw overlay");if(!drawn)detail::fail(ErrorCode::InvalidModel,"skin application","Invalid overlay viewport");
             impl_->surface->readback(*cache.pixels);++impl_->readbacks;cache.screen=screen;cache.revision=revision;
         }
+        FRAME_STAGE(GdiPaint);
         return AlphaBlend(destination,0,0,width,height,cache.pixels->dc,0,0,width,height,{AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=0;
     }catch(const detail::Failure& e){error_=e.error;}
      catch(...){error_=SkinError{ErrorCode::InvalidModel,"skin application","Overlay update failed"};}
     impl_->cpuFailed=true;return false;
 }
 bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
-    HUD_SCOPE(PrepareCheck);
+    HUD_SCOPE(PrepareCheck);FRAME_STAGE(Prepare);
     const auto screen=snapshot.screen();
     const bool gpuScreen=screen==ScreenKind::Play||
         (isBeatoraja()&&(screen==ScreenKind::Select||screen==ScreenKind::SongIntro||screen==ScreenKind::Result));
@@ -614,11 +618,12 @@ bool SkinApplication::drawGpuResult(int width,int height) const noexcept {
     if(!impl_||impl_->gpuFailed||!impl_->gpuResult||width<=0||height<=0)return false;
     auto* target=static_cast<ID2D1DeviceContext*>(impl_->gpuTarget.Get());
     ComPtr<ID2D1Image> output;target->GetTarget(&output);
+    frameprof::note(frameprof::Counter::TargetSwitches,2);
     target->SetTarget(impl_->gpuResult.Get());
     target->Clear(D2D1::ColorF(0,0,0,0));
     const bool drawn=impl_->gpu.draw(float(width),float(height));
     target->SetTarget(output.Get());
-    if(drawn)target->DrawBitmap(impl_->gpuResult.Get(),D2D1::RectF(0,0,float(width),float(height)),1.f,
+    if(drawn&&frameprof::draws())target->DrawBitmap(impl_->gpuResult.Get(),D2D1::RectF(0,0,float(width),float(height)),1.f,
         D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
     return drawn;
 }

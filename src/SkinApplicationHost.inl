@@ -511,7 +511,7 @@ void setBeatorajaSkinPointer(soluthm::skin::SkinApplication& skin) {
     skin.setPointer(inside?float(cursor.x):-1.f,inside?float(cursor.y):-1.f);
 }
 bool prepareAppliedSkinGpu(bool preview=false) {
-    HUD_SCOPE(SkinHostPrepare);
+    HUD_SCOPE(SkinHostPrepare);FRAME_STAGE(Prepare);
     gCompositionPresenter.setFrameOverlay(nullptr);gCompositionPresenter.setFrameForeground(nullptr);
     if(gGpuFrame&&gPlaying&&gLr2PlayScene&&!gLr2GpuFailed&&gLr2PlayScene->playLanes(gWindowWidth,gWindowHeight)) {
         gNoteImages.prepareGpu(gCompositionPresenter.renderTarget());

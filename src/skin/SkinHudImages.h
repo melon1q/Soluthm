@@ -81,6 +81,7 @@ struct HudImageAtlas {
         for(unsigned i=0;i<images.size();++i){const auto& image=images[i];const auto left=unsigned(sources[i].left),top=unsigned(sources[i].top);
             for(unsigned yy=0;yy<image.height;++yy)std::copy_n(image.pixels->data()+std::size_t(yy)*image.width*4,std::size_t(image.width)*4,pixels.data()+(std::size_t(top+yy)*width+left)*4);}
         for(std::size_t i=0;i<pixels.size();i+=4){pixels[i]=std::uint8_t(unsigned(pixels[i])*e.tint.b/255);pixels[i+1]=std::uint8_t(unsigned(pixels[i+1])*e.tint.g/255);pixels[i+2]=std::uint8_t(unsigned(pixels[i+2])*e.tint.r/255);}
+        frameprof::noteTexture(bytes);
         const auto hr=target->CreateBitmap(D2D1::SizeU(width,height),pixels.data(),width*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap);
         if(FAILED(hr))detail::fail(ErrorCode::AllocationFailed,e.id,"Cannot upload HUD atlas");
         stats.bitmapBytes+=bytes;++stats.uploadedBitmaps;++stats.hudAtlases;

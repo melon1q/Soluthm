@@ -629,6 +629,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             PAINTSTRUCT deferred{}; BeginPaint(window, &deferred); EndPaint(window, &deferred);
             return 0; // The simulation update below re-invalidates after input sampling.
         }
+        const frameprof::FrameScope profiledFrame;
+        noteProfiledScreen();
         PAINTSTRUCT ps{}; HDC dc = BeginPaint(window, &ps);
         RECT client{};
         GetClientRect(window, &client);
@@ -828,6 +830,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             // A Soluthm screen takes over: an older LR2 picture must not fill a later gap.
             if(!gStartupSplash&&!gLoading&&!(gPlaying&&gLr2PlayScene&&!gLr2GpuFailed))gLr2FrameHold.clear();
 #endif
+            {FRAME_STAGE(GdiPaint);
             if (gPlaying) drawGameScreen(gBackBufferDc,upscale?&*upscale:nullptr);
             else if (gShowingResult) drawResultScreen(gBackBufferDc,resultCovered);
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
@@ -837,7 +840,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (!resultCovered&&!gStartupSplash&&!songEntryActive()&&!(gLoading&&gLoadResult.playback&&waitingForLr2Play()))
                 drawResourceUsageOverlay(gBackBufferDc);
             if (gShowingResult) drawResultFade(gBackBufferDc,resultFadeNow);
-            {HUD_SCOPE(FinalGdiFlush);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
+            }
+            {HUD_SCOPE(FinalGdiFlush);FRAME_STAGE(GdiPaint);GdiFlush();} // Complete GDI writes before the D3D texture upload reads the DIB.
             bool pauseFrameDeferred = false;
             { BMS_PERF_SCOPE(presentMs);
                 const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
@@ -880,9 +884,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                         GdiFlush();
                     }
                     gCompositionPresenter.reset();
-                    BitBlt(dc, 0, 0, width, height, gBackBufferDc, 0, 0, SRCCOPY);
+                    {FRAME_STAGE(GdiPaint);BitBlt(dc, 0, 0, width, height, gBackBufferDc, 0, 0, SRCCOPY);}
                     notePresentSubmitted(false);
+                    frameprof::recorder.accepted(frameprof::Output::Gdi);
                     if (gPlaying && !gPaused && gTargetFps == vsyncFps) {
+                        FRAME_WAIT(Output);
                         GdiFlush();
                         DwmFlush();
                     }
@@ -911,6 +917,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gDropImportWorker.join();
         }
         savePlayAdjustments();
+        closeFrameProfiler();
         gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
         gScreenshot.wait(); // before GDI+ shuts down
         gHistory.stop();    // after every queued history write

@@ -17,6 +17,8 @@ public:
     bool active() const noexcept;
     bool animating() const noexcept;
     bool scrolling() const noexcept;
+    // The CPU overlays keep their pixels until the skin's data changes; this draws them again regardless.
+    void redrawOverlays() noexcept;
     void setJudgementOffset(double offset) noexcept;
     void setJudgementRainbow(bool enabled) noexcept;
     void setJudgementAnchor(double x,double y,double width,double height) noexcept;

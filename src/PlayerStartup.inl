@@ -191,6 +191,8 @@ int runPlayer(HINSTANCE instance, int show) {
     scanFolders({}); // Only explicitly registered sources; LastFolder is not a source.
     if (!gLoading) finishStartupSplash();
     applyPresentTuning();
+    gCompositionPresenter.setProfiled(true); // the game's own output; previews and tests stay out of the profile
+    profilerwindow::startAutomatic();
 #if !defined(BMS_FRAME_DIAGNOSTICS) && !defined(BMS_PERF_DIAGNOSTICS)
     const bool welcomePending = show != SW_HIDE && !gNoInputBenchmark &&
         !gGaugeCompatibilityTest && !gLr2CommandLine && gDirectSong.empty();

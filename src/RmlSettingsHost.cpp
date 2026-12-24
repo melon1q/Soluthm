@@ -11,6 +11,7 @@
 #include <set>
 #include <map>
 #include <RmlUi/Core/Elements/ElementFormControlSelect.h>
+#include <optional>
 #include <stdexcept>
 
 namespace bms::ui {
@@ -117,24 +118,33 @@ struct RmlSettingsHost::Impl : Rml::EventListener {
         runtime->requireThread();
         RECT client{}; GetClientRect(hwnd, &client); resize(client.right, client.bottom);
         if (!bitmap) return;
-        if (dirty || context->GetNextUpdateDelay() <= 0) {
+        // With RmlUi switched off in the frame profiler the last picture stays.
+        if (!frameprof::off(frameprof::Feature::RmlUi) && (dirty || context->GetNextUpdateDelay() <= 0)) {
             const auto start = std::chrono::steady_clock::now();
+            std::optional<frameprof::Scope<frameprof::Stage>> stage(std::in_place, frameprof::Stage::RmlUpdate);
             if (!context->Update()) throw std::runtime_error("Settings layout failed");
+            stage.reset(); stage.emplace(frameprof::Stage::RmlRender);
+            runtime->beginGpuTiming();
             const float clear[]{0.04f, 0.06f, 0.08f, 1};
             runtime->deviceContext->ClearRenderTargetView(view.Get(), clear);
             runtime->renderer->SetViewport(width, height); runtime->renderer->BeginFrame();
             const bool rendered = context->Render(); runtime->renderer->EndFrame(view.Get());
             if (!rendered) throw std::runtime_error("Settings render failed");
+            stage.reset(); stage.emplace(frameprof::Stage::Readback);
+            frameprof::note(frameprof::Counter::Readbacks);
             runtime->deviceContext->CopyResource(staging.Get(), target.Get());
+            runtime->endGpuTiming();
             D3D11_MAPPED_SUBRESOURCE mapped{};
             checked(runtime->deviceContext->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
             GdiFlush();
             for (int y = 0; y < height; ++y) std::memcpy(pixels + size_t(y) * width * 4,
                 static_cast<const unsigned char*>(mapped.pData) + size_t(y) * mapped.RowPitch, size_t(width) * 4);
             runtime->deviceContext->Unmap(staging.Get(), 0);
+            runtime->collectGpuTiming();
             stats.frames++; stats.renderMilliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
             dirty = false;
         }
+        FRAME_STAGE(GdiPaint);
         BitBlt(destination, 0, 0, width, height, dc, 0, 0, SRCCOPY);
     }
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {

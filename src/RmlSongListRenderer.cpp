@@ -19,6 +19,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -184,6 +185,7 @@ struct RmlSongListRenderer::Impl {
     void render(const std::vector<SongListVisualRow>& newRows, double textSeconds, bool rebuild,
         float newTrackTop, float newGuideTop, int newRowHeight) {
         if (rebuild) {
+            FRAME_STAGE(RmlUpdate);
             std::string markup;
             std::unordered_set<std::string> nextBanners;
             int trackHeight = 1;
@@ -240,6 +242,7 @@ struct RmlSongListRenderer::Impl {
             }
         }
 
+        std::optional<frameprof::Scope<frameprof::Stage>> stage(std::in_place, frameprof::Stage::RmlUpdate);
         bool needsUpdate = false;
         int nextSelectedTitleIndex = -1;
         for (size_t i = 0; i < newRows.size(); ++i) {
@@ -301,6 +304,8 @@ struct RmlSongListRenderer::Impl {
 #endif
         }
         rows = newRows;
+        stage.reset(); stage.emplace(frameprof::Stage::RmlRender);
+        runtime->beginGpuTiming();
         const float transparent[4]{};
         deviceContext->ClearRenderTargetView(targetView.Get(), transparent);
         runtime->requireThread();
@@ -318,7 +323,10 @@ struct RmlSongListRenderer::Impl {
 #ifdef BMS_PERF_DIAGNOSTICS
         const auto copyStarted = std::chrono::steady_clock::now();
 #endif
+        stage.reset(); stage.emplace(frameprof::Stage::Readback);
+        frameprof::note(frameprof::Counter::Readbacks);
         deviceContext->CopyResource(staging.Get(), target.Get());
+        runtime->endGpuTiming();
 #ifdef BMS_PERF_DIAGNOSTICS
         recordTiming(2, copyStarted);
         const auto mapStarted = std::chrono::steady_clock::now();
@@ -334,6 +342,7 @@ struct RmlSongListRenderer::Impl {
             std::memcpy(pixels + static_cast<size_t>(y) * width,
                 static_cast<const unsigned char*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch, static_cast<size_t>(width) * 4);
         deviceContext->Unmap(staging.Get(), 0);
+        runtime->collectGpuTiming();
 #ifdef BMS_PERF_DIAGNOSTICS
         recordTiming(4, dibCopyStarted);
         reportTimings();
@@ -350,6 +359,7 @@ bool RmlSongListRenderer::paint(HDC dc, int width, int height, const std::vector
     double textSeconds, float trackTop, float guideTop, int rowHeight, float density) {
     if (failed_ || !dc || width <= 0 || height <= 0 || width > 16384 || height > 16384) return false;
     if (impl_ && !impl_->runtime->ownsThread()) return false;
+    if (frameprof::off(frameprof::Feature::RmlUi)) return true; // false would bring up the native list
     try {
         if (!impl_) {
             impl_ = std::make_unique<Impl>();
@@ -366,6 +376,7 @@ bool RmlSongListRenderer::paint(HDC dc, int width, int height, const std::vector
 #ifdef BMS_PERF_DIAGNOSTICS
         const auto blendStarted = std::chrono::steady_clock::now();
 #endif
+        FRAME_STAGE(GdiPaint);
         const bool blended = AlphaBlend(dc, 0, 0, width, height, impl_->bitmapDc, 0, 0, width, height, blend) != FALSE;
 #ifdef BMS_PERF_DIAGNOSTICS
         impl_->recordTiming(5, blendStarted);

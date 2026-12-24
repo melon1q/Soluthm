@@ -4,6 +4,7 @@
 #include "skin/SpriteBatch.h"
 #include "skin/DrawTransform.h"
 #include "AsyncVideoBga.h"
+#include "FrameProfiler.h"
 #include <d2d1_1.h>
 #include <d2d1effects.h>
 #include <dwrite.h>
@@ -312,11 +313,13 @@ struct PreviewScene::Impl {
     ID2D1Bitmap1* bitmapForDraw(Image& image) {
         if(image.videoUploadPending&&image.bitmap){
             const auto frame=image.video->frame();
+            FRAME_STAGE(Upload);
             if(frame&&unsigned(frame->width)==image.width&&unsigned(frame->height)==image.height&&
                frame->pixels.size()==std::size_t(image.width)*image.height&&
                SUCCEEDED(image.bitmap->CopyFromMemory(nullptr,frame->pixels.data(),image.width*4))){
                 image.videoUploadPending=false;
                 ++movieUploads;
+                frameprof::noteUpload(std::uint64_t(image.width)*image.height*4);
             }
         }
         return image.bitmap.Get();
@@ -330,6 +333,7 @@ ID2D1Bitmap1* PreviewScene::Impl::fontSheet(LoadedFont& loaded,int index) {
     const auto upload=[&](FontSheet& image) -> ID2D1Bitmap1* {
         image.lastUsed=++fontClock;
         if(image.bitmap)return image.bitmap.Get();
+        FRAME_STAGE(Upload);frameprof::noteTexture(std::uint64_t(image.width)*image.height*4);
         const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
         if(FAILED(context->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels.data(),
@@ -1810,6 +1814,7 @@ bool PreviewScene::updateSelectBanner(std::shared_ptr<const SelectBanner> image)
     if(impl_->banner)return true;
     if(!impl_->context||!impl_->bannerImage||impl_->bannerUploadFailed)return false;
     const auto& banner=*impl_->bannerImage;
+    FRAME_STAGE(Upload);frameprof::noteTexture(std::uint64_t(banner.width)*banner.height*4);
     const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
     impl_->bannerUploadFailed=FAILED(impl_->context->CreateBitmap(D2D1::SizeU(banner.width,banner.height),
@@ -1825,7 +1830,10 @@ ID2D1Bitmap* PreviewScene::updateBga(const std::uint32_t* pixels,int width,int h
         if(oldSize.width!=size.width||oldSize.height!=size.height)impl_->bga.Reset();
     }
     HRESULT result=S_OK;
+    FRAME_STAGE(Upload);
+    if(!impl_->bga||revision!=impl_->bgaRevision)frameprof::noteUpload(std::uint64_t(size.width)*size.height*4);
     if(!impl_->bga) {
+        frameprof::noteTexture();
         result=impl_->context->CreateBitmap(size,pixels,size.width*4,
             D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE)),
             &impl_->bga);
@@ -1840,9 +1848,11 @@ bool PreviewScene::prepare(ID2D1DeviceContext* target) {
     if(!target)return false;
     if(impl_->context.Get()==target)return true;
     releaseDevice();
+    FRAME_STAGE(Upload);
     const auto properties=D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
     for(auto& image:impl_->images) {
+        frameprof::noteTexture(std::uint64_t(image.width)*image.height*4);
         if(FAILED(target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels.data(),
                                       image.width*4,&properties,&image.bitmap))) {
             releaseDevice();
@@ -1905,9 +1915,12 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                         const FrameScale* upscale,bool inheritTargetTransform) const {
     if(select)impl_->controls.clear();
     if(!target||impl_->context.Get()!=target||width<=0||height<=0)return;
+    FRAME_STAGE(Skin);
+    using frameprof::Content;
     // Advance the movie clocks once. Layers upload on first draw; note sprites are submitted separately.
     if(pass==DrawPass::All||pass==DrawPass::BeforeNotes||pass==DrawPass::NativeBeforeNotes)
         for(const auto index:impl_->movies){
+            if(frameprof::off(frameprof::Feature::Animation))break;
             auto& image=impl_->images[index];
             image.videoUploadPending|=image.video->update(std::max(0.,milliseconds)/1000.);
             if(image.usedByNotes)impl_->bitmapForDraw(image);
@@ -1982,10 +1995,10 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
     std::array<double,512> timerAges;
     std::bitset<512> sampledTimers;
     const auto timerAge=[&](int id){
-        if(id<=0)return milliseconds;
-        if(id>=int(timerAges.size()))return play?play->timer(id,milliseconds):screenTimer(id);
+        const auto age=[&]{return frameprof::settled((id<=0?milliseconds:play?play->timer(id,milliseconds):screenTimer(id))/1000)*1000;};
+        if(id<=0||id>=int(timerAges.size()))return age();
         if(!sampledTimers[id]){
-            timerAges[id]=play?play->timer(id,milliseconds):screenTimer(id);
+            timerAges[id]=age();
             sampledTimers[id]=true;
         }
         return timerAges[id];
@@ -2038,6 +2051,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                                 float size,int align,const D2D1_COLOR_F& color) {
         if(fontIndex<0||static_cast<std::size_t>(fontIndex)>=impl_->fonts.size()||!impl_->fonts[static_cast<std::size_t>(fontIndex)]||
            text.empty()||text.size()>512||size<=0)return false;
+        FRAME_STAGE(Text);
         auto& loaded=*impl_->fonts[static_cast<std::size_t>(fontIndex)];
         const auto& font=loaded.font;
         const float glyphScale=size/font.size;
@@ -2060,6 +2074,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             transform(Matrix3x2F::Identity());
             const auto flush=[&] {
                 if(!count)return;
+                if(!frameprof::draws(Content::Text)){count=0;return;}
                 if(!impl_->spriteBatch.draw(sheet.Get(),{glyphs.data(),count},D2D1_BITMAP_INTERPOLATION_MODE_LINEAR)) {
                     for(std::size_t i=0;i<count;++i) {
                         const auto& glyph=glyphs[i];
@@ -2087,14 +2102,15 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             auto* sheet=impl_->fontSheet(loaded,glyph.texture);
             const float width=glyph.width*glyphScale*squeeze,height=glyph.height*glyphScale;
             const auto source=D2D1::RectF(float(glyph.x),float(glyph.y),float(glyph.x+glyph.width),float(glyph.y+glyph.height));
-            if(sheet&&tinted&&loaded.tint) {
+            if(!sheet||!frameprof::draws(Content::Text)) {
+            } else if(tinted&&loaded.tint) {
                 const D2D1_MATRIX_5X4_F matrix{color.r,0,0,0, 0,color.g,0,0, 0,0,color.b,0, 0,0,0,color.a, 0,0,0,0};
                 loaded.tint->SetInput(0,sheet);
                 loaded.tint->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX,matrix);
                 transform(Matrix3x2F::Scale(width/glyph.width,height/glyph.height)*Matrix3x2F::Translation(x,y));
                 const auto origin=D2D1::Point2F();
                 target->DrawImage(loaded.tint.Get(),&origin,&source,D2D1_INTERPOLATION_MODE_LINEAR,D2D1_COMPOSITE_MODE_SOURCE_OVER);
-            } else if(sheet) {
+            } else {
                 transform(Matrix3x2F::Identity());
                 target->DrawBitmap(sheet,D2D1::RectF(x,y,x+width,y+height),color.a,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,source);
             }
@@ -2103,7 +2119,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         return true;
     };
     const auto drawBarText=[&](std::wstring_view text,float x,float y,float textWidth,float em,D2D1_COLOR_F color) {
-        if(text.empty()||textWidth<=0||em<=0)return;
+        if(text.empty()||textWidth<=0||em<=0||!frameprof::draws(Content::Text))return;
+        FRAME_STAGE(Text);
         const float glyphScale=em/32.f;
         transform(Matrix3x2F::Scale(glyphScale,glyphScale)*Matrix3x2F::Translation(x,y));
         impl_->textBrush->SetColor(color);
@@ -2117,6 +2134,9 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(frame.angle==0&&output._12==0&&output._21==0&&
            (x+spriteWidth<offsetX-1||x>offsetX+w+1||y+spriteHeight<offsetY-1||y>offsetY+h+1))return;
         if(!layer.color&&frame.alpha<=0)return;
+        // Stage file, backdrop and banner are pictures 100 to 102.
+        const bool artwork=layer.source.kind==LayerKind::Image&&layer.source.values[1]>=100&&layer.source.values[1]<=102;
+        if(!frameprof::draws(artwork?Content::Artwork:Content::Sprite))return;
         auto* bitmap=impl_->bitmapForDraw(impl_->images[layer.image]);
         const auto rotation=Matrix3x2F::Rotation(frame.angle,
             D2D1::Point2F(x+spriteWidth*frame.pivotX,y+spriteHeight*frame.pivotY));
@@ -2178,6 +2198,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                         nullptr,0,&properties,&backdrop);
                 }
                 const auto zero=D2D1::Point2U(0,0);
+                frameprof::note(frameprof::Counter::Flushes);
                 if(backdrop&&SUCCEEDED(target->Flush())&&SUCCEEDED(backdrop->CopyFromBitmap(&zero,drawn.Get(),&region))) {
                     impl_->blendCrop->SetInputEffect(0,layer.color.Get());
                     impl_->blendCrop->SetValue(D2D1_CROP_PROP_RECT,D2D1::Vector4F(src.left,src.top,src.right,src.bottom));
@@ -2243,6 +2264,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
                     D2D1::RectU(sx,sy,sx+grid.width,sy+grid.height)};
             }
             transform(Matrix3x2F::Identity());
+            if(!frameprof::draws())return;
             if(impl_->spriteBatch.draw(impl_->bitmapForDraw(impl_->images[layer.image]),
                 {sprites.data(),static_cast<std::size_t>(digits-first)},
                 source.filter?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR))return;
@@ -2290,7 +2312,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             const auto& layer=impl_->layers[asset];
             const auto& grid=layer.grid;
             transform(Matrix3x2F::Identity());
-            target->DrawBitmap(impl_->bitmapForDraw(impl_->images[layer.image]),
+            if(frameprof::draws())target->DrawBitmap(impl_->bitmapForDraw(impl_->images[layer.image]),
                 D2D1::RectF(bar->x,bar->y,bar->x+bar->width,bar->y+bar->height),1,
                 D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                 D2D1::RectF(float(grid.x),float(grid.y),float(grid.x+grid.width),float(grid.y+grid.height)));
@@ -2367,7 +2389,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         if(play&&source.turntable)frame->angle+=play->turntableAngle[static_cast<std::size_t>(source.turntable-1)];
         float left=offsetX+frame->x, top=offsetY+frame->y;
         if(select&&source.kind==LayerKind::Image&&source.values[1]==impl_->bannerIndex) {
-            if(impl_->banner) {
+            if(impl_->banner&&frameprof::draws(Content::Artwork)) {
                 transform(Matrix3x2F::Identity());
                 target->DrawBitmap(impl_->banner.Get(),D2D1::RectF(left,top,left+frame->width,top+frame->height),
                     frame->alpha,D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
@@ -2396,6 +2418,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             }
             if(drawFontText(layer.font,text,left,top,frame->width,frame->height,source.values[3],
                 D2D1::ColorF(frame->red,frame->green,frame->blue,frame->alpha)))continue;
+            if(!frameprof::draws(Content::Text))continue;
+            FRAME_STAGE(Text);
             auto* brush=impl_->textBrush.Get();
             const float glyphScale=frame->height/32.f;
             const float textAnchor=source.values[3]==1?.5f:source.values[3]==2?1.f:0.f;
@@ -2409,7 +2433,8 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
         for(std::size_t side=0;side<judges.size();++side)if(&layer==judges[side])left-=judgeShifts[side];
         if(play&&source.kind==LayerKind::JudgeLine)top+=play->judgeLineOffset/viewport.stretchY;
         if(source.kind==LayerKind::Bga) {
-            if(!play||!play->bgaEnabled||!play->bga)continue;
+            if(!play||!play->bgaEnabled||!play->bga||!frameprof::draws(Content::Bga))continue;
+            FRAME_STAGE(Bga);
             const auto rotation=Matrix3x2F::Rotation(frame->angle,
                 D2D1::Point2F(left+frame->width*frame->pivotX,top+frame->height*frame->pivotY));
             transform(rotation);
@@ -2444,7 +2469,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             // HID+/SUD+ pictures stop at HID+SUD: LIFT and SUD+LIFT are written in the button's place instead.
             else if(select&&id==50&&state>=states&&impl_->buttonLabel&&frame->alpha>0&&frame->height>0) {
                 if(!impl_->textBrush)target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),&impl_->textBrush);
-                if(impl_->textBrush) {
+                if(impl_->textBrush&&frameprof::draws(Content::Text)) {
                     const auto label=select->optionText(84);
                     const float glyphScale=frame->height*.52f/32.f;
                     transform(Matrix3x2F::Scale(glyphScale,glyphScale)*Matrix3x2F::Translation(left,top));
@@ -2548,7 +2573,7 @@ void PreviewScene::draw(ID2D1DeviceContext* target,double milliseconds,int width
             };
             const float stroke=std::max(1.f,frame->width);
             const auto drawSegment=[&](const Impl::ChartSegment& segment){
-                target->DrawLine(segment.head,segment.tail,impl_->textBrush.Get(),stroke);
+                if(frameprof::draws())target->DrawLine(segment.head,segment.tail,impl_->textBrush.Get(),stroke);
             };
             auto& chart=impl_->charts[(scoreChart?2:0)+part];
             if(source.destinations.size()==1&&history.size()<=512&&(!chart.owner||chart.owner==&layer)){

@@ -3,6 +3,7 @@
 #include "DrawTransform.h"
 #include "SpriteBatch.h"
 #include "HudFrameProbe.h"
+#include "FrameProfiler.h"
 #include "SkinInternal.h"
 #include "SkinAnimation.h"
 #include "TextRasterCache.h"
@@ -372,6 +373,7 @@ struct SkinRenderer::Impl {
                 nullptr,0,&props,&blendBackdrop)))return false;
         }
         const auto zero=D2D1::Point2U();
+        frameprof::note(frameprof::Counter::Flushes);
         if(FAILED(modern->Flush())||FAILED(blendBackdrop->CopyFromBitmap(&zero,rendered.Get(),&region)))return false;
         stats.blendCopyPixels+=std::uint64_t(extent.width)*extent.height;
         blendCrop->SetValue(D2D1_CROP_PROP_RECT,D2D1::Vector4F(crop.left,crop.top,crop.right,crop.bottom));
@@ -389,6 +391,15 @@ struct SkinRenderer::Impl {
         blendEffect->SetInput(0,nullptr);
         return true;
     }
+    // What the profiler's switches call this layer.
+    static frameprof::Content content(const Layer& layer) noexcept {
+        using frameprof::Content;
+        if(!frameprof::switchable())return Content::Sprite;
+        if(layer.text||layer.hud)return Content::Text;
+        if(layer.element.kind!=ElementKind::Box)return Content::Sprite;
+        const auto& mode=layer.element.boxMode;
+        return mode=="title"||mode=="backbmp"||mode=="banner"?Content::Artwork:mode=="bga"||mode=="hybrid"?Content::Bga:Content::Sprite;
+    }
     void drawImported(const Layer& layer,SkinRect destination,D2D1_RECT_F source,
                       const D2D1::Matrix3x2F& transform,float opacity,double red,double green,double blue,
                       double sceneAge,const D2D1_RECT_F& clip) noexcept {
@@ -397,6 +408,7 @@ struct SkinRenderer::Impl {
         const auto bitmapFilter=style.linear?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         const auto filter=style.linear?D2D1_INTERPOLATION_MODE_LINEAR:D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
         bool transformChanged=false;
+        const auto drawn=content(layer);
         const bool canBatch=spriteBatch.available()&&!style.linear&&!style.flipX&&!style.flipY&&style.blend<=1&&
             red==1&&green==1&&blue==1&&transform._12==0&&transform._21==0&&transform._11>0&&transform._22>0&&
             (style.kind==BeatorajaLayer::Kind::Digits||style.kind==BeatorajaLayer::Kind::Gauge);
@@ -405,6 +417,7 @@ struct SkinRenderer::Impl {
         ID2D1Bitmap* batchBitmap=nullptr;
         const auto flush=[&]{
             if(!spriteCount)return;
+            if(!frameprof::draws(drawn)){spriteCount=0;return;}
             if(spriteBatch.draw(batchBitmap,std::span(sprites).first(spriteCount),bitmapFilter)){
                 stats.batchedSprites+=spriteCount;
             }else for(std::size_t index=0;index<spriteCount;++index){
@@ -433,6 +446,7 @@ struct SkinRenderer::Impl {
                 }
             }
             flush();
+            if(!frameprof::draws(drawn))return;
             const auto flip=[&]{
                 return D2D1::Matrix3x2F::Scale(style.flipX?-1.f:1.f,style.flipY?-1.f:1.f,
                     D2D1::Point2F(float(region.x+region.width/2),float(region.y+region.height/2)));
@@ -788,6 +802,7 @@ struct SkinRenderer::Impl {
         }
     }
     void updateMovie(Layer& layer) {
+        if(frameprof::off(frameprof::Feature::Animation))return;
         const double now=animNow();
         if(layer.videoStart<0)layer.videoStart=now;
         // Keep the authored clock advancing and upload the newest decoded frame on reveal.
@@ -797,7 +812,9 @@ struct SkinRenderer::Impl {
         const auto w=unsigned(layer.videoWidth),h=unsigned(layer.videoHeight);
         if(!frame||unsigned(frame->width)!=w||unsigned(frame->height)!=h||frame->pixels.size()!=std::size_t(w)*h)return;
         const auto size=layer.bitmap->GetPixelSize();
+        FRAME_STAGE(Upload);frameprof::noteUpload(std::uint64_t(w)*h*4);
         if(size.width!=w||size.height!=h){
+            frameprof::noteTexture();
             ComPtr<ID2D1Bitmap> bitmap;
             if(FAILED(target->CreateBitmap(D2D1::SizeU(w,h),frame->pixels.data(),w*4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),&bitmap)))return;
@@ -808,6 +825,7 @@ struct SkinRenderer::Impl {
         contentChanged(layer);
     }
     void update(const SkinDataSnapshot* snapshot,const Limits& limits) {
+        FRAME_STAGE(Prepare);
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
         if(snapshot&&lua&&!luaLayers.empty())updateLua(*snapshot);
         const auto prior=beatorajaState;
@@ -903,6 +921,7 @@ struct SkinRenderer::Impl {
                             if(distribution)bakeTimingDistribution(imported.visualizer,*timing,visualizerImage.pixels,visualizerImage.width,visualizerImage.height);
                             else bakeVisualizer(imported.visualizer,*recent,layer.visualizerEma,visualizerImage);
                             const auto& image=visualizerImage;
+                            FRAME_STAGE(Upload);frameprof::noteUpload(std::uint64_t(image.width)*image.height*4);
                             const bool reused=current&&current->GetPixelSize().width==image.width&&
                                 current->GetPixelSize().height==image.height&&
                                 SUCCEEDED(current->CopyFromMemory(nullptr,image.pixels.data(),image.width*4));
@@ -910,7 +929,7 @@ struct SkinRenderer::Impl {
                                 current.Reset();
                                 if(SUCCEEDED(target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels.data(),image.width*4,
                                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
-                                    &current)))++stats.visualizerBitmaps;
+                                    &current))){++stats.visualizerBitmaps;frameprof::noteTexture();}
                             }
                         }else current.Reset();
                         contentChanged(layer);
@@ -926,9 +945,12 @@ struct SkinRenderer::Impl {
                         // Judge graphs are re-baked during play at the same size; refill the existing bitmap
                         // instead of allocating a new GPU texture each time.
                         auto& current=layer.atlasBitmaps[0];
+                        FRAME_STAGE(Upload);
+                        if(valid)frameprof::noteUpload(std::uint64_t(image.width)*image.height*4);
                         const bool reuse=valid&&current&&current->GetPixelSize().width==image.width&&current->GetPixelSize().height==image.height&&
                             SUCCEEDED(current->CopyFromMemory(nullptr,image.pixels->data(),image.width*4));
                         if(!reuse)current.Reset();
+                        if(valid&&!reuse)frameprof::noteTexture();
                         if(valid&&!reuse)
                             (void)target->CreateBitmap(D2D1::SizeU(image.width,image.height),image.pixels->data(),image.width*4,
                                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96),
@@ -1044,6 +1066,7 @@ struct SkinRenderer::Impl {
                     continue;
                 }
             }
+            FRAME_STAGE(Text); // rasterizing a text that changed
             const int count=scratch.empty()?0:MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,scratch.data(),static_cast<int>(scratch.size()),nullptr,0);
             if(!scratch.empty()&&!count)detail::fail(ErrorCode::InvalidModel,e.id,"Invalid UTF-8 snapshot value");
             if(count>4096)detail::fail(ErrorCode::LimitExceeded,e.id,"Snapshot text too long");
@@ -1062,6 +1085,8 @@ struct SkinRenderer::Impl {
                     const auto bytes=std::uint64_t(w)*h*4;
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
+                    FRAME_STAGE(Upload);frameprof::noteUpload(bytes);
+                    if(titleKey||existing.width!=UINT(w)||existing.height!=UINT(h))frameprof::noteTexture();
                     if(!titleKey&&existing.width==UINT(w)&&existing.height==UINT(h))
                         check(layer.bitmap->CopyFromMemory(nullptr,pixels.data(),UINT(w)*4),e.id,"Cannot update text bitmap");
                     else {
@@ -1107,6 +1132,8 @@ struct SkinRenderer::Impl {
                     const auto bytes=std::uint64_t(w)*h*4*(layer.judgementCombo?2:1);
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
+                    FRAME_STAGE(Upload);frameprof::noteUpload(std::uint64_t(w)*h*4);
+                    if(titleKey||existing.width!=static_cast<UINT>(w)||existing.height!=static_cast<UINT>(h))frameprof::noteTexture();
                     if(!titleKey&&existing.width==static_cast<UINT>(w)&&existing.height==static_cast<UINT>(h)) {
                         check(layer.bitmap->CopyFromMemory(nullptr,pixels,static_cast<UINT>(w)*4),e.id,"Cannot update text bitmap");
                     } else {
@@ -1133,6 +1160,8 @@ struct SkinRenderer::Impl {
                 if(layer.judgementCombo&&!rainbow) {
                     const TextRasterCache::GpuDraw maskUpload=[&](const std::uint32_t* pixels,int w,int h,int,int,int,int,std::uint64_t) {
                         const auto size=layer.fillMask?layer.fillMask->GetPixelSize():D2D1::SizeU(0,0);
+                        FRAME_STAGE(Upload);frameprof::noteUpload(std::uint64_t(w)*h*4);
+                        if(size.width!=UINT(w)||size.height!=UINT(h))frameprof::noteTexture();
                         if(size.width==UINT(w)&&size.height==UINT(h))check(layer.fillMask->CopyFromMemory(nullptr,pixels,w*4),e.id,"Cannot update glyph mask");
                         else {layer.fillMask.Reset();check(target->CreateBitmap(D2D1::SizeU(w,h),pixels,w*4,D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)),&layer.fillMask),e.id,"Cannot upload glyph mask");}
                         ++stats.textUploads;HUD_COUNT(TextUploads);if(layer.judgementCombo)HUD_COUNT(HudTextUploads);return true;
@@ -1487,7 +1516,7 @@ std::string_view SkinRenderer::displayText(std::string_view id) const noexcept {
     return {};
 }
 bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipForeground) const noexcept {
-    HUD_SCOPE(SkinDraw);
+    HUD_SCOPE(SkinDraw);FRAME_STAGE(Skin);
     if(impl_&&!foregroundOnly)impl_->selectControls.clear(); // a foreground pass adds to the frame's own
     if(!impl_||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
     const auto size=impl_->target->GetSize();
@@ -1543,8 +1572,8 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         }
         auto source=layer.source;
         if(e.spritePlayback&&e.sprite){
-            const double age=e.lua&&e.lua->spriteTimer?layer.luaSpriteAge:
-                layer.spriteTimer<beatorajaTimerIds.size()?impl_->beatorajaTimerAges[layer.spriteTimer]:now;
+            const double age=frameprof::settled(e.lua&&e.lua->spriteTimer?layer.luaSpriteAge:
+                layer.spriteTimer<beatorajaTimerIds.size()?impl_->beatorajaTimerAges[layer.spriteTimer]:now);
             if(age>0||(imported&&imported->variantFrames)){
                 const auto& grid=*e.sprite;
                 const double cycle=e.spritePlayback->cycleSeconds;
@@ -1562,7 +1591,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }
         const auto drawBitmap=[&](const SkinRect& destination,float opacity,D2D1_BITMAP_INTERPOLATION_MODE interpolation){
-            if(!layer.bitmap||opacity<=0)return;
+            if(!layer.bitmap||opacity<=0||!frameprof::draws(Impl::content(layer)))return;
             if(layer.rounded){auto params=D2D1::LayerParameters();params.geometricMask=layer.rounded.Get();params.maskTransform=D2D1::Matrix3x2F::Scale(float(destination.width/layer.roundedWidth),float(destination.height/layer.roundedHeight))*D2D1::Matrix3x2F::Translation(float(destination.x),float(destination.y));t->PushLayer(params,layer.roundedLayer.Get());}
             t->DrawBitmap(layer.bitmap.Get(),rect(destination),opacity,interpolation,&source);
             if(layer.rounded)t->PopLayer();
@@ -1571,8 +1600,8 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         const bool usesBeatorajaTimer=imported||luaTimer||layer.beatorajaTimer<beatorajaTimerIds.size();
         double animationTime=now;
         if(usesBeatorajaTimer){
-            animationTime=luaTimer?layer.luaTimerAge:layer.beatorajaTimer<beatorajaTimerIds.size()?
-                impl_->beatorajaTimerAges[layer.beatorajaTimer]:std::max(0.,now-impl_->luaSceneStart);
+            animationTime=frameprof::settled(luaTimer?layer.luaTimerAge:layer.beatorajaTimer<beatorajaTimerIds.size()?
+                impl_->beatorajaTimerAges[layer.beatorajaTimer]:std::max(0.,now-impl_->luaSceneStart));
             if(animationTime<0)continue;
             const double end=layer.beatorajaLastFrame,loop=layer.beatorajaLoopStart;
             if(animationTime>end){
@@ -1624,7 +1653,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
         if(impl_->screen==ScreenKind::Play&&layer.judgementCombo){if(impl_->anchorWidth>0&&impl_->anchorHeight>0){const auto anchorView=bms::ui::viewport(impl_->anchorWidth,impl_->anchorHeight,impl_->resolution.width,impl_->resolution.height);const double anchorScale=anchorView.scale;const double ox=bms::ui::anchorOffset(anchors.x,anchorView.extraX),oy=bms::ui::anchorOffset(anchors.y,anchorView.extraY);ax=layer.hud?(impl_->anchorX-ox)/anchorScale-impl_->resolution.width/2:(impl_->anchorX-ox)/anchorScale-e.width/2-e.x;ay=(impl_->anchorY-oy)/anchorScale-impl_->resolution.height*2.0/3+impl_->judgementOffset;}else {ax=layer.hud?0:(impl_->resolution.width-e.width)/2-e.x;ay=impl_->judgementOffset;}}
         { HUD_SCOPE_IF(Animations,foreground);
         for(const auto& track:layer.animations)if((!layer.judgementCombo||layer.hud)&&track.running(animationTime)){
-            const double value=track.sample(animationTime);
+            const double value=track.sample(usesBeatorajaTimer?animationTime:track.start+frameprof::settled(animationTime-track.start));
             if(track.property=="x")ax=value-e.x;else if(track.property=="y")ay=value-e.y;
             else if(track.property=="scale")as=value;else if(track.property=="rotation")ar=value;
             else if(track.property=="opacity")ao=value;else if(track.property=="width")dw=value;
@@ -1749,18 +1778,21 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }
         drawTransform.set(transform);
-        if(layer.hud){impl_->stats.hudDrawCalls+=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();if(cover)t->PopAxisAlignedClip();continue;}
+        const auto shownContent=Impl::content(layer);
+        const frameprof::Scope<frameprof::Stage> contentStage(shownContent==frameprof::Content::Bga?frameprof::Stage::Bga:frameprof::Stage::Text,
+            shownContent==frameprof::Content::Text||shownContent==frameprof::Content::Bga);
+        if(layer.hud){if(frameprof::draws(shownContent,0)){const auto calls=layer.hud->draw(t,e,float(ao*e.tint.a/255.0));impl_->stats.hudDrawCalls+=calls;frameprof::note(frameprof::Counter::DrawCommands,calls);}if(e.textStyle.clip)t->PopAxisAlignedClip();if(e.clip)t->PopAxisAlignedClip();if(cover)t->PopAxisAlignedClip();continue;}
         auto destination=layer.destination;
         if(imported&&(!layer.text||imported->kind==BeatorajaLayer::Kind::Digits)){destination.width=dw;destination.height=dh;}
         else if(imported&&layer.text&&imported->kind==BeatorajaLayer::Kind::Plain){
             destination.x=e.x+(destination.x-e.x)*dw/e.width;destination.y=e.y+(destination.y-e.y)*dh/e.height;
             destination.width*=dw/e.width;destination.height*=dh/e.height;
         }
-        if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count());
+        if(layer.overflow>0)destination.x-=bms::ui::textMarqueeOffset(layer.overflow,frameprof::settled(std::chrono::duration<double>(std::chrono::steady_clock::now()-layer.marqueeStart).count()));
         { HUD_SCOPE_IF(HudBitmapGroup,foreground);if(foreground)HUD_BITMAP(layer.bitmap.Get(),1);
         if(imported){
             const float layerOpacity=float(ao*e.tint.a/255.);
-            const double sceneAge=std::max(0.,now-impl_->luaSceneStart);
+            const double sceneAge=frameprof::settled(std::max(0.,now-impl_->luaSceneStart));
             using Kind=BeatorajaLayer::Kind;
             auto region=destination;
             if(imported->kind==Kind::Slider)region=sliderRegion(*imported,region,layer.rate);
@@ -1816,7 +1848,7 @@ bool SkinRenderer::draw(float width,float height,bool foregroundOnly,bool skipFo
             }
         }else drawBitmap(destination,float(ao*e.tint.a/255.0),(e.source||e.kind==ElementKind::Sprite)?
             D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR:D2D1_BITMAP_INTERPOLATION_MODE_LINEAR); }
-        if(layer.fillMask) {
+        if(layer.fillMask&&frameprof::draws(shownContent)) {
             HUD_SCOPE_IF(HudMask,foreground);if(foreground)HUD_COUNT(HudMasks);
             const auto color=impl_->gear.judgementColor;
             impl_->textBrush->SetColor(D2D1::ColorF(GetRValue(color)/255.f,GetGValue(color)/255.f,GetBValue(color)/255.f));
@@ -1922,7 +1954,9 @@ bool SkinRenderer::updateBox(std::string_view mode,const std::uint32_t* pixels,u
     for(auto& layer:impl_->layers){
         if(layer.element.kind!=ElementKind::Box||layer.element.boxMode!=mode)continue;
         const auto size=layer.bitmap->GetPixelSize();
+        FRAME_STAGE(Upload);frameprof::noteUpload(std::uint64_t(width)*height*4);
         if(size.width!=width||size.height!=height){
+            frameprof::noteTexture();
             ComPtr<ID2D1Bitmap> bitmap;
             const auto properties=D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
             if(FAILED(impl_->target->CreateBitmap(D2D1::SizeU(width,height),pixels,width*4,properties,&bitmap)))return false;

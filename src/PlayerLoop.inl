@@ -39,6 +39,13 @@ bool handleSettingsShortcut(const MSG& message) {
     return true;
 }
 
+// F5 opens and closes the frame profiler on any screen, play included.
+bool handleProfilerShortcut(const MSG& message) {
+    if (message.message != WM_KEYDOWN || message.wParam != VK_F5) return false;
+    if (!(message.lParam & (1LL << 30))) toggleFrameProfiler();
+    return true;
+}
+
 // The select screen redraws on every frame of its clock while something on it moves by itself.
 bool selectSceneAnimating() {
     return gBrowseBackgroundMode == 1 || gBrowseTextOverflow || gRmlSongList.needsAnimation()
@@ -46,6 +53,16 @@ bool selectSceneAnimating() {
         || gLr2SelectActive || (gSelectFrameClock.idle() && gSkinApplication.animating())
 #endif
         ;
+}
+
+// ID_SKIN_ANIMATION redraws this screen: a result, or a select screen that only the play skin animates.
+bool skinTimerAnimating() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    return gSkinApplication.animating() ||
+        (gShowingResult && (gBeatorajaResultSkin.animating() || gBeatorajaCourseResultSkin.animating()));
+#else
+    return false;
+#endif
 }
 
 // Return to the wizard only when the active editor has closed.
@@ -77,13 +94,17 @@ int runPlayerLoop(bool welcomePending) {
     int previousDiscordChart = -1;
     std::uint64_t previousDiscordGeneration{};
     while (running) {
+        frameprof::note(frameprof::Counter::LoopTurns);
         auto& latencyControl = gCompositionPresenter.lowLatency();
         bool latencyFrame = false;
         if (gPlaying && !gPaused && gCompositionEnabled && !gGpuUnavailable &&
             (latencyControl.active() == latency::Mode::Reflex || gFramePacer.due())) {
             BMS_PERF_SCOPE(latencyWaitMs);
+            frameprof::loopWait.end();FRAME_WAIT(Latency);
             latencyFrame = latencyControl.beginFrame();
         }
+        // The work of this turn. It ends before a frame starts and before loopWait changes.
+        std::optional<frameprof::Scope<frameprof::Stage>> turn(std::in_place, frameprof::Stage::Logic);
         gSelectionAudio.tickDecision();
         pollAudioDevice();
         gLatencyInputPump = latencyFrame;
@@ -112,8 +133,10 @@ int runPlayerLoop(bool welcomePending) {
             if (gSongMemoWindow && (message.hwnd == gSongMemoWindow || IsChild(gSongMemoWindow, message.hwnd))) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
+            if (gProfilerWindow && message.hwnd == gProfilerWindow) { DispatchMessageW(&message); continue; }
             if (handleSettingsShortcut(message)) continue;
             if (handleScreenshotShortcut(message)) continue;
+            if (handleProfilerShortcut(message)) continue;
             if (skinSelectOwns(message.hwnd)) { TranslateMessage(&message); DispatchMessageW(&message); continue; }
             if (lr2SkinSelectKey(message)) continue;
             if (lr2KeyConfigKey(message)) continue;
@@ -263,8 +286,10 @@ int runPlayerLoop(bool welcomePending) {
             // The same clock drives held UP/DOWN and the list slide, so the list moves before it is drawn.
             followSelectMonitor();
             if ((listMoving || selectSceneAnimating()) && gSelectFrameClock.due(SelectFrameClock::Clock::now())) {
+                turn.reset();
+                frameprof::loopWait.end();
                 gSelectFrameClock.advance(SelectFrameClock::Clock::now());
-                if (listMoving) tickSongListAnimations();
+                if (listMoving) { FRAME_STAGE(Logic); tickSongListAnimations(); }
                 if (selectSceneAnimating()) { InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow); }
             }
         } else {
@@ -274,7 +299,10 @@ int runPlayerLoop(bool welcomePending) {
             gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();
         }
         if (!(gLoading && gLoadResult.playback) && !gShowingResult) gTransitionClockActive = false; // re-read the monitor next time
+        turn.reset();
         if (gPlaying && gPaused) {
+            frameprof::recorder.suspend();
+            frameprof::loopWait.begin(frameprof::Wait::Idle);
             const DWORD waitResult = waitForPlaybackWork(nullptr, gShowResourceUsage ? 500 : INFINITE);
             if (gShowResourceUsage && waitResult == WAIT_TIMEOUT) {
                 gSystemResources.sample();
@@ -285,16 +313,21 @@ int runPlayerLoop(bool welcomePending) {
         }
         if (gPlaying) {
             if (latencyFrame || gFramePacer.due()) {
+                frameprof::loopWait.end();
                 if (gShowResourceUsage || gCpuLimitPercent < 100) gSystemResources.sample();
                 const int cpuWait = gSystemResources.cpuThrottleWaitMilliseconds(gCpuLimitPercent, gTargetFps);
-                if (cpuWait > 0)
+                if (cpuWait > 0) {
+                    FRAME_WAIT(Limiter);
                     MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(cpuWait), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                }
                 updatePlaybackFrame();
+                FRAME_STAGE(Logic);
                 latencyControl.endFrame();
                 updateVblankAlignment();
                 gFramePacer.advance();
                 continue;
             }
+            frameprof::loopWait.begin(frameprof::Wait::Limiter);
             if (gFramePacer.pollBeforeDeadline()) {
                 if (const HANDLE output = pendingGpuOutputHandle(); output && WaitForSingleObject(output, 0) == WAIT_OBJECT_0) {
                     gOutputWakeReady = gCompositionPresenter.acceptPresentationWake(output);
@@ -306,13 +339,15 @@ int runPlayerLoop(bool welcomePending) {
             HANDLE timer = gFramePacer.arm();
             waitForPlaybackWork(timer, timer ? INFINITE : 1);
         } else if (gLoading && gLoadResult.playback) {
-            pollPreparingPlayback();
+            { FRAME_STAGE(Prepare); pollPreparingPlayback(); }
             tickTransitionFrame();
+            frameprof::loopWait.begin(frameprof::Wait::Limiter);
             waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         } else if (gShowingResult && gLr2ResultScene) {
             // The LR2 result's timer keeps handling its exit; its frames follow the monitor here.
             tickTransitionFrame();
+            frameprof::loopWait.begin(frameprof::Wait::Limiter);
             waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
 #endif
         } else {
@@ -336,12 +371,18 @@ int runPlayerLoop(bool welcomePending) {
             DWORD count = 0;
             if (output) handles[count++] = output;
             if (const HANDLE controller = controllerPollWaitHandle()) handles[count++] = controller;
+            // With nothing due to move, the gap until the next picture is not a slow frame.
+            if (frameprof::on() && !hasFrameDrivenBrowseWork && !skinTimerAnimating()) frameprof::recorder.suspend();
+            frameprof::loopWait.begin(output || rejected ? frameprof::Wait::Output :
+                hasFrameDrivenBrowseWork ? frameprof::Wait::Limiter : frameprof::Wait::Idle);
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(count, handles.data(), waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            if (output || rejected) frameprof::loopWait.end();
             if (output && waitResult == WAIT_OBJECT_0 && gCompositionPresenter.acceptPresentationWake(output)) {
                 InvalidateRect(gWindow, nullptr, FALSE);
                 UpdateWindow(gWindow);
             }
-            if (rejected && !gCompositionPresenter.resubmitRejectedFrame()) {
+            const auto resubmitted = [] { const frameprof::FrameScope profiledFrame; return gCompositionPresenter.resubmitRejectedFrame(); };
+            if (rejected && !resubmitted()) {
                 InvalidateRect(gWindow, nullptr, FALSE); // the device is gone; paint rebuilds it
                 UpdateWindow(gWindow);
             }

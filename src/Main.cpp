@@ -105,6 +105,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "IidxSpeedNumbers.h"
 #include "SelectFrameClock.h"
 #include "ResultFade.h"
+#include "FrameProfiler.h"
 #include "FrameStatistics.h"
 #include "LongNoteHold.h"
 #include "Judgement.h"
@@ -1056,6 +1057,7 @@ void resetResultFade() {
 // last heard time and plays playstop; the result's clear/fail sound waits until playstop has finished.
 constexpr UINT_PTR ID_RESULT_SOUND = 0xB511;
 constexpr UINT_PTR ID_RECORD_SCREENSHOT_TIMER = 0xB512;
+constexpr UINT_PTR ID_PROFILER_AUTOMATIC = 0xB513;
 std::uint64_t gRecordScreenshotGeneration{};
 bool gFailureEndingStarted{};
 double gFailureEndingPlayhead{};
@@ -3286,6 +3288,7 @@ void tickTransitionFrame() {
     if(!gTransitionClockActive) {gTransitionFrameClock.setRate(monitorRefreshHz());gTransitionClockActive=true;}
     const auto now=SelectFrameClock::Clock::now();
     if(!gTransitionFrameClock.due(now))return;
+    frameprof::loopWait.end();
     gTransitionFrameClock.advance(now);
     InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
 }
@@ -4415,6 +4418,7 @@ bool queueGpuText(const uint32_t* pixels, int width, int height, int left, int t
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gPlaying&&!gPaused&&skinOwnsHud()&&!(id&(uint64_t{1}<<60)))return true;
 #endif
+    if (frameprof::off(frameprof::Feature::Text)) return true;
     return gCompositionPresenter.sprite(pixels, width, height, left, top, drawWidth, drawHeight, id);
 }
 // Text a skin does not draw itself (BPM guide labels and its badge): queued even while a skin owns the HUD. Bit 58
@@ -4705,6 +4709,7 @@ DWORD waitForPlaybackWork(HANDLE timer, DWORD timeout) {
 void retryPendingGpuOutput() {
     if (!gPlaying || !gCompositionEnabled || gGpuUnavailable || !gBackBufferPixels) return;
     if (gCompositionPresenter.hasPendingFrame()) {
+        const frameprof::FrameScope profiledFrame;
         // Submit the newest already-painted frame. Do not run input, judgement,
         // audio or the CPU render loop again, or bypass its FPS ceiling.
         const uint64_t submittedBefore = gCompositionPresenter.submittedFrames();
@@ -4957,6 +4962,7 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
 void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0,
     std::uint64_t* lr2Revision = nullptr, int gearWidth = 0) {
+    FRAME_STAGE(Bga);
     bool fixedSize = false;
     const RECT bgaViewport=playBgaViewport(&fixedSize);
     const bool customViewport=lr2Revision||bgaViewport.left!=0||bgaViewport.top!=0||bgaViewport.right!=client.right||bgaViewport.bottom!=client.bottom;
@@ -5276,7 +5282,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         const bool visibleBga = gPractice.enabled || bgaShownBrightness() > 0;
-        gCompositionPresenter.hybridBackground(visibleBga ? gpuSource : nullptr, backgroundGeneration,
+        gCompositionPresenter.hybridBackground(visibleBga && !frameprof::off(frameprof::Feature::Bga) ? gpuSource : nullptr, backgroundGeneration,
             darkness, lane, visibleBga ? laneShade : 0, regions, gDirectBgaFrame, gDirectBgaOverlay,
             gDirectBgaSource, gDirectBgaVideo, size);
         if (banded) {
@@ -6423,6 +6429,7 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
 #include "ChartPreviewWindow.inl"
 #include "DropImportHost.inl"
 #include "PlayAnalysisHost.inl"
+#include "FrameProfilerHost.inl"
 #include "TopMenuBarHost.inl"
 #include "SettingsSearch.inl"
 #include "SongMemoHost.inl"

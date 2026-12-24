@@ -449,6 +449,7 @@ bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int
   const soluthm::skin::lr2::PlayFrame* play;
   const soluthm::skin::lr2::FrameScale* upscale;};
  const auto present=[&](bool allowUpscale) {
+  std::optional<frameprof::Scope<frameprof::Stage>> preparing(std::in_place,frameprof::Stage::Prepare);
   if(!gCompositionPresenter.prepare(gWindow,width,height))return false;
   auto* target=static_cast<ID2D1DeviceContext*>(gCompositionPresenter.renderTarget());
   if(!scene.prepare(target))return false;
@@ -465,6 +466,7 @@ bool presentLr2Screen(soluthm::skin::lr2::PreviewScene& scene,double elapsed,int
    gGpuFrame=previous;
   }
   DrawData data{scene,elapsed,select,timers,play,scaled?&*requested:nullptr};
+  preparing.reset();
   return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
    {[](void* payload,ID2D1RenderTarget* drawing,int w,int h) {
    const auto& frame=*static_cast<DrawData*>(payload);

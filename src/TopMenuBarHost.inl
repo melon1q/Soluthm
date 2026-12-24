@@ -33,7 +33,7 @@ constexpr int topMenuIntegrity = topMenuCourse + 1, topMenuDuplicates = topMenuI
 constexpr int topMenuSaveOptions = topMenuDuplicates + 1, topMenuLoadOptions = topMenuSaveOptions + 1,
     topMenuResetOptions = topMenuLoadOptions + 1;
 constexpr int topMenuGuide = topMenuResetOptions + 1, topMenuAbout = topMenuGuide + 1,
-    topMenuPlayAnalysis = topMenuAbout + 1;
+    topMenuPlayAnalysis = topMenuAbout + 1, topMenuProfiler = topMenuPlayAnalysis + 1;
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
@@ -95,7 +95,8 @@ std::vector<TopMenuEntry> topMenuEntries(int menu, bool showReplays) {
     if (menu == topMenuHelp) return {{L"사용 가이드", topMenuGuide}, {L"Soluthm 정보", topMenuAbout}};
     if (menu == topMenuTools) {
         const bool ready = canImportDrop() && !gCourse.active() && !gCharts.empty();
-        return {{L"BMS 무결성 검사", topMenuIntegrity, ready}, {L"중복 채보 관리", topMenuDuplicates, ready}};
+        return {{L"BMS 무결성 검사", topMenuIntegrity, ready}, {L"중복 채보 관리", topMenuDuplicates, ready},
+            {L"성능 프로파일러", topMenuProfiler, true, true, gProfilerWindow != nullptr}};
     }
     const int index = chartWindowIndex();
     if (menu == topMenuView)
@@ -180,6 +181,8 @@ void runTopMenuCommand(int command) {
         else removeSelectedPlayOptions();
     } else if (command == topMenuGuide) {
         openHelpGuideWindow();
+    } else if (command == topMenuProfiler) {
+        toggleFrameProfiler();
     } else if (command == topMenuPlayAnalysis) {
         openPlayAnalysisWindow();
     } else if (command == topMenuAbout) {

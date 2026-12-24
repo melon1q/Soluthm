@@ -8,6 +8,7 @@
 #include "VideoNv12.h"
 #include "Lr2FrameScale.h"
 #include "Lr2HybridUpscale.h"
+#include "GpuFrameTimer.h"
 #include "skin/SpriteBatch.h"
 #include <d3d11.h>
 #include <dxgi1_4.h>
@@ -42,15 +43,8 @@ class CompositionPresenter {
     Ptr<ID2D1SolidColorBrush> brush_;
     Ptr<ID2D1Bitmap> overlay_;
     Ptr<ID2D1Bitmap> deck_;
-    struct GpuTimingSlot {
-        Ptr<ID3D11Query> disjoint, start, end;
-        bool pending{};
-#ifdef BMS_HUD_FRAME_PROBE
-        uint64_t serial{};
-#endif
-    };
-    std::array<GpuTimingSlot, 4> gpuTiming_{};
-    size_t nextGpuTiming_{};
+    GpuFrameTimer gpuTimer_;
+    bool profiled_{};
     double pendingGpuMilliseconds_{};
     int gpuUsagePercent_{};
     bool gpuTimingReady_{};
@@ -185,8 +179,11 @@ class CompositionPresenter {
         D3D11_VIDEO_PROCESSOR_COLOR_SPACE out{}; out.RGB_Range = 0; // full-range RGB
         videoContext_->VideoProcessorSetOutputColorSpace(videoProcessor_.Get(), &out);
         videoWidth_ = width; videoHeight_ = height;
+        if (profiled_) frameprof::note(frameprof::Counter::Textures, 3);
         return true;
     }
+    // uploadedBytes() counts what its users always have counted; the profiler also gets the calls.
+    void noteUpload(uint64_t bytes) { uploadedBytes_ += bytes; if (profiled_) frameprof::noteUpload(bytes); }
     bool uploadVideo() {
         const auto& v = hybridVideo_;
         if (!prepareVideo(v.width, v.height)) return false;
@@ -205,7 +202,7 @@ class CompositionPresenter {
         videoContext_->VideoProcessorSetStreamColorSpace(videoProcessor_.Get(), 0, &in);
         D3D11_VIDEO_PROCESSOR_STREAM stream{}; stream.Enable = TRUE; stream.pInputSurface = videoInput_.Get();
         if (FAILED(videoContext_->VideoProcessorBlt(videoProcessor_.Get(), videoOutput_.Get(), 0, 1, &stream))) { videoFailStage_ = "processor-blt"; return false; }
-        uploadedBytes_ += nv12::bytes(v.width, v.height); ++videoUploads_;
+        noteUpload(nv12::bytes(v.width, v.height)); ++videoUploads_;
         uploadedVideoOwner_ = v.owner; uploadedVideoGeneration_ = v.generation;
         return true;
     }
@@ -318,8 +315,7 @@ public:
         backBufferTarget_.Reset(); lastFrameDirect_ = false;
         presentationDeferred_ = false; pendingFrame_ = false; copiedForPresent_ = false;
         overlay_.Reset(); deck_.Reset(); deckWidth_ = deckHeight_ = 0;
-        for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); timing.pending = false; }
-        nextGpuTiming_ = 0; pendingGpuMilliseconds_ = 0; gpuUsagePercent_ = 0; gpuTimingReady_ = false;
+        gpuTimer_.reset(); pendingGpuMilliseconds_ = 0; gpuUsagePercent_ = 0; gpuTimingReady_ = false;
         gpuUsageWindow_ = {};
         brush_.Reset(); drawingTarget_.Reset(); drawingFactory_.Reset();
         rectangles_.clear(); overlayWidth_ = overlayHeight_ = 0;
@@ -414,19 +410,8 @@ public:
                 FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { fail("d2d", E_FAIL); reset(); return false; }
             noteBatch_.setTarget(drawingTarget_.Get());
             HUD_COUNT(TargetChanges);
-            D3D11_QUERY_DESC queryDesc{};
-            queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
-            bool timingCreated = true;
-            for (auto& timing : gpuTiming_) {
-                if (FAILED(device_->CreateQuery(&queryDesc, &timing.disjoint))) { timingCreated = false; break; }
-                queryDesc.Query = D3D11_QUERY_TIMESTAMP;
-                if (FAILED(device_->CreateQuery(&queryDesc, &timing.start)) ||
-                    FAILED(device_->CreateQuery(&queryDesc, &timing.end))) { timingCreated = false; break; }
-                queryDesc.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
-            }
-            if (!timingCreated) {
-                for (auto& timing : gpuTiming_) { timing.disjoint.Reset(); timing.start.Reset(); timing.end.Reset(); }
-            }
+            gpuTimer_.create(device_.Get()); // without queries, frames are drawn but not timed
+            if (profiled_) frameprof::noteTexture();
             gpuUsageWindow_ = std::chrono::steady_clock::now();
         }
         rectangles_.clear(); underlayCount_ = 0;
@@ -546,6 +531,8 @@ public:
     double gpuMilliseconds() const { return totalGpuMilliseconds_; }
     uint64_t gpuSamples() const { return gpuSamples_; }
     void setGpuTimingEnabled(bool enabled) { gpuTimingEnabled_ = enabled; }
+    // Only the game's own output reports to the frame profiler (FrameProfiler.h).
+    void setProfiled(bool enabled) { profiled_ = enabled; }
     std::optional<uint64_t> videoMemoryUsage(DXGI_MEMORY_SEGMENT_GROUP segment) const {
         DXGI_QUERY_VIDEO_MEMORY_INFO info{};
         if (!memoryAdapter_ || FAILED(memoryAdapter_->QueryVideoMemoryInfo(0, segment, &info))) return std::nullopt;
@@ -625,8 +612,10 @@ public:
                 pixels = converted.data();
             }
             CachedSprite entry; entry.id = id;
+            FRAME_STAGE(Upload);
             if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(width, height), pixels, width * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &entry.bitmap))) { frameFailed_ = true; return false; }
+            frameprof::noteTexture(uint64_t(width) * height * 4);
             if (sprites_.size() >= 32) sprites_.erase(std::min_element(sprites_.begin(), sprites_.end(),
                 [](const auto& a, const auto& b) { return a.used < b.used; }));
             sprites_.push_back(std::move(entry)); found = std::prev(sprites_.end());
@@ -637,7 +626,9 @@ public:
     }
     void deck(const uint32_t* pixels, int width, int height, int stride, int left, int top) {
         if (width <= 0 || height <= 0) return;
+        FRAME_STAGE(Upload);
         HRESULT uploaded;
+        const bool created = !deck_ || width != deckWidth_ || height != deckHeight_;
         if (!deck_ || width != deckWidth_ || height != deckHeight_) {
             deck_.Reset();
             uploaded = drawingTarget_->CreateBitmap(D2D1::SizeU(width, height), pixels, stride * 4,
@@ -645,6 +636,8 @@ public:
             if (SUCCEEDED(uploaded)) { deckWidth_ = width; deckHeight_ = height; }
         } else uploaded = deck_->CopyFromMemory(nullptr, pixels, stride * 4);
         if (FAILED(uploaded)) { frameFailed_ = true; return; }
+        if (created) frameprof::noteTexture(uint64_t(width) * height * 4);
+        else frameprof::noteUpload(uint64_t(width) * height * 4);
         rectangles_.push_back({D2D1::RectF(static_cast<float>(left), static_cast<float>(top),
             static_cast<float>(left + width), static_cast<float>(top + height)), 0, deck_, 1});
     }
@@ -676,17 +669,19 @@ public:
         presentationDeferred_ = false;
         pendingFrame_ = true;
         copiedForPresent_ = false;
-        if (gpuTimingEnabled_) collectGpuTiming();
+        const bool profiling = profiled_ && frameprof::on();
+        if (gpuTimingEnabled_ || profiling) collectGpuTiming();
         // Check before uploading/drawing in both rendering modes. Retain only
         // the latest CPU frame while the output queue is occupied.
         const DWORD ready = hybridReadyPermit_ ? WAIT_OBJECT_0 : WaitForSingleObject(presentationReady_, 0);
         if (ready == WAIT_TIMEOUT) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; return true; }
         if (ready != WAIT_OBJECT_0) { fail("wait", HRESULT_FROM_WIN32(GetLastError())); reset(); return false; }
         hybridReadyPermit_ = true;
-        GpuTimingSlot* timing = gpuTimingEnabled_ ? beginGpuTiming() : nullptr;
+        if (profiling) frameprof::recorder.drew();
+        if (gpuTimingEnabled_ || profiling) beginGpuTiming(profiling);
         const bool drawn = drawFrame(pixels, width, foreground, fw, fh, foregroundX, overlay);
         if (!drawn) {
-            finishGpuTiming(timing);
+            finishGpuTiming();
             const HRESULT status=deviceStatus();
             if (frameScale_) {
                 upscaleDrawFailed_=SUCCEEDED(status);
@@ -697,14 +692,15 @@ public:
         // A full presentation queue is normal, not a lost device. Keep drawing the
         // newest frame and submit only when there is room; never wait for a refresh.
         BMS_PERF_SCOPE(gpuQueueMs);
+        FRAME_STAGE(Composition);
         lastFrameDirect_ = drawsDirect();
         if (lastFrameDirect_) ++directFrames_; // already in the back buffer
         else {
             Ptr<ID3D11Texture2D> buffer;
-            {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { finishGpuTiming(timing); fail("getbuffer", got); reset(); return false; }}
+            {HUD_SCOPE(SwapBufferGet);if (const HRESULT got = swap_->GetBuffer(0, IID_PPV_ARGS(&buffer)); FAILED(got)) { finishGpuTiming(); fail("getbuffer", got); reset(); return false; }}
             {HUD_SCOPE(Copy);context_->CopyResource(buffer.Get(), frame_.Get());}
         }
-        finishGpuTiming(timing);
+        finishGpuTiming(lastFrameDirect_ ? frameprof::GpuSpan::Draw : frameprof::GpuSpan::Copy);
         copiedForPresent_ = true;
         lowLatency_.renderEnd();
         return submitBackBuffer();
@@ -721,7 +717,7 @@ private:
         // Synchronization is opt-in; numeric/unlimited limits submit the newest
         // frame without requesting an additional vertical-blank interval.
         HUD_COUNT(PresentCalls);
-        HRESULT shown;{HUD_SCOPE(Present);shown = swap_->Present(vsync_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);}
+        HRESULT shown;{HUD_SCOPE(Present);FRAME_STAGE(Present);shown = swap_->Present(vsync_ ? 1 : 0, DXGI_PRESENT_DO_NOT_WAIT);}
         lowLatency_.presentEnd();
         return finishPresentation(shown);
     }
@@ -748,7 +744,7 @@ private:
     }
     bool finishPresentation(HRESULT shown) {
         presentationDeferred_ = false;
-        if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; }
+        if (shown == DXGI_ERROR_WAS_STILL_DRAWING) { HUD_COUNT(QueueDeferred);presentationDeferred_ = true; ++deferredFrames_; if (profiled_) frameprof::recorder.rejected(); }
         else if (SUCCEEDED(shown)) {
             hybridReadyPermit_ = false; pendingFrame_ = false;
             if (!shown_) reveal();
@@ -759,6 +755,7 @@ private:
 #endif
             BMS_PERF_EVENT(4,0,0); // Accepted submission, not physical scanout.
             ++submittedFrames_;
+            if (profiled_) frameprof::recorder.accepted(frameprof::Output::Gpu);
             const auto now = std::chrono::steady_clock::now();
             if (presentationWindow_ == std::chrono::steady_clock::time_point{}) presentationWindow_ = now;
             ++presentationWindowFrames_;
@@ -811,7 +808,7 @@ private:
                         D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &sourceBackdrop_);
                 }
                 if (FAILED(uploaded)) return false;
-                uploadedBytes_ += uint64_t(source.width) * source.height * 4;
+                noteUpload(uint64_t(source.width) * source.height * 4);
                 uploadedSource_ = hybridSource_;
             }
             // The full-size backdrop bitmap no longer matches uploadedPixels_: the next
@@ -822,7 +819,8 @@ private:
             if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(hybridSize_.cx, hybridSize_.cy), hybridPixels_, hybridSize_.cx * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &hybridBackdrop_))) return false;
             {HUD_SCOPE(BackdropRetain);uploadedPixels_ = hybridPixelOwner_;}
-            uploadedHybridGeneration_ = hybridGeneration_; uploadedBytes_ += uint64_t(hybridSize_.cx) * hybridSize_.cy * 4;
+            uploadedHybridGeneration_ = hybridGeneration_; noteUpload(uint64_t(hybridSize_.cx) * hybridSize_.cy * 4);
+            if (profiled_) frameprof::noteTexture();
         } else if (uploadedHybridGeneration_ != hybridGeneration_) {
             RECT dirty{0, 0, hybridSize_.cx, hybridSize_.cy};
             // Compare with the last successful upload, even when presentation skipped generations.
@@ -836,7 +834,7 @@ private:
                 const auto rect = D2D1::RectU(dirty.left, dirty.top, dirty.right, dirty.bottom);
                 HUD_SCOPE(BackdropCopy);HUD_COUNT(BackdropCopyCalls);
                 if (FAILED(hybridBackdrop_->CopyFromMemory(&rect, hybridPixels_ + static_cast<size_t>(dirty.top) * hybridSize_.cx + dirty.left, hybridSize_.cx * 4))) return false;
-                uploadedBytes_ += dirtyrect::bytes(dirty);
+                noteUpload(dirtyrect::bytes(dirty));
 #ifdef BMS_HUD_FRAME_PROBE
                 hudprobe::recorder.count(hudprobe::BackdropUploadBytes,unsigned(dirtyrect::bytes(dirty)));
 #endif
@@ -857,7 +855,8 @@ private:
             else if (!hybridLayer_) {
                 if (FAILED(drawingTarget_->CreateBitmap(D2D1::SizeU(hybridSize_.cx,hybridSize_.cy),hybridLayerPixels_.get(),hybridSize_.cx*4,
                     D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED)), &hybridLayer_))) return false;
-                uploadedBytes_ += uint64_t(hybridSize_.cx)*hybridSize_.cy*4;
+                noteUpload(uint64_t(hybridSize_.cx)*hybridSize_.cy*4);
+                if (profiled_) frameprof::noteTexture();
             } else {
                 // Layer buffers are immutable once published. Skip an identical one; otherwise
                 // overwrite the whole bitmap so the driver need not wait for the GPU.
@@ -865,7 +864,7 @@ private:
                     hybridLayerPixels_.get(), size_t(hybridSize_.cx), hybridSize_.cx, hybridSize_.cy);
                 if (!same) {
                     if (FAILED(hybridLayer_->CopyFromMemory(nullptr, hybridLayerPixels_.get(), hybridSize_.cx * 4))) return false;
-                    uploadedBytes_ += uint64_t(hybridSize_.cx) * hybridSize_.cy * 4;
+                    noteUpload(uint64_t(hybridSize_.cx) * hybridSize_.cy * 4);
                 }
             }
             uploadedLayerPixels_=hybridLayerPixels_;
@@ -887,59 +886,40 @@ private:
             const bool same = skipUnchangedUploads_ && region.bitmap && region.snapshot.size() == area &&
                 dirtyrect::same(region.snapshot.data(), size_t(rw), source, size_t(width), rw, rh);
             if (same) continue;
+            if (!region.bitmap && profiled_) frameprof::noteTexture();
             if (!region.bitmap) result = drawingTarget_->CreateBitmap(D2D1::SizeU(rw, rh), source, width * 4,
                 D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &region.bitmap);
             else result = region.bitmap->CopyFromMemory(nullptr, source, width * 4);
             if (FAILED(result)) { region.snapshot.clear(); return false; }
             region.uploaded = regionsPainted_ ? std::nullopt : region.stamp;
-            if (!skipUnchangedUploads_) { region.snapshot.clear(); uploadedBytes_ += uint64_t(rw) * rh * 4; continue; }
+            if (!skipUnchangedUploads_) { region.snapshot.clear(); noteUpload(uint64_t(rw) * rh * 4); continue; }
             region.snapshot.resize(area);
             for (int y = 0; y < rh; ++y)
                 std::memcpy(region.snapshot.data() + static_cast<size_t>(y) * rw, source + static_cast<size_t>(y) * width, static_cast<size_t>(rw) * 4);
-            uploadedBytes_ += uint64_t(rw) * rh * 4;
+            noteUpload(uint64_t(rw) * rh * 4);
         }
         return true;
     }
-    GpuTimingSlot* beginGpuTiming() {
-        if (!device_ || !context_) return nullptr;
-        GpuTimingSlot& slot = gpuTiming_[nextGpuTiming_++ % gpuTiming_.size()];
-        if (!slot.disjoint || !slot.start || !slot.end || slot.pending) return nullptr;
+    void beginGpuTiming(bool detailed) {
+        uint64_t probe = 0;
 #ifdef BMS_HUD_FRAME_PROBE
-        slot.serial=hudprobe::recorder.active?hudprobe::recorder.row.serial:0;
+        probe=hudprobe::recorder.active?hudprobe::recorder.row.serial:0;
 #endif
-        context_->Begin(slot.disjoint.Get());
-        context_->End(slot.start.Get());
+        gpuTimer_.begin(context_.Get(), detailed ? frameprof::recorder.drawing() : 0, detailed, probe);
         if (gpuUsageWindow_.time_since_epoch().count() == 0) gpuUsageWindow_ = std::chrono::steady_clock::now();
-        return &slot;
     }
-    void finishGpuTiming(GpuTimingSlot* slot) {
-        if (!slot) return;
-        context_->End(slot->end.Get());
-        context_->End(slot->disjoint.Get());
-        slot->pending = true;
-    }
+    void finishGpuTiming(frameprof::GpuSpan last = frameprof::GpuSpan::Draw) { gpuTimer_.end(context_.Get(), last); }
     void collectGpuTiming() {
         HUD_SCOPE(GpuQueryCollect);
-        if (!context_) return;
-        for (auto& slot : gpuTiming_) {
-            if (!slot.pending) continue;
-            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
-            uint64_t start = 0, end = 0;
-            const HRESULT ready = context_->GetData(slot.disjoint.Get(), &disjoint, sizeof(disjoint), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            if (ready == S_FALSE) continue;
-            if(FAILED(ready)||disjoint.Disjoint||!disjoint.Frequency){slot.pending=false;continue;}
-            const auto sr=context_->GetData(slot.start.Get(),&start,sizeof(start),D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            const auto er=context_->GetData(slot.end.Get(),&end,sizeof(end),D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            if(sr==S_FALSE||er==S_FALSE)continue;
-            slot.pending=false;if(sr!=S_OK||er!=S_OK||end<start)continue;
-            const double elapsed = static_cast<double>(end - start) * 1000.0 / static_cast<double>(disjoint.Frequency);
+        gpuTimer_.collect(context_.Get(), [this](const GpuFrameTimer::Result& result) {
 #ifdef BMS_HUD_FRAME_PROBE
-            hudprobe::recorder.gpuSample(slot.serial,elapsed);
+            hudprobe::recorder.gpuSample(result.tag,result.milliseconds);
 #endif
-            pendingGpuMilliseconds_ += elapsed; totalGpuMilliseconds_ += elapsed;
+            if (result.frame && profiled_ && frameprof::on()) frameprof::recorder.gpuResult(result.frame, result.milliseconds, result.spans);
+            pendingGpuMilliseconds_ += result.milliseconds; totalGpuMilliseconds_ += result.milliseconds;
             ++gpuSamples_;
             gpuTimingReady_ = true;
-        }
+        });
         if (!gpuTimingReady_) return;
         const auto now = std::chrono::steady_clock::now();
         if (gpuUsageWindow_.time_since_epoch().count() == 0) gpuUsageWindow_ = now;
@@ -955,13 +935,18 @@ private:
         const auto* scale=frameScale_?&*frameScale_:nullptr;
         const int drawWidth=scale?scale->width:width_, drawHeight=scale?scale->height:height_;
         const bool nativeCpuBackdrop=scale&&!overlay.draw&&!overlayOnly_;
+        {FRAME_STAGE(Upload);
         if (nativeCpuBackdrop) {
             if (!nativeBackdrop_ || FAILED(nativeBackdrop_->CopyFromMemory(nullptr,pixels,width*4))) return false;
-            uploadedBytes_+=uint64_t(drawWidth)*drawHeight*4;
+            noteUpload(uint64_t(drawWidth)*drawHeight*4);
         } else if (!scale) {
             if (hybridFrame_) { if (!uploadHybrid(static_cast<const uint32_t*>(pixels), width)) return false; }
-            else if (!overlayOnly_&&!blackBackdrop_&&!overlay.replacesBackdrop) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); uploadedBytes_ += uint64_t(width) * height_ * 4; }
+            else if (!overlayOnly_&&!blackBackdrop_&&!overlay.replacesBackdrop) { BMS_PERF_SCOPE(uploadMs);HUD_SCOPE(UploadFrame); context_->UpdateSubresource(frame_.Get(), 0, nullptr, pixels, width * 4, 0); noteUpload(uint64_t(width) * height_ * 4); }
         }
+        }
+        gpuTimer_.mark(context_.Get(), frameprof::GpuSpan::Upload);
+        FRAME_STAGE(Direct2D);
+        using frameprof::Content;
         BMS_PERF_SCOPE(gpuDrawMs);HUD_SCOPE(CompositionDraw);
 #ifdef BMS_HUD_FRAME_PROBE
         hudprobe::recorder.lastBitmap=nullptr;
@@ -971,26 +956,36 @@ private:
         if (modern) {
             modern->GetTarget(&output);
             modern->SetTarget(nativeFrame_.Get());
+            frameprof::note(frameprof::Counter::TargetSwitches);
         }
         auto* direct=drawsDirect()?static_cast<ID2D1DeviceContext*>(drawingTarget_.Get()):nullptr;
         Ptr<ID2D1Image> frameTarget;
         if (direct) {
             direct->GetTarget(&frameTarget);
             direct->SetTarget(backBufferTarget_.Get());
+            frameprof::note(frameprof::Counter::TargetSwitches);
         }
         {HUD_SCOPE(D2DBegin);drawingTarget_->BeginDraw();}
         if (modern) {
             modern->Clear(D2D1::ColorF(D2D1::ColorF::Black));
-            if (nativeCpuBackdrop) modern->DrawBitmap(nativeBackdrop_.Get(),
+            if (nativeCpuBackdrop && frameprof::draws()) modern->DrawBitmap(nativeBackdrop_.Get(),
                 D2D1::RectF(0,0,float(drawWidth),float(drawHeight)),1,D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
         HRESULT nativeDraw=S_OK;
         const auto finishUpscale=[&] {
             if (!modern) return;
+            FRAME_STAGE(Composition);
+            frameprof::note(frameprof::Counter::TargetSwitches);
             if (scale->filter==soluthm::skin::lr2::UpscaleFilter::Hybrid) {
                 nativeDraw=modern->EndDraw();
                 modern->SetTarget(output.Get());
-                if (SUCCEEDED(nativeDraw)) hybridUpscale_.draw(context_.Get(),*scale);
+                gpuTimer_.mark(context_.Get(), frameprof::GpuSpan::Draw);
+                if (SUCCEEDED(nativeDraw)) {
+                    hybridUpscale_.draw(context_.Get(),*scale);
+                    frameprof::note(frameprof::Counter::TargetSwitches);
+                    frameprof::note(frameprof::Counter::D3DDraws);
+                }
+                gpuTimer_.mark(context_.Get(), frameprof::GpuSpan::Upscale);
                 modern->BeginDraw();
                 modern=nullptr;
                 return;
@@ -1000,6 +995,7 @@ private:
             const auto destination=D2D1::RectF(scale->x,scale->y,scale->x+scale->outputWidth,scale->y+scale->outputHeight);
             const auto filter=scale->filter==soluthm::skin::lr2::UpscaleFilter::Bicubic
                 ? D2D1_INTERPOLATION_MODE_CUBIC : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR;
+            frameprof::note(frameprof::Counter::DrawCommands);
             modern->DrawBitmap(nativeFrame_.Get(),&destination,1,filter,nullptr,nullptr);
             modern=nullptr;
         };
@@ -1012,11 +1008,13 @@ private:
             // Drawing dimmer over the black clear equals darkening afterwards, without a second blend pass.
             // A layer still needs the fill: dimming it and its backdrop separately gives other pixels.
             const float brightness = hybridLayer_ ? 1.0f : 1.0f - hybridDarkness_;
-            if (videoActive_ && videoBitmap_) drawingTarget_->DrawBitmap(videoBitmap_.Get(), area, brightness, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            const bool background = (videoActive_ && videoBitmap_) || (hybridSource_ && sourceBackdrop_) || hybridBackdrop_;
+            if (background && !frameprof::draws(Content::Bga)) {} // left out by the profiler's switch
+            else if (videoActive_ && videoBitmap_) drawingTarget_->DrawBitmap(videoBitmap_.Get(), area, brightness, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             else if (hybridSource_ && sourceBackdrop_) drawingTarget_->DrawBitmap(sourceBackdrop_.Get(), area, brightness, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             else if (hybridBackdrop_) drawingTarget_->DrawBitmap(hybridBackdrop_.Get(), area, brightness, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             brush_->SetColor(D2D1::ColorF(0, 0, 0));
-            if (hybridLayer_) {
+            if (hybridLayer_ && frameprof::draws(Content::Bga)) {
                 drawingTarget_->DrawBitmap(hybridLayer_.Get(),area);
                 if (hybridDarkness_ > 0) {
                     brush_->SetOpacity(hybridDarkness_);
@@ -1034,13 +1032,13 @@ private:
                         region.rect.top <= covered) covered = std::max(covered, region.rect.bottom);
                 laneHidden = covered >= shown.bottom;
             }
-            if (hybridLaneOpacity_ > 0 && !laneHidden) {
+            if (hybridLaneOpacity_ > 0 && !laneHidden && frameprof::draws()) {
                 brush_->SetOpacity(hybridLaneOpacity_);
                 drawingTarget_->FillRectangle(D2D1::RectF(float(hybridLane_.left), float(hybridLane_.top),
                     float(hybridLane_.right), float(hybridLane_.bottom)), brush_.Get());
             }
             brush_->SetOpacity(1);
-            for (const auto& region : hybridRegions_) drawingTarget_->DrawBitmap(region.bitmap.Get(),
+            for (const auto& region : hybridRegions_) if (frameprof::draws()) drawingTarget_->DrawBitmap(region.bitmap.Get(),
                 D2D1::RectF(static_cast<float>(region.rect.left), static_cast<float>(region.rect.top),
                     static_cast<float>(region.rect.right), static_cast<float>(region.rect.bottom)), 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
@@ -1085,6 +1083,7 @@ private:
                     sprites[count++]={sprite.bounds,D2D1::RectU(UINT32(src.left),UINT32(src.top),UINT32(src.right),UINT32(src.bottom))};
                 }
                 if(count>1) {
+                    if(!frameprof::draws()){i+=count-1;continue;}
                     if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
                     const bool drawn=noteBatch_.draw(rect.sprite.Get(),{sprites.data(),count},
                         rect.linearSource?D2D1_BITMAP_INTERPOLATION_MODE_LINEAR:D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
@@ -1092,6 +1091,7 @@ private:
                     if(drawn){i+=count-1;continue;}
                 }
             }
+            if(!frameprof::draws())continue;
             if(rect.clipped)drawingTarget_->PushAxisAlignedClip(rect.clip,D2D1_ANTIALIAS_MODE_ALIASED);
             if (rect.sprite) {
                 if(rect.mask) {
@@ -1118,7 +1118,8 @@ private:
         finishPlayLayers();
         finishUpscale();
         HRESULT uploaded = S_OK;
-        if (foreground && fw > 0 && fh > 0) {
+        if (foreground && fw > 0 && fh > 0 && frameprof::draws()) {
+            frameprof::noteUpload(uint64_t(fw) * fh * 4);
             if (!overlay_ || fw != overlayWidth_ || fh != overlayHeight_) {
                 overlay_.Reset();
                 uploaded = drawingTarget_->CreateBitmap(D2D1::SizeU(fw, fh), foreground, fw * 4,
@@ -1130,7 +1131,8 @@ private:
                 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         }
         if(frameIntro_)frameIntro_(drawingTarget_.Get(),width_,height_); // Above the full-frame CPU foreground too.
-        HRESULT drawn;{HUD_SCOPE(D2DEnd);drawn = drawingTarget_->EndDraw();}
+        HRESULT drawn;{HUD_SCOPE(D2DEnd);FRAME_STAGE(Composition);drawn = drawingTarget_->EndDraw();}
+        gpuTimer_.mark(context_.Get(), frameprof::GpuSpan::Draw);
         if (direct) direct->SetTarget(frameTarget.Get()); // drops the context's hold on the back buffer
         return SUCCEEDED(nativeDraw) && SUCCEEDED(uploaded) && SUCCEEDED(drawn);
     }

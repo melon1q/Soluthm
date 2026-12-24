@@ -183,10 +183,11 @@ void seekReplayMeasure(bool backwards) {
 }
 
 void updatePlaybackFrame() {
-    pollControllerInput();
+    {FRAME_STAGE(Logic);pollControllerInput();}
     BMS_TRACE_ZONE("Playback update");
     BMS_TRACE_FRAME();
     if (!gPlaying||gAccuracyRestartPending) return;
+    const frameprof::FrameScope profiledFrame;
     if (gPracticeStandby) { // the picture waits at the section start; nothing is judged
         gPlayhead = gPractice.playFromSeconds();
         InvalidateRect(gWindow, nullptr, FALSE);
@@ -194,7 +195,7 @@ void updatePlaybackFrame() {
         return;
     }
     BMS_PERF_BEGIN();HUD_FRAME_BEGIN();
-    { BMS_PERF_SCOPE(positionMs);HUD_SCOPE(AudioPosition); gPlayhead = heardPlayhead(); }
+    { BMS_PERF_SCOPE(positionMs);HUD_SCOPE(AudioPosition);FRAME_STAGE(Logic); gPlayhead = heardPlayhead(); }
     BMS_PERF_SET(rawPositionSeconds, gAudio.lastRawPositionSeconds());
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     // Nothing is judged while the skin's ending runs; only the picture moves.
@@ -218,10 +219,10 @@ void updatePlaybackFrame() {
     }
     const auto& chart = gCharts[static_cast<size_t>(index)];
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
-    { BMS_PERF_SCOPE(videoMs);HUD_SCOPE(VideoUpdate); if (bgaTime >= 0 && !chart.fallbackVideo.empty() &&
+    { BMS_PERF_SCOPE(videoMs);HUD_SCOPE(VideoUpdate);FRAME_STAGE(Bga); if (bgaTime >= 0 && !chart.fallbackVideo.empty() &&
         !gBgaVideos.declared() && playBgaVideoVisible()) gVideoBga.update(bgaTime); }
-    {HUD_SCOPE(BgaStateUpdate);updateBgaState(chart, gPlayhead);}
-    {HUD_SCOPE(GameLogic);
+    {HUD_SCOPE(BgaStateUpdate);FRAME_STAGE(Bga);updateBgaState(chart, gPlayhead);}
+    {HUD_SCOPE(GameLogic);FRAME_STAGE(Logic);
     // Realtime auto-adjust only moves the judge offset here (never in the input path), a couple of ms at a time.
     if(gAutoJudgeMode==bms::AutoJudgeAdjuster::Realtime && !gPractice.enabled && !replaying()){
         const int next=gAutoJudge.step(gTimingOffsets.judgeMs);

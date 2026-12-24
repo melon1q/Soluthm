@@ -1064,6 +1064,7 @@ Lr2SelectClock::time_point updateBeatorajaSelectTimers(int index,int row) {
 bool presentBeatorajaSelect(int width,int height) {
     using namespace soluthm::skin;
     if(!gBeatorajaSelectSkin.active())return false;
+    std::optional<frameprof::Scope<frameprof::Stage>> preparing(std::in_place,frameprof::Stage::Prepare);
     gCompositionPresenter.setModernDrawing(false,true);
     gCompositionPresenter.setDirectComposition(true);
     gCompositionPresenter.setVsync(gTargetFps==vsyncFps);
@@ -1154,6 +1155,7 @@ bool presentBeatorajaSelect(int width,int height) {
     gCompositionPresenter.setFrameOverlay(nullptr);
     gCompositionPresenter.setFrameForeground(nullptr);
     gCompositionPresenter.setFrameIntro(nullptr);
+    preparing.reset();
     return gCompositionPresenter.present(gWindow,gBackBufferPixels,width,height,nullptr,0,0,0,
         {[](void*,ID2D1RenderTarget* drawing,int w,int h) {
             drawing->Clear(D2D1::ColorF(D2D1::ColorF::Black));
@@ -1271,7 +1273,7 @@ bool presentLr2Select(int width,int height) {
     if(!gLr2SelectActive){started=std::chrono::steady_clock::now();gLr2SelectRowCache={};}
     else if(lr2SkinSelectShowing()&&presentLr2SkinSelect(width,height))return true;
     else if(lr2KeyConfigShowing()&&presentLr2KeyConfig(width,height))return true;
-    auto frame=captureLr2Select(*gLr2SelectScene,width,height);
+    auto frame=[&]{FRAME_STAGE(Prepare);return captureLr2Select(*gLr2SelectScene,width,height);}();
     const double elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
     gLr2SelectActive=presentLr2Screen(*gLr2SelectScene,elapsed,width,height,&frame);
     if(!gLr2SelectActive) {

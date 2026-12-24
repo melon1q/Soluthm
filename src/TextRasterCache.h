@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include "FrameProfiler.h"
 #include "PerformanceTrace.h"
 #include <algorithm>
 #include <cmath>
@@ -89,6 +90,8 @@ public:
         auto found = std::find_if(sprites_.begin(), sprites_.end(), [&](const Sprite& item) { return item.text == text && item.font == font && item.color == color && item.outlined == outlined && item.leftAligned == leftAligned; });
         if (found == sprites_.end()) {
             BMS_PERF_COUNT(textMisses); ++gTextRasterCacheMisses;
+            FRAME_STAGE(Text);
+            frameprof::note(frameprof::Counter::TextMisses);
             if(!measure_) measure_=CreateCompatibleDC(nullptr);
             HDC measure=measure_; if(!measure) return false;
             const auto oldFont=font?SelectObject(measure,font):nullptr;

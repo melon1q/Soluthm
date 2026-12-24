@@ -111,6 +111,16 @@ public:
 }
 struct RmlUiRuntime::Services { UiSystem system; WindowsFiles files; ULONG_PTR imageToken{}; };
 RmlUiRuntime::RmlUiRuntime() : services_(std::make_unique<Services>()) {}
+void RmlUiRuntime::beginGpuTiming() {
+    if (!frameprof::on()) return;
+    if (!gpuTimer_.ready() && !gpuTimer_.create(device.Get())) return;
+    gpuTimer_.begin(deviceContext.Get(), 0, false);
+}
+void RmlUiRuntime::collectGpuTiming() {
+    if (gpuTimer_.ready()) gpuTimer_.collect(deviceContext.Get(), [](const GpuFrameTimer::Result& result) {
+        if (frameprof::on()) frameprof::recorder.rmlGpu(result.milliseconds);
+    });
+}
 void RmlUiRuntime::requireThread() const {
     if (thread_ != GetCurrentThreadId()) throw std::runtime_error("RmlUi must remain on its owning UI thread");
 }

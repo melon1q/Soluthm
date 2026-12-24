@@ -9,6 +9,7 @@
 #include "RmlUi_Renderer_DX11.h"
 #include "RmlUi_Platform_Win32.h"
 #pragma warning(pop)
+#include "GpuFrameTimer.h"
 #include <memory>
 #include <string_view>
 
@@ -22,6 +23,7 @@ class RmlUiRuntime {
     bool initialized_{};
     DWORD thread_ = GetCurrentThreadId();
     unsigned nextContext_{};
+    GpuFrameTimer gpuTimer_;
     void initialize();
 public:
     RmlUiRuntime();
@@ -37,6 +39,11 @@ public:
     Microsoft::WRL::ComPtr<ID3D11Device> device;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> deviceContext;
     std::unique_ptr<RenderInterface_DX11> renderer;
+    // GPU time of one picture for the frame profiler; nothing happens while it is off. The clients read their
+    // picture back right after drawing it, so the result is ready once that Map has returned.
+    void beginGpuTiming();
+    void endGpuTiming() { gpuTimer_.end(deviceContext.Get(), frameprof::GpuSpan::RmlUi); }
+    void collectGpuTiming();
 };
 }
 #endif

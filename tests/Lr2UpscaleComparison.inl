@@ -2,25 +2,20 @@
 struct GpuTestAccess {
     static double measure(CompositionPresenter& presenter, const void* pixels, int width,
                           CompositionPresenter::OverlayDraw draw) {
+        require(presenter.gpuTimer_.ready(),"GPU timestamp queries unavailable");
         presenter.collectGpuTiming();
-        auto* slot=presenter.beginGpuTiming();
-        require(slot!=nullptr,"GPU timestamp queries unavailable");
+        const auto samples=presenter.gpuSamples();
+        const double before=presenter.gpuMilliseconds();
+        presenter.beginGpuTiming(false);
         require(presenter.drawFrame(pixels,width,nullptr,0,0,0,draw),"LR2 comparison render failed");
-        presenter.finishGpuTiming(slot);
-        auto* context=presenter.context_.Get();
-        context->Flush();
-        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT clock{};
-        HRESULT ready=S_FALSE;
-        for(int i=0;i<2000&&ready==S_FALSE;++i) {
-            ready=context->GetData(slot->disjoint.Get(),&clock,sizeof(clock),D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            if(ready==S_FALSE)Sleep(1);
+        presenter.finishGpuTiming();
+        presenter.context_->Flush();
+        for(int i=0;i<2000&&presenter.gpuTimer_.waiting();++i) {
+            presenter.collectGpuTiming();
+            if(presenter.gpuTimer_.waiting())Sleep(1);
         }
-        require(ready==S_OK,"GPU timestamps did not become ready");
-        UINT64 start{},end{};
-        hr(context->GetData(slot->start.Get(),&start,sizeof(start),0));
-        hr(context->GetData(slot->end.Get(),&end,sizeof(end),0));
-        slot->pending=false;
-        return clock.Disjoint||!clock.Frequency||end<start ? -1 : double(end-start)*1000/clock.Frequency;
+        require(!presenter.gpuTimer_.waiting(),"GPU timestamps did not become ready");
+        return presenter.gpuSamples()==samples ? -1 : presenter.gpuMilliseconds()-before; // -1: the clock was disjoint
     }
     static UpscaleFilter filter(const CompositionPresenter& presenter) { return presenter.frameScale_->filter; }
 };
