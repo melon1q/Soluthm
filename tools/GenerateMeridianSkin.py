@@ -857,18 +857,44 @@ def build_play7():
     ImageDraw.Draw(flash).polygon(((40, 3), (77, 40), (40, 77), (3, 40)),
                                   outline=WHITE + (255,), width=3)
     flash_id = picture("hit-flash", flash)
-    key_top, key_h = judge_y + 9, 83
+    key_top, key_h = judge_y + 9, 104
+    disc_size = 98
+    scale = 3
+    disc = Image.new("RGBA", (disc_size * scale, disc_size * scale))
+    draw = ImageDraw.Draw(disc)
+    for inset, fill, edge in ((1, (25, 25, 25), DIM),
+                              (5, (12, 12, 12), EDGE),
+                              (16, (25, 25, 25), EDGE),
+                              (34, (55, 55, 55), DIM)):
+        draw.ellipse((inset * scale, inset * scale, (disc_size - 1 - inset) * scale,
+                      (disc_size - 1 - inset) * scale), fill=fill + (255,), outline=edge + (255,), width=scale)
+    for inset in (9, 12, 19, 23, 27, 30):
+        draw.ellipse((inset * scale, inset * scale, (disc_size - 1 - inset) * scale,
+                      (disc_size - 1 - inset) * scale), outline=(48, 48, 48, 255), width=scale)
+    draw.ellipse((44 * scale, 44 * scale, 53 * scale, 53 * scale), fill=DIM + (255,))
+    draw.polygon([(46 * scale, 4 * scale), (51 * scale, 4 * scale),
+                  (51 * scale, 16 * scale), (46 * scale, 16 * scale)], fill=RED + (255,))
+    disc_id = picture("scratch-turntable", disc.resize((disc_size, disc_size), Image.LANCZOS))
+    ring = Image.new("RGBA", disc.size)
+    ImageDraw.Draw(ring).ellipse((2 * scale, 2 * scale, (disc_size - 3) * scale,
+                                (disc_size - 3) * scale), outline=RED + (255,), width=3 * scale)
+    ring_id = picture("scratch-active-ring", ring.resize((disc_size, disc_size), Image.LANCZOS))
     for number, lx, width, kind in ordered:
         color = colors[kind]
-        key_color = mix(INK, color, .73 if kind == "white" else .4)
+        key_color = PLATE if kind == "scratch" else mix(INK, color, .73 if kind == "white" else .4)
         key = picture(f"key-{number}", plate(width - 4, key_h, key_color,
                                              mix(key_color, INK, .42), EDGE, 6))
-        press = picture(f"key-active-{number}", plate(width - 4, key_h, color,
-                                                       mix(color, INK, .25), WHITE, 6))
         sk.place(key, lx + 2, key_top, width - 4, key_h)
-        sk.place(press, lx + 2, key_top, width - 4, key_h, timer=100 + number)
-        sk.words("SCR" if number == 0 else str(number), lx + width / 2,
-                 key_top + 54, 14, INK if kind == "white" else TEXT, align="c")
+        if kind == "scratch":
+            disc_x, disc_y = lx + (width - disc_size) // 2, key_top + (key_h - disc_size) // 2
+            sk.place(disc_id, disc_x, disc_y, disc_size, disc_size, offset=1, center=0, filter=1)
+            sk.place(ring_id, disc_x, disc_y, disc_size, disc_size, timer=100)
+        else:
+            press = picture(f"key-active-{number}", plate(width - 4, key_h, color,
+                                                          mix(color, INK, .25), WHITE, 6))
+            sk.place(press, lx + 2, key_top, width - 4, key_h, timer=100 + number)
+            sk.words(str(number), lx + width / 2, key_top + key_h - 29, 14,
+                     INK if kind == "white" else TEXT, align="c")
         sk.place(beam_id, lx, judge_y - 192, width, 192, color, timer=100 + number)
         sk.place(flash_id, lx + width / 2 - 40, judge_y - 40, 80, 80, color,
                  timer=50 + number, frames=[{"time": 180, "a": 0}])
@@ -903,10 +929,10 @@ def build_play7():
     for gauge_type in range(6):
         nodes.extend(tiles[i] for i in ((0, 1, 2, 3, 4, 1) if gauge_type < 3 else (2, 3, 2, 3, 2, 3)))
     sk.d["gauge"] = {"id": "gauge", "nodes": nodes, "parts": 50, "range": 3, "cycle": 33, "type": 3}
-    sk.words("GAUGE", field_x, 979, 14)
-    sk.place("gauge", field_x, 1004, 490, 28)
-    sk.number(107, field_x + 500, 997, LG, 3, WHITE)
-    sk.words("%", field_x + 580, 1006, 16, DIM)
+    sk.words("GAUGE", field_x, 988, 14)
+    sk.place("gauge", field_x, 1012, 490, 28)
+    sk.number(107, field_x + 500, 1006, LG, 3, WHITE)
+    sk.words("%", field_x + 580, 1014, 16, DIM)
 
     # BGA and instrumentation form a separate module to the right of the note field.
     bx, by, bw, bh = 792, 85, 1040, 585
