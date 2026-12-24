@@ -48,7 +48,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_IR_SKIN)), nullptr, nullptr);
         SendMessageW(gIrSkinButton, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), FALSE);
         refreshUiScale();
-        gFolder = CreateWindowW(L"STATIC", L"곡 폴더를 선택하세요.", WS_CHILD | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
+        gFolder = CreateWindowW(L"STATIC", uiText(L"곡 폴더를 선택하세요.").c_str(), WS_CHILD | SS_ENDELLIPSIS | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_FOLDER)), nullptr, nullptr);
         gList = CreateWindowW(WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOCOLUMNHEADER | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_LIST)), nullptr, nullptr);
         SetWindowSubclass(gList, songListSubclass, 1, 0);
         ListView_SetExtendedListViewStyle(gList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -56,16 +56,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         ListView_SetTextBkColor(gList, RGB(64, 64, 64));
         gSongRowImages = ImageList_Create(1, ui(songListFallbackRowHeight), ILC_COLOR32, 1, 1);
         if (gSongRowImages) ListView_SetImageList(gList, gSongRowImages, LVSIL_SMALL);
-        const std::array<std::pair<const wchar_t*, int>, 2> columns{ {{L"레벨", 72}, {L"곡명 / 채보", 380}} };
+        const std::array<std::pair<std::wstring, int>, 2> columns{ {{uiText(L"레벨"), 72}, {uiText(L"곡명 / 채보"), 380}} };
         for (int i = 0; i < static_cast<int>(columns.size()); ++i) {
             LVCOLUMNW column{}; column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-            column.pszText = const_cast<LPWSTR>(columns[static_cast<size_t>(i)].first);
+            column.pszText = const_cast<LPWSTR>(columns[static_cast<size_t>(i)].first.c_str());
             column.cx = columns[static_cast<size_t>(i)].second; column.iSubItem = i;
             ListView_InsertColumn(gList, i, &column);
         }
-        gInfo = CreateWindowW(L"STATIC", L"곡을 선택하면 상세 정보가 표시됩니다.", WS_CHILD | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
-        gStatus = CreateWindowW(L"STATIC", L"곡 폴더를 선택하거나 기존 곡 라이브러리를 불러오세요.", WS_CHILD, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
-        gHiddenSongs = CreateWindowW(L"BUTTON", L"숨겨진 파일 보기 (0)", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
+        gInfo = CreateWindowW(L"STATIC", uiText(L"곡을 선택하면 상세 정보가 표시됩니다.").c_str(), WS_CHILD | SS_NOPREFIX, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_INFO)), nullptr, nullptr);
+        gStatus = CreateWindowW(L"STATIC", uiText(L"곡 폴더를 선택하거나 기존 곡 라이브러리를 불러오세요.").c_str(), WS_CHILD, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_STATUS)), nullptr, nullptr);
+        gHiddenSongs = CreateWindowW(L"BUTTON", uiFormat(L"숨겨진 파일 보기 ({0})", 0).c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_HIDDEN_SONGS)), nullptr, nullptr);
         gResultNext = CreateWindowW(L"BUTTON", L"NEXT", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(ID_RESULT_NEXT)), nullptr, nullptr);
         SendMessageW(gResultNext, WM_SETFONT, reinterpret_cast<WPARAM>(gResultNextFont), TRUE);
         ShowWindow(gResultNext, SW_HIDE);
@@ -126,7 +126,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_LOAD_PROGRESS:
         if (gLoading && !gLoadResult.playback) {
             if (gStartupSplash) gStartupProgress = wParam == 1 ? static_cast<int>(lParam) / 4 : 25 + static_cast<int>(lParam) * 3 / 4;
-            setStatus((wParam == 1 ? L"곡 폴더 복사 중... " : L"채보 분석 중... ") + std::to_wstring(lParam) + L"%");
+            setStatus(uiFormat(wParam == 1 ? L"곡 폴더 복사 중... {0}%" : L"채보 분석 중... {0}%", lParam));
         }
         return 0;
     case WM_LIBRARY_PROGRESS:
@@ -134,7 +134,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         return 0;
     case WM_LIBRARY_ACTION: {
         if(gPlaying||gShowingResult||gLoading){setStatus(L"곡 선택 화면에서 라이브러리를 관리하세요.");return 0;}
-        if(wParam==1){std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,gLibrarySources.withoutOwnFolders()||gCurrentFolder.empty()?executableFolder():gCurrentFolder,paths))registerLibraryPaths(paths);}
+        if(wParam==1){std::vector<std::filesystem::path> paths;if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,gLibrarySources.withoutOwnFolders()||gCurrentFolder.empty()?executableFolder():gCurrentFolder,paths,false,uiText))registerLibraryPaths(paths);}
         else if(wParam==2&&gLibrarySourceSelection<gLibrarySources.roots.size()){
             gSongIndexWorker.cancel();gLibrarySources.remove(gLibrarySourceSelection);gLibrarySourceSelection=0;gLibrarySources.save();startLibraryValidation();
         } else if(wParam==3&&gLibrarySourceSelection<gLibrarySources.roots.size())startLibraryValidation(gLibrarySources.roots[gLibrarySourceSelection]);
@@ -143,7 +143,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         else if(wParam==8&&gLibrarySourceSelection<gLibrarySources.roots.size()){
             // Change a registered folder's path, as the launcher's Edit does: the new one replaces it.
             const auto old=gLibrarySourceSelection;std::vector<std::filesystem::path> paths;
-            if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,gLibrarySources.roots[old],paths)&&!paths.empty()){
+            if(bms::ui::chooseSongSources(gSettingsWindow?gSettingsWindow:window,gLibrarySources.roots[old],paths,false,uiText)&&!paths.empty()){
                 auto path=paths.front();std::error_code ec;if(!std::filesystem::is_directory(path,ec))path=path.parent_path();
                 if(gLibrarySources.add(path)){gSongIndexWorker.cancel();gLibrarySources.remove(old);gLibrarySourceSelection=gLibrarySources.roots.size()-1;gLibrarySources.save();startLibraryValidation();}
                 else gLibraryIndexStatus=L"이미 등록된 폴더입니다.";
@@ -209,7 +209,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_COURSE_NEXT: startCourseStage();return 0;
     case WM_SCREENSHOT_DONE:
-        setStatus(wParam ? L"스크린샷 저장: " + gScreenshot.path().wstring() : std::wstring(L"스크린샷을 저장하지 못했습니다."));
+        setStatus(wParam ? uiFormat(L"스크린샷 저장: {0}", gScreenshot.path().wstring()) : std::wstring(L"스크린샷을 저장하지 못했습니다."));
         // Skins show no status line, so say it with a sound too; never over a song.
         if (wParam && !gPlaying && !gLoading) triggerSystemSound(bms::SystemSound::OptionChange);
         return 0;
@@ -238,20 +238,22 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const auto& choice = choices[i];
             const int current = gTimingOffsets.*choice.field, target = targets.*choice.field;
             if (current == target) continue;
-            labels[i] = std::wstring(choice.name) + L" · " + std::to_wstring(current) + L" → " +
-                std::to_wstring(target) + L" ms\n" + choice.description;
+            labels[i] = uiText(choice.name) + L" · " + std::to_wstring(current) + L" → " +
+                std::to_wstring(target) + L" ms\n" + uiText(choice.description);
             buttons[count++] = {firstButtonId + static_cast<int>(i), labels[i].c_str()};
         }
         if (!count) return 0;
 
+        const auto title = uiText(L"자동 판정 보정"), instruction = uiText(L"보정할 오프셋을 선택하세요."),
+            content = uiText(L"이번 플레이의 FAST/SLOW 경향을 바탕으로 계산한 값입니다.");
         TASKDIALOGCONFIG dialog{};
         dialog.cbSize = sizeof(dialog);
         dialog.hwndParent = gWindow;
         dialog.dwFlags = TDF_USE_COMMAND_LINKS | TDF_POSITION_RELATIVE_TO_WINDOW;
         dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
-        dialog.pszWindowTitle = L"자동 판정 보정";
-        dialog.pszMainInstruction = L"보정할 오프셋을 선택하세요.";
-        dialog.pszContent = L"이번 플레이의 FAST/SLOW 경향을 바탕으로 계산한 값입니다.";
+        dialog.pszWindowTitle = title.c_str();
+        dialog.pszMainInstruction = instruction.c_str();
+        dialog.pszContent = content.c_str();
         dialog.cButtons = count;
         dialog.pButtons = buttons.data();
         dialog.nDefaultButton = IDCANCEL;
@@ -308,7 +310,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gLoadResult.playback) finishSelectedChart();
         else {
             gCurrentFolder = gLoadResult.folder;
-            setText(gFolder, L"곡 폴더: " + gCurrentFolder.wstring());
+            setText(gFolder, uiFormat(L"곡 폴더: {0}", gCurrentFolder.wstring()));
             if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", gCurrentFolder.c_str(), gSettingsFile.c_str());
             gSongFolders.invalidate();gCharts = std::move(gLoadResult.charts);
             rebuildPartialLoadSummary();
@@ -329,11 +331,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             // No validation follows a full scan, so it also gives validation's hint for an empty source list.
             else gLibraryIndexStatus=gLibrarySources.withoutOwnFolders()?L"곡 폴더: (없음) · SETTINGS > SYSTEM > Song Library에서 등록하거나 폴더를 창에 끌어다 놓으세요.":
                 gLoadResult.importWarnings.empty()?L"곡 라이브러리 확인 완료":gLoadResult.importWarnings.front();
-            std::wstring status = std::to_wstring(ListView_GetItemCount(gList)) + L"곡 · " + std::to_wstring(gCharts.size()) + L"개 채보를 불러왔습니다. 분석 " + number(gLoadResult.scanSeconds, 2) + L"초";
-            if (gLoadResult.copiedFiles) status += L" · " + std::to_wstring(gLoadResult.copiedFiles) + L"개 파일을 Songs에 복사했습니다.";
-            if (gLoadResult.unchangedFiles) status += L" · 변경 없는 " + std::to_wstring(gLoadResult.unchangedFiles) + L"개 파일은 유지했습니다.";
-            if(!gLoadResult.importWarnings.empty())status+=L" · "+std::to_wstring(gLoadResult.importWarnings.size())+L"개 항목 추가 실패: "+gLoadResult.importWarnings.front();
-            if(gLoadResult.cachedIndex)status+=L" · 캐시 확인 중";
+            std::wstring status = uiFormat(L"{0}곡 · {1}개 채보를 불러왔습니다. 분석 {2}초", ListView_GetItemCount(gList), gCharts.size(), number(gLoadResult.scanSeconds, 2));
+            if (gLoadResult.copiedFiles) status += uiFormat(L" · {0}개 파일을 Songs에 복사했습니다.", gLoadResult.copiedFiles);
+            if (gLoadResult.unchangedFiles) status += uiFormat(L" · 변경 없는 {0}개 파일은 유지했습니다.", gLoadResult.unchangedFiles);
+            if(!gLoadResult.importWarnings.empty())status+=uiFormat(L" · {0}개 항목 추가 실패: {1}",gLoadResult.importWarnings.size(),uiText(gLoadResult.importWarnings.front()));
+            if(gLoadResult.cachedIndex)status+=uiText(L" · 캐시 확인 중");
             setStatus(!gLoadResult.cachedIndex&&gLibrarySources.withoutOwnFolders()?gLibraryIndexStatus:status);
             startUiEffects();
         }
@@ -372,7 +374,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             rebuildSongRows(gBrowseSelections[gShowHiddenCharts ? 1 : 0]);
             return 0;
         case ID_HELP:
-            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (L"현재 키 배치: " + keySummary() + L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 선택: ↑↓·스크래치 이동 / Enter·→ 열기·플레이 / ← 폴더 닫기\r\n곡에서 1·3·5·7번 건반: 플레이·연습·오토플레이·리플레이 (2·4번: 폴더 닫기, 6번: 리플레이 최고·최근 전환)\r\nQ(START) 누른 채 건반: 배치·게이지·HI-SPEED FIX, 스크래치: 타깃 / Q+W(또는 5): BGA·자동 판정·표시 타이밍\r\n숫자 0 검색 / 1 키 모드 / 2 정렬 / 6 키 설정 / 8 같은 폴더 / 9 채보 오류\r\nF1 설정 열기 / F2 다시 검색 / F3 리소스 표시 / F4 전체화면 / F8 즐겨찾기 / F12 스킨 선택 / Esc 길게: 종료\r\n플레이: Q+홀수·짝수 건반 배속, Q+스크래치·↑↓·휠 레인 커버, Q 두 번 커버 켜기·끄기, Esc 또는 Q+W 1초 중단\r\n결과: 건반·Enter 확인, 5·7번을 누른 채 나가면 새 배치·같은 배치로 다시 시작\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.").c_str(), L"사용법", MB_ICONINFORMATION | MB_OK);
+            MessageBoxW(gSettingsWindow ? gSettingsWindow : window, (uiText(L"현재 키 배치: ") + keySummary() + uiText(L"\r\n설정창에서 키 배치, 판정선 위치, 기본 배속, 레인 투명도, 레인 커버, 레인 구분선, BGA 밝기, 기어 위치, DirectComposition, 레인별 노트 색상, 60 / 144 / 240 / 400 FPS 또는 무제한을 변경합니다. 판정선 위치는 미리보기를 보며 조절할 수 있습니다.\r\n\r\n곡 선택: ↑↓·스크래치 이동 / Enter·→ 열기·플레이 / ← 폴더 닫기\r\n곡에서 1·3·5·7번 건반: 플레이·연습·오토플레이·리플레이 (2·4번: 폴더 닫기, 6번: 리플레이 최고·최근 전환)\r\nQ(START) 누른 채 건반: 배치·게이지·HI-SPEED FIX, 스크래치: 타깃 / Q+W(또는 5): BGA·자동 판정·표시 타이밍\r\n숫자 0 검색 / 1 키 모드 / 2 정렬 / 6 키 설정 / 8 같은 폴더 / 9 채보 오류\r\nF1 설정 열기 / F2 다시 검색 / F3 리소스 표시 / F4 전체화면 / F8 즐겨찾기 / F12 스킨 선택 / Esc 길게: 종료\r\n플레이: Q+홀수·짝수 건반 배속, Q+스크래치·↑↓·휠 레인 커버, Q 두 번 커버 켜기·끄기, Esc 또는 Q+W 1초 중단\r\n결과: 건반·Enter 확인, 5·7번을 누른 채 나가면 새 배치·같은 배치로 다시 시작\r\n\r\n노트 입력은 ±150ms에서 PERFECT / GREAT / GOOD로 표시하고, 놓친 노트는 MISS로 표시합니다. 실제 화면의 표시 빈도는 Windows 디스플레이 설정의 모니터 주사율에도 영향을 받습니다.")).c_str(), uiText(L"사용법").c_str(), MB_ICONINFORMATION | MB_OK);
             return 0;
         }
         break;
@@ -910,7 +912,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         EndPaint(window, &ps); return 0;
     }
     case WM_CLOSE:
-        if (!gPlaying && !gRestartForProfile && lParam != soluthm::update::closeForUpdate && MessageBoxW(window, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        if (!gPlaying && !gRestartForProfile && lParam != soluthm::update::closeForUpdate && uiMessageBox(window, L"Soluthm를 종료하시겠습니까?", L"종료 확인", MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
         if (gLoading) gLoadCancelled = true;
         DestroyWindow(window);
         return 0;

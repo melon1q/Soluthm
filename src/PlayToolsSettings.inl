@@ -171,7 +171,7 @@ std::wstring applyFilter() {
                 gQuery = bms::SongQuery();
             }
     rebuildSongRows(selectedGroupIndex());
-    setStatus(saved ? name : gSongSearch);
+    setText(gStatus, saved ? name : gSongSearch); // the player's own words
     PostMessageW(gSettingsWindow, WM_CLOSE, 0, 0);
     return {};
 }

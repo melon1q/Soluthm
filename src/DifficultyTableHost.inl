@@ -118,7 +118,7 @@ std::wstring tableLevelLabel(const LoadedTable& loaded, const bms::table::LevelV
 std::wstring tableLocationText() {
     if (gTableView < 0 || gTableView >= static_cast<int>(gTables.size())) return {};
     const auto& loaded = gTables[static_cast<size_t>(gTableView)];
-    std::wstring text = L"난이도표: " + tableDisplayName(loaded);
+    std::wstring text = uiFormat(L"난이도표: {0}", tableDisplayName(loaded));
     if (const auto* level = currentTableLevel()) text += L" / " + loaded.table.symbol + level->level;
     return text;
 }

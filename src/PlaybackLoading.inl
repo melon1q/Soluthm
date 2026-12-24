@@ -209,7 +209,7 @@ bool startPreparedChart(bool notifyFailure=true) {
     gAudio.enableReplayClock(bool(gReplay));
     if (!startPlayAudio(0, error)) {
         setStatus(error);
-        if(notifyFailure)MessageBoxW(gWindow, error.c_str(), L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
+        if(notifyFailure)uiMessageBox(gWindow, error, L"오디오 출력을 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         gPlaybackLoad.fail();gLoading=false;showBrowseView();
         return false;
     }

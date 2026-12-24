@@ -18,7 +18,7 @@ LRESULT CALLBACK lr2StartupWindowProc(HWND window,UINT message,WPARAM wParam,LPA
     if(!state)return DefWindowProcW(window,message,wParam,lParam);
     switch(message) {
     case WM_CREATE:
-        state->retry=CreateWindowW(L"BUTTON",L"다시 검색 (F5)",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,
+        state->retry=CreateWindowW(L"BUTTON",uiText(L"다시 검색 (F5)").c_str(),WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,
             0,0,0,0,window,reinterpret_cast<HMENU>(1),GetModuleHandleW(nullptr),nullptr);
         SendMessageW(state->retry,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT)),TRUE);
         return 0;

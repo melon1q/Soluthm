@@ -15,7 +15,7 @@ std::optional<int> handlePlayerArguments() {
         LocalFree(arguments);
         arguments=nullptr;
         if(!options) {
-            MessageBoxW(nullptr,L"Soluthm.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
+            uiMessageBox(nullptr,L"Soluthm.exe --lr2-preview \"play.lr2skin\" [--resolution 1920x1080]\n"
                 L"Soluthm.exe --lr2-play-skin \"play.lr2skin\" [--lr2-play5-skin|--lr2-play14-skin|--lr2-play10-skin|--lr2-play9-skin \"play.lr2skin\"] [--resolution 1920x1080] [--lr2-decide-skin \"decide.lr2skin\"]\n"
                 L"Soluthm.exe --lr2-select-skin \"select.lr2skin\" [--lr2-decide-skin \"decide.lr2skin\"] [--lr2-result-skin \"result.lr2skin\"]",
                 L"Soluthm LR2 Skin",MB_ICONERROR);
@@ -47,10 +47,10 @@ std::optional<int> handlePlayerArguments() {
         LocalFree(arguments);arguments=nullptr;
         const auto ext=bms::toLower(gDirectSong.extension().wstring());
         if(ec||!std::filesystem::is_regular_file(gDirectSong,ec)){
-            MessageBoxW(nullptr,L"채보 파일을 찾을 수 없습니다. Soluthm.exe [--autoplay] \"song.bms\"",L"Soluthm",MB_ICONERROR);return 1;
+            uiMessageBox(nullptr,L"채보 파일을 찾을 수 없습니다. Soluthm.exe [--autoplay] \"song.bms\"",L"Soluthm",MB_ICONERROR);return 1;
         }
         if(ext!=L".bms"&&ext!=L".bme"&&ext!=L".bml"&&ext!=L".pms"&&ext!=L".bmson"){
-            MessageBoxW(nullptr,L"지원하지 않는 채보 형식입니다.",L"Soluthm",MB_ICONERROR);return 1;
+            uiMessageBox(nullptr,L"지원하지 않는 채보 형식입니다.",L"Soluthm",MB_ICONERROR);return 1;
         }
     }
     soluthm::gauge_trial::TrialOptions gaugeTrialOptions;
@@ -64,13 +64,13 @@ std::optional<int> handlePlayerArguments() {
     if (arguments) LocalFree(arguments);
 
     if(invalidGaugeTrialOption || (hasGaugeTrialOption && !gGaugeCompatibilityTest)) {
-        MessageBoxW(nullptr,L"게이지 시험 옵션이 잘못되었거나 --gauge-compat-test가 없습니다.",L"Soluthm 게이지 시험",MB_OK | MB_ICONERROR);
+        uiMessageBox(nullptr,L"게이지 시험 옵션이 잘못되었거나 --gauge-compat-test가 없습니다.",L"Soluthm 게이지 시험",MB_OK | MB_ICONERROR);
         return 1;
     }
     if(gGaugeCompatibilityTest) {
         gGrooveGauge.setCompatibilityEnabled(true);
         gGrooveGauge.setCompatibilityTrialOptions(gaugeTrialOptions.selected,gaugeTrialOptions.shift,gaugeTrialOptions.bottom,gaugeTrialOptions.profile);
-        MessageBoxW(nullptr,L"게이지 호환 시험 모드입니다. 플레이 기록은 저장되지 않습니다. 채보 전용 게이지 설정이 있는 곡에는 기존 규칙이 적용됩니다.",L"Soluthm 게이지 시험",MB_OK | MB_ICONINFORMATION);
+        uiMessageBox(nullptr,L"게이지 호환 시험 모드입니다. 플레이 기록은 저장되지 않습니다. 채보 전용 게이지 설정이 있는 곡에는 기존 규칙이 적용됩니다.",L"Soluthm 게이지 시험",MB_OK | MB_ICONINFORMATION);
     }
     return std::nullopt;
 }
@@ -79,8 +79,8 @@ std::optional<int> handlePlayerArguments() {
 
 void reportPreviousCrash(const std::filesystem::path& report) {
     if(report.empty())return;
-    const std::wstring message=L"지난 실행에서 Soluthm이 비정상 종료되었습니다.\n오류 보고서를 다음 위치에 저장했습니다.\n\n"+report.wstring()+
-        L"\n\n제보할 때 같은 이름의 .txt와 .dmp 파일을 함께 보내 주세요. 보고서 폴더를 열까요?";
+    const std::wstring message=uiFormat(L"지난 실행에서 Soluthm이 비정상 종료되었습니다.\n오류 보고서를 다음 위치에 저장했습니다.\n\n{0}"
+        L"\n\n제보할 때 같은 이름의 .txt와 .dmp 파일을 함께 보내 주세요. 보고서 폴더를 열까요?",report.wstring());
     if(MessageBoxW(nullptr,message.c_str(),L"Soluthm " SOLUTHM_VERSION_WTEXT,MB_ICONWARNING|MB_YESNO)!=IDYES)return;
     const std::wstring arguments=L"/select,\""+report.wstring()+L"\"";
     ShellExecuteW(nullptr,L"open",L"explorer.exe",arguments.c_str(),nullptr,SW_SHOWNORMAL);
@@ -88,6 +88,7 @@ void reportPreviousCrash(const std::filesystem::path& report) {
 
 int runPlayer(HINSTANCE instance, int show) {
     initializeSettingsPath();
+    loadSettingsLanguage(); // for the messages before the settings are read
     {
         const auto reportFolder=gSettingsFile.empty()?executableFolder()/L"Config":rootSettingsFile().parent_path();
         const auto previousCrash=soluthm::crash::install(reportFolder);
@@ -98,7 +99,7 @@ int runPlayer(HINSTANCE instance, int show) {
     // Before the gate is taken: an update replaces the files and starts the game again.
     if(soluthm::update::runStartupCheck(executableFolder(),gSettingsFile,L"Soluthm.exe"))return 0;
     soluthm::SettingsGate settingsGate(rootSettingsFile()); // one gate for every profile, as the launcher takes
-    if(!settingsGate.acquire()){MessageBoxW(nullptr,L"Soluthm이 이미 실행 중이거나 설정/캐시 작업이 진행 중입니다.",L"Soluthm",MB_ICONINFORMATION);return 0;}
+    if(!settingsGate.acquire()){uiMessageBox(nullptr,L"Soluthm이 이미 실행 중이거나 설정/캐시 작업이 진행 중입니다.",L"Soluthm",MB_ICONINFORMATION);return 0;}
     // An existing file becomes UTF-16 before anything is written; a missing one is created by the
     // first-run check below (so it still counts as new) or right after it.
     soluthm::ensureUnicodeSettingsFile(gSettingsFile,false);
@@ -128,7 +129,7 @@ int runPlayer(HINSTANCE instance, int show) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     HRESULT mf = MFStartup(MF_VERSION, MFSTARTUP_LITE);
     if (FAILED(mf)) {
-        MessageBoxW(nullptr, L"Windows Media Foundation을 초기화하지 못했습니다.", L"Soluthm", MB_ICONERROR | MB_OK);
+        uiMessageBox(nullptr, L"Windows Media Foundation을 초기화하지 못했습니다.", L"Soluthm", MB_ICONERROR | MB_OK);
         if (gTimerResolutionRequested) timeEndPeriod(1);
         CoUninitialize();
         return 1;

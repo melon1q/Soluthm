@@ -460,7 +460,7 @@ std::wstring irScoreText(const bms::ir::Score& score) {
 }
 
 std::wstring irRowText(const bms::ir::Row& row) {
-    return std::to_wstring(row.rank) + L"위   /   " + row.alias + L"   /   " + irScoreText(row.score);
+    return uiFormat(L"{0}위   /   {1}", row.rank, row.alias + L"   /   " + irScoreText(row.score));
 }
 
 void setIrBusy(HWND dialog, const IrDialog& state, bool busy) {
@@ -469,6 +469,8 @@ void setIrBusy(HWND dialog, const IrDialog& state, bool busy) {
         EnableWindow(GetDlgItem(dialog, id), !busy);
     EnableWindow(GetDlgItem(dialog, IDC_IR_SUBMIT), !busy && state.score.has_value());
 }
+
+void irStatus(HWND dialog, std::wstring_view text) { SetDlgItemTextW(dialog, IDC_IR_STATUS, uiText(text).c_str()); }
 
 void startIrRequest(HWND dialog, IrDialog& state, int action) {
     const bool submit = action == IDC_IR_SUBMIT;
@@ -512,16 +514,17 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
     else if (account && !hasPassword) problem = L"비밀번호를 입력하세요.";
     else if (!account && (token.empty() || (legacy && !submit && action != IDC_IR_REFRESH)))
         problem = L"먼저 IR 계정에 로그인하세요.";
-    if (problem) { SetDlgItemTextW(dialog, IDC_IR_STATUS, problem); return; }
+    if (problem) { irStatus(dialog, problem); return; }
     const auto score = submit ? state.score : std::nullopt;
     if (!SetTimer(dialog, 1, 100, nullptr)) {
-        SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청을 시작하지 못했습니다.");
+        irStatus(dialog, L"IR 요청을 시작하지 못했습니다.");
         return;
     }
     try {
         std::packaged_task<bms::ir::Reply()> task(
             [server = *server, token, chart = state.chart, path = state.catalogPath, chartFile = state.chartFile, score, action,
-                    account, rivalEdit, legacy, alias = std::wstring(alias), credentials = std::move(credentials)]() mutable {
+                    account, rivalEdit, legacy, own = uiText(L"내 최고 기록"), none = uiText(L"기록 없음"),
+                    alias = std::wstring(alias), credentials = std::move(credentials)]() mutable {
                 using namespace bms::ir;
                 try {
                     if (account)
@@ -551,8 +554,8 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
                     const auto& rows = data[history ? L"plays" : L"rivals"];
                     if (rows.type != bms::JsonValue::Type::Array || rows.array.size() > 20)
                         return Reply{{}, {}, L"IR 서버 응답을 읽지 못했습니다."};
-                    const auto displayScore = [notes = chart.notes](const bms::JsonValue& row) {
-                        if (row[L"ex_score"].type == bms::JsonValue::Type::Null) return std::wstring(L"기록 없음");
+                    const auto displayScore = [notes = chart.notes, &none](const bms::JsonValue& row) {
+                        if (row[L"ex_score"].type == bms::JsonValue::Type::Null) return none;
                         const auto bounded = [&row](const wchar_t* key, int max) {
                             const auto value = row[key].num(-1);
                             if (value < 0 || value > max || value != std::floor(value)) throw std::runtime_error("invalid score");
@@ -562,7 +565,7 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
                             bounded(L"lamp", 8), bounded(L"combo", 10'000'000)});
                     };
                     Reply reply;
-                    if (!history) reply.details.push_back(L"내 최고 기록   /   " + displayScore(data[L"own"]));
+                    if (!history) reply.details.push_back(own + L"   /   " + displayScore(data[L"own"]));
                     for (const auto& row : rows.array) {
                         const auto label = row[history ? L"played_at_utc" : L"alias"].str();
                         if (label.empty() || label.size() > 24 ||
@@ -579,7 +582,7 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
         state.pending = std::move(pending);
     } catch (const std::exception&) {
         KillTimer(dialog, 1);
-        SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청을 시작하지 못했습니다.");
+        irStatus(dialog, L"IR 요청을 시작하지 못했습니다.");
         return;
     }
     state.action = action;
@@ -590,7 +593,7 @@ void startIrRequest(HWND dialog, IrDialog& state, int action) {
     SetDlgItemTextW(dialog, IDC_IR_TOKEN, L"");
     SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_RESETCONTENT, 0, 0);
     SetDlgItemTextW(dialog, IDC_IR_OWN, L"");
-    SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청 처리 중…");
+    irStatus(dialog, L"IR 요청 처리 중…");
     SetFocus(GetDlgItem(dialog, IDCANCEL));
     setIrBusy(dialog, state, true);
 }
@@ -600,6 +603,15 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
     switch (message) {
     case WM_INITDIALOG: {
         themeUtility(dialog);
+        // The labels and buttons, from the Korean text of the dialog template.
+        SetWindowTextW(dialog, uiText(L"Soluthm 인터넷 랭킹").c_str());
+        EnumChildWindows(dialog, [](HWND child, LPARAM) -> BOOL {
+            wchar_t type[16]{}, text[128]{};
+            GetClassNameW(child, type, static_cast<int>(std::size(type)));
+            GetWindowTextW(child, text, static_cast<int>(std::size(text)));
+            if (_wcsicmp(type, L"EDIT") != 0 && text[0]) SetWindowTextW(child, uiText(text).c_str());
+            return TRUE;
+        }, 0);
         state = reinterpret_cast<IrDialog*>(lParam);
         SetDlgItemTextW(dialog, IDC_IR_CHART, state->title.c_str());
         SendDlgItemMessageW(dialog, IDC_IR_ADDRESS, EM_SETLIMITTEXT, 1023, 0);
@@ -614,10 +626,9 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
             SetDlgItemTextW(dialog, IDC_IR_ALIAS, saved->alias.c_str());
         const auto session = irSessionText();
         const auto status = state->score ?
-            L"이번 결과  EX " + std::to_wstring(state->score->ex) + L"   /   정확도 " +
-                std::to_wstring(state->score->accuracy) :
+            uiFormat(L"이번 결과  EX {0}   /   정확도 {1}", state->score->ex, state->score->accuracy) :
             (gShowingResult ? std::wstring(L"이 결과는 IR에 제출할 수 없습니다.") : session);
-        SetDlgItemTextW(dialog, IDC_IR_STATUS, status.c_str());
+        irStatus(dialog, status);
         setIrBusy(dialog, *state, false);
         SetWindowLongPtrW(dialog, DWLP_USER, lParam);
         return TRUE;
@@ -652,7 +663,7 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
                 SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
             }
             if (response.own)
-                SetDlgItemTextW(dialog, IDC_IR_OWN, (L"내 기록  " + irRowText(*response.own)).c_str());
+                SetDlgItemTextW(dialog, IDC_IR_OWN, uiFormat(L"내 기록  {0}", irRowText(*response.own)).c_str());
             for (const auto& line : response.details)
                 SendDlgItemMessageW(dialog, IDC_IR_LIST, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(line.c_str()));
             if (response.error.empty() && !response.token.empty()) irAcceptSession(response.token, state->account);
@@ -668,7 +679,7 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
                 irSkinStore(response, state->action == IDC_IR_SUBMIT);
                 if (gShowingResult && state->action == IDC_IR_SUBMIT) gIrResultSubmitted = true;
             }
-            SetDlgItemTextW(dialog, IDC_IR_STATUS, !response.error.empty() ? response.error.c_str() :
+            irStatus(dialog, !response.error.empty() ? response.error.c_str() :
                 state->action == IDC_IR_SUBMIT ? (response.registered ?
                     L"채보를 자동 등록하고 제출했습니다. 내 최고 기록을 표시합니다." :
                     L"제출했습니다. 내 최고 기록을 표시합니다.") :
@@ -677,7 +688,7 @@ INT_PTR CALLBACK irDialogProc(HWND dialog, UINT message, WPARAM wParam, LPARAM l
                 state->action != IDC_IR_REFRESH ? L"완료했습니다." :
                 response.top.empty() ? L"아직 등록된 기록이 없습니다." : L"상위 20명을 표시합니다.");
         } catch (const std::exception&) {
-            SetDlgItemTextW(dialog, IDC_IR_STATUS, L"IR 요청을 완료하지 못했습니다.");
+            irStatus(dialog, L"IR 요청을 완료하지 못했습니다.");
         }
         return TRUE;
     case WM_CLOSE:
@@ -713,9 +724,9 @@ void syncIrSkinButton(int width) {
     }
     std::wstring title = L"IR (F11)";
     if (gShowingResult) {
-        if (const auto rank = irSkinView()->rank) title += L" · " + std::to_wstring(*rank) + L"위";
+        if (const auto rank = irSkinView()->rank) title += uiFormat(L" · {0}위", *rank);
     }
-    if (gShowingResult && gIrResultSubmitted) title += L" · 제출됨";
+    if (gShowingResult && gIrResultSubmitted) title += uiText(L" · 제출됨");
     wchar_t previous[80]{};
     GetWindowTextW(gIrSkinButton, previous, static_cast<int>(std::size(previous)));
     if (title != previous) SetWindowTextW(gIrSkinButton, title.c_str());
@@ -734,19 +745,19 @@ bool openInternetRanking() {
     if (!irScreenAvailable() || gIrDialogOpen) return false;
     const int index = gShowingResult ? gActiveChartIndex : selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
-        MessageBoxW(gWindow, L"순위를 볼 채보를 선택하세요.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
+        uiMessageBox(gWindow, L"순위를 볼 채보를 선택하세요.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
         return true;
     }
     const auto& chart = gCharts[static_cast<size_t>(index)];
     if (bms::dpOptionBattle(bms::dpOptionFromInt(chart.dpOption))) {
-        MessageBoxW(gWindow, L"BATTLE 플레이는 IR 대상이 아닙니다.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
+        uiMessageBox(gWindow, L"BATTLE 플레이는 IR 대상이 아닙니다.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
         return true;
     }
     IrDialog state;
     if (!gShowingResult && chart.catalogOnly) state.catalogPath = chart.path;
     else state.chart = bms::ir::chartKey(chart, gShowingResult ? gResultScore.noteCount() : bms::chartSummary(chart).judgementNotes);
     if (state.catalogPath.empty() && !state.chart.valid()) {
-        MessageBoxW(gWindow, L"이 채보의 IR 식별 정보를 확인할 수 없습니다.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
+        uiMessageBox(gWindow, L"이 채보의 IR 식별 정보를 확인할 수 없습니다.", L"Soluthm IR", MB_OK | MB_ICONINFORMATION);
         return true;
     }
     state.title = chart.title + (chart.subtitle.empty() ? L"" : L" " + chart.subtitle);
@@ -765,7 +776,7 @@ bool openInternetRanking() {
         gLr2ResultStart += std::chrono::steady_clock::now() - openedAt;
 #endif
     InvalidateRect(gWindow, nullptr, FALSE);
-    if (shown == -1) MessageBoxW(gWindow, L"IR 창을 열지 못했습니다.", L"Soluthm IR", MB_OK | MB_ICONERROR);
+    if (shown == -1) uiMessageBox(gWindow, L"IR 창을 열지 못했습니다.", L"Soluthm IR", MB_OK | MB_ICONERROR);
     return true;
 }
 

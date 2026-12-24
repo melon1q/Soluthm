@@ -158,7 +158,7 @@ bool seekReplay(double requested) {
     gReopenOutput=false;
     if (!gAudio.startAt(audioTarget, error, scale)) {
         showBrowseView();
-        setStatus(L"리플레이 탐색 후 오디오를 시작하지 못했습니다. " + error);
+        setStatus(uiFormat(L"리플레이 탐색 후 오디오를 시작하지 못했습니다. {0}", uiText(error)));
         return false;
     }
     if (speed != 1 && !gAudio.setReplayRate(speed)) setStatus(L"이 오디오 장치에서는 1배속으로 계속합니다.");

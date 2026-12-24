@@ -126,20 +126,20 @@ void optionChanged(const std::wstring& text) {
 void stepDoubleOption(int direction) {
     const int next = (static_cast<int>(gDpOption) + (direction > 0 ? 1 : bms::dpOptionCount - 1)) % bms::dpOptionCount;
     if (postSetting(ID_DP_OPTION, next))
-        optionChanged(std::wstring(L"DP 옵션: ") + bms::dpOptionName(bms::dpOptionFromInt(next)));
+        optionChanged(uiFormat(L"DP 옵션: {0}", bms::dpOptionName(bms::dpOptionFromInt(next))));
 }
 
 void stepLaneOption(bool second, int direction) {
     const int current = static_cast<int>(second ? gLaneOption2P : gLaneOption);
     const int next = (current + (direction > 0 ? 1 : bms::laneOptionCount - 1)) % bms::laneOptionCount;
     if (postSetting(second ? ID_LANE_OPTION_2P : ID_LANE_OPTION, next))
-        optionChanged(std::wstring(second ? L"2P 배치: " : L"1P 배치: ") + bms::laneOptionName(static_cast<bms::LaneOption>(next)));
+        optionChanged(uiFormat(second ? L"2P 배치: {0}" : L"1P 배치: {0}", bms::laneOptionName(static_cast<bms::LaneOption>(next))));
 }
 
 void stepGauge() {
     const int next = (static_cast<int>(gGrooveGaugeMode) + 1) % grooveGaugeModeCount;
     if (postSetting(ID_GROOVE_GAUGE, next))
-        optionChanged(std::wstring(L"게이지: ") + grooveGaugeModeName(static_cast<GrooveGaugeMode>(next)));
+        optionChanged(uiFormat(L"게이지: {0}", grooveGaugeModeName(static_cast<GrooveGaugeMode>(next))));
 }
 
 void stepHiSpeedFix() {
@@ -162,7 +162,7 @@ void stepTarget(bool forward) {
         L"MY BEST", L"RANK AAA", L"RANK AA", L"RANK A", L"DEFAULT", L"OFF"};
     gTargetKind = bms::nextTargetKind(gTargetKind, forward);
     saveDisplaySettings();
-    optionChanged(std::wstring(L"타깃: ") + names[static_cast<std::size_t>(gTargetKind)]);
+    optionChanged(uiFormat(L"타깃: {0}", names[static_cast<std::size_t>(gTargetKind)]));
 }
 
 void toggleBga() {
@@ -177,13 +177,13 @@ void stepAutoJudge() {
     static constexpr std::array<const wchar_t*, 3> names{L"Off", L"Suggest After Song", L"Realtime"};
     const int next = (gAutoJudgeMode + 1) % 3;
     if (postSetting(ID_AUTO_JUDGE_MODE, next))
-        optionChanged(std::wstring(L"자동 판정 조정: ") + names[static_cast<std::size_t>(next)]);
+        optionChanged(uiFormat(L"자동 판정 조정: {0}", names[static_cast<std::size_t>(next)]));
 }
 
 void stepNoteTiming(int direction) {
     const int next = bms::clampOffsetMs(gTimingOffsets.displayMs + direction);
     if (postSetting(ID_NOTE_DISPLAY_OFFSET, next))
-        optionChanged(L"노트 표시 타이밍: " + std::to_wstring(next) + L" ms");
+        optionChanged(uiFormat(L"노트 표시 타이밍: {0} ms", next));
 }
 
 // ---- Select screen actions
@@ -197,7 +197,7 @@ void toggleReplaySlot() {
     gSelectReplaySlot = bms::nextReplaySlot(gSelectReplaySlot, available);
     constexpr std::array<const wchar_t*, bms::replaySlotCount> names{L"최고 점수", L"최근 플레이", L"최소 미스", L"최대 콤보"};
     const auto slot = static_cast<std::size_t>(gSelectReplaySlot);
-    optionChanged(L"리플레이 " + std::to_wstring(slot + 1) + L": " + names[slot]);
+    optionChanged(uiFormat(L"리플레이 {0}: {1}", slot + 1, uiText(names[slot])));
 }
 
 // Key 7 on a chart: watch its replay, or play it when there is none.

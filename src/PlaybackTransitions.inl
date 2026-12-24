@@ -198,7 +198,7 @@ void finishPlayback() {
         if(replay && !playAbandoned){
             for(size_t slot=0;slot<gReplayRules.size();++slot)
                 if(matches[gReplayRules[slot]]&&!replayStore().saveManual(*replay,int(slot+1)))
-                    setStatus(L"리플레이 자동 저장 실패 #"+std::to_wstring(slot+1));
+                    setStatus(uiFormat(L"리플레이 자동 저장 실패 #{0}",slot+1));
         }
         historyRecordPlay(playedChart, before, gResultGaugeCleared, playAbandoned, replay);
     } else if (!gAutoplay && !replaying()) {
@@ -317,7 +317,7 @@ void resumePlayback() {
         // device at the paused position. If that fails too, stay held; Esc still stops the play.
         std::wstring error;
         if (!startPlayAudio(gRecoveryPosition, error)) {
-            setStatus(L"오디오 장치를 열지 못했습니다. 장치를 연결한 뒤 다시 계속하세요. " + error);
+            setStatus(uiFormat(L"오디오 장치를 열지 못했습니다. 장치를 연결한 뒤 다시 계속하세요. {0}", uiText(error)));
             return;
         }
     }
@@ -355,7 +355,7 @@ void pollAudioDevice() {
         gReopenOutput=true;
         gRecoverShared=gAudio.usingAsio();
         holdPlayback();
-        setStatus(gRecoverShared?L"ASIO 오류 · 공유 모드로 계속합니다. "+gAudio.asioError():
+        setStatus(gRecoverShared?uiFormat(L"ASIO 오류 · 공유 모드로 계속합니다. {0}",uiText(gAudio.asioError())):
             std::wstring(L"오디오 장치가 변경되었습니다. 아무 키나 눌러 이어서 재생하세요."));
         break;
     case bms::AudioRecovery::RestartUi: {
@@ -474,7 +474,7 @@ void restartPlayback() {
     std::wstring error;
     if (!startPlayAudio(gPractice.enabled ? gPractice.playFromSeconds() : 0, error)) {
         showBrowseView();
-        MessageBoxW(gWindow, error.c_str(), L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
+        uiMessageBox(gWindow, error, L"곡을 다시 시작하지 못했습니다", MB_ICONERROR | MB_OK);
         return;
     }
     gPrewarmTextPending = true; // first gameplay frame; never between pause and audio restart

@@ -199,6 +199,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -216,6 +217,21 @@ bms::ui::SongFolderNavigation gSongFolders;
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 namespace {
+// The game's own text in the settings window's language (UiText.inl). The Korean text is the key; {0}, {1}... in it are
+// values put in after it is translated. Texts from users, charts and files are values and never keys.
+std::wstring uiText(std::wstring_view korean);
+std::wstring uiParts(std::wstring_view korean, std::wstring_view separator);
+std::wstring uiFill(std::wstring_view korean, std::span<const std::wstring> values);
+template <class T> std::wstring uiValue(const T& value) {
+    if constexpr (std::is_integral_v<T>) return std::to_wstring(value);
+    else return std::wstring(value);
+}
+template <class... T> std::wstring uiFormat(std::wstring_view korean, const T&... values) {
+    const std::wstring list[]{uiValue(values)...};
+    return uiFill(korean, list);
+}
+std::wstring uiInsert(std::wstring_view text, std::span<const std::wstring> values);
+int uiMessageBox(HWND owner, std::wstring_view text, std::wstring_view caption, UINT flags);
 void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
 void applyPresentTuning();void updateVblankAlignment();
 // Pacing toggles (env, read at startup):
@@ -1400,7 +1416,7 @@ void setText(HWND control, const std::wstring& text) {
 }
 
 void setStatus(const std::wstring& text) {
-    setText(gStatus, text);
+    setText(gStatus, uiText(text));
     if (gStartupSplash && gWindow) InvalidateRect(gWindow, nullptr, FALSE);
 }
 void updateSelection();
@@ -1564,7 +1580,7 @@ void syncRmlSettingsState(const std::wstring& status);
 // Kept while exclusive output is chosen but unavailable, so clearing the settings status does not hide it.
 std::wstring gAudioModeNotice;
 void setBindingStatus(const std::wstring& text) {
-    setText(gSettingsWindow ? gSettingsStatus : gStatus, text.empty() ? gAudioModeNotice : text);
+    setText(gSettingsWindow ? gSettingsStatus : gStatus, uiText(text.empty() ? gAudioModeNotice : text));
     if (gRmlSettingsPageActive) syncRmlSettingsState(text);
 }
 
@@ -2149,7 +2165,7 @@ bool pickSystemSoundFolder(HWND owner, const std::filesystem::path& initial, con
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return false;
     DWORD flags{}; if (FAILED(dialog->GetOptions(&flags))) return false;
     if (FAILED(dialog->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR))) return false;
-    dialog->SetTitle(title);
+    dialog->SetTitle(uiText(title).c_str());
     Microsoft::WRL::ComPtr<IShellItem> initialItem;
     if (!initial.empty() && SUCCEEDED(SHCreateItemFromParsingName(initial.c_str(), nullptr, IID_PPV_ARGS(&initialItem)))) dialog->SetFolder(initialItem.Get());
     if (dialog->Show(owner) != S_OK) return false;
@@ -2715,7 +2731,7 @@ void tickBrowseMedia() {
     if(!gStartupSplash)gSelectionAudio.tickMusic(gVolumes[0],gSelectBgmVolume,gSongPreview.playing(),gSoundBufferFrames);
     const auto error = gSongPreview.lastError();
     if (!error.empty() && error != gBrowseAudioError) {
-        gBrowseAudioError = error; setStatus(L"미리보기: " + error);
+        gBrowseAudioError = error; setStatus(uiFormat(L"미리보기: {0}", uiText(error)));
     }
 }
 
@@ -2799,16 +2815,16 @@ void updateSelection() {
     const int index = selectedIndex();
     if (index < 0 || index >= static_cast<int>(gCharts.size())) {
         gBrowseReplayLookup.clear();
-        setText(gInfo, !gLoading && !gCharts.empty() && !gShowHiddenCharts && gHiddenChartCount == gCharts.size() ?
+        setText(gInfo, uiText(!gLoading && !gCharts.empty() && !gShowHiddenCharts && gHiddenChartCount == gCharts.size() ?
             L"실행 가능한 채보가 없습니다. 숨겨진 파일 보기에서 차단 이유를 확인하세요." :
-            L"곡을 선택한 뒤 → 키나 Enter로 플레이하세요. ← 는 폴더를 닫습니다.");
+            L"곡을 선택한 뒤 → 키나 Enter로 플레이하세요. ← 는 폴더를 닫습니다."));
         if (!selectSkinOnScreen()) InvalidateRect(gWindow, nullptr, FALSE);
         return;
     }
     auto& store = replayStore();
     gBrowseReplayLookup = chartRecordId(gCharts[static_cast<size_t>(index)]).key;
-    setText(gInfo, store.hasCachedReplay(gBrowseReplayLookup) ?
-        L"리플레이 보기: 7번 건반 · 최고 기록/최근 플레이 전환: 6번 건반" : L"");
+    setText(gInfo, uiText(store.hasCachedReplay(gBrowseReplayLookup) ?
+        L"리플레이 보기: 7번 건반 · 최고 기록/최근 플레이 전환: 6번 건반" : L""));
     InvalidateRect(gList, nullptr, FALSE);
     if (!selectSkinOnScreen()) InvalidateRect(gWindow, nullptr, FALSE);
 }
@@ -2824,15 +2840,15 @@ void showSelectedChartErrors() {
         details += text;
     };
     append(chart.comment);
-    append(chart.blockReason);
-    append(chart.partialLoadReason);
+    append(uiText(chart.blockReason));
+    append(uiParts(chart.partialLoadReason, L" · "));
     if (!chart.missingSampleFiles.empty()) {
-        std::wstring missing = L"누락된 음원 파일 (" + std::to_wstring(chart.missingSampleFiles.size()) + L"개)";
+        std::wstring missing = uiFormat(L"누락된 음원 파일 ({0}개)", chart.missingSampleFiles.size());
         for (const auto& path : chart.missingSampleFiles) missing += L"\r\n" + path.wstring();
         append(missing);
     }
-    if (details.empty()) details = L"확인된 오류가 없습니다.";
-    const auto title = L"곡 오류 정보 — " + chart.title;
+    if (details.empty()) details = uiText(L"확인된 오류가 없습니다.");
+    const auto title = uiFormat(L"곡 오류 정보 — {0}", chart.title);
     releaseControls(); // the box takes the keyboard
     MessageBoxW(gWindow, details.c_str(), title.c_str(), MB_OK | (chart.playable ? MB_ICONINFORMATION : MB_ICONWARNING));
 }
@@ -3046,7 +3062,7 @@ void rebuildSongRows(int preferred = -1) {
     SendMessageW(gList, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(gList);
     if(gLibrarySources.configured())gSongFolders.configure(gLibrarySources.navigationRoots(),gLibrarySources.originalFolders);else gSongFolders.root(gCurrentFolder);gSongFolders.build(gCharts);
-    if(gLibrarySources.configured())setText(gFolder,gLibrarySources.roots.empty()?L"곡 폴더: (없음)":gSongFolders.isRoot()?L"곡 폴더: ROOT":L"곡 폴더: "+gSongFolders.location().wstring());
+    if(gLibrarySources.configured())setText(gFolder,uiFormat(L"곡 폴더: {0}",gLibrarySources.roots.empty()?uiText(L"(없음)"):gSongFolders.isRoot()?std::wstring(L"ROOT"):gSongFolders.location().wstring()));
     rebuildTableLevels();
     const bool inTable=gTableView>=0, inCourses=gCourseFolder>=0;
     const bool inVirtualFolder=gFavoriteFolder||gIgnoreFolder||gFilterFolder>=0||gHistoryFolder>=0||gGoalFolder>=0;
@@ -3054,15 +3070,15 @@ void rebuildSongRows(int preferred = -1) {
         rebuildGoalFolders();
     if(inTable)setText(gFolder,tableLocationText());
     if(inCourses)setText(gFolder,courseFolderLocationText());
-    if(gFavoriteFolder)setText(gFolder,L"즐겨찾기 (F8로 곡을 넣고 뺍니다)");
-    if(gIgnoreFolder)setText(gFolder,L"IGNORE (LR2 스킨의 즐겨찾기 버튼으로 뺍니다)");
+    if(gFavoriteFolder)setText(gFolder,uiText(L"즐겨찾기 (F8로 곡을 넣고 뺍니다)"));
+    if(gIgnoreFolder)setText(gFolder,uiText(L"IGNORE (LR2 스킨의 즐겨찾기 버튼으로 뺍니다)"));
     if(gHistoryFolder>=0)setText(gFolder,historyFolderLocation());
     if(gGoalFolder>=0)setText(gFolder,bms::goal_folders::names[gGoalFolder]);
     if(gFilterFolder>=0&&gFilterFolder<int(gFilterFolders.size()))
-        setText(gFolder,L"필터: "+gFilterFolders[size_t(gFilterFolder)].first+L"  ("+gFilterFolders[size_t(gFilterFolder)].second+L")");
+        setText(gFolder,uiFormat(L"필터: {0}  ({1})",gFilterFolders[size_t(gFilterFolder)].first,gFilterFolders[size_t(gFilterFolder)].second));
     const auto folderRow=[&](int id,const std::wstring& title){LVITEMW item{};item.mask=LVIF_TEXT|LVIF_PARAM;item.iItem=ListView_GetItemCount(gList);item.pszText=const_cast<wchar_t*>(bms::ui::entryTypeLabel(navigationKind(id)));item.lParam=id;const int row=ListView_InsertItem(gList,&item);ListView_SetItemText(gList,row,1,const_cast<wchar_t*>(title.c_str()));};
     const bool sameFolder=!gSameFolder.empty();
-    if(sameFolder)setText(gFolder,L"같은 폴더: "+gSameFolderTitle);
+    if(sameFolder)setText(gFolder,uiFormat(L"같은 폴더: {0}",gSameFolderTitle));
     if(gSettingsFolder>=0)setText(gFolder,settingFolderLocationText());
     if(gSettingsFolder>=0) {
         for(const auto& [id,title]:settingFolderEntries())folderRow(id,title);
@@ -3167,7 +3183,7 @@ void rebuildSongRows(int preferred = -1) {
     if(gLr2SelectActive&&beatorajaSkinFile(gLr2SelectFile))rebuildBeatorajaFolderStats();
 #endif
     SendMessageW(gList, WM_SETREDRAW, TRUE, 0);
-    setText(gHiddenSongs, gShowHiddenCharts ? L"곡 목록으로 돌아가기" : L"숨겨진 파일 보기 (" + std::to_wstring(gHiddenChartCount) + L")");
+    setText(gHiddenSongs, gShowHiddenCharts ? uiText(L"곡 목록으로 돌아가기") : uiFormat(L"숨겨진 파일 보기 ({0})", gHiddenChartCount));
     updateHiddenSongsVisibility();
     updateSelection();
     SetFocus(gList);
@@ -3195,7 +3211,7 @@ bool startRandomSelectedSong(bool playImmediately = true, bool custom = false) {
     }
     if(songRows.empty()){
         const auto message = custom ? L"커스텀 랜덤 조건에 맞는 채보가 없습니다." : L"이 폴더에는 무작위로 고를 수 있는 곡이 없습니다.";
-        if (custom && selectSkinOnScreen()) MessageBoxW(gWindow, message, customRandomName, MB_OK | MB_ICONINFORMATION);
+        if (custom && selectSkinOnScreen()) uiMessageBox(gWindow, message, customRandomName, MB_OK | MB_ICONINFORMATION);
         else setStatus(message);
         return true;
     }
@@ -3508,7 +3524,7 @@ void cycleKeyModeFilter(bool forward = true) {
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
     rebuildSongRows(previous);
     saveDisplaySettings();
-    setStatus(std::wstring(L"키 모드: ") + bms::keyModeFilterLabel(gKeyModeFilter));
+    setStatus(uiFormat(L"키 모드: {0}", bms::keyModeFilterLabel(gKeyModeFilter)));
 }
 
 void cycleDifficultyFilter(bool forward = true) {
@@ -3519,7 +3535,7 @@ void cycleDifficultyFilter(bool forward = true) {
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
     rebuildSongRows(previous);
     saveDisplaySettings();
-    setStatus(std::wstring(L"난이도: ") + bms::difficultyFilterLabel(gDifficultyFilter));
+    setStatus(uiFormat(L"난이도: {0}", bms::difficultyFilterLabel(gDifficultyFilter)));
 }
 
 // LR2 select button 12: DIRECTORY -> LEVEL -> TITLE -> CLEAR -> SCORE (backwards with a right click).
@@ -3531,7 +3547,7 @@ void cycleSongSort(bool forward = true) {
     gBrowseSelections[gShowHiddenCharts ? 1 : 0] = previous;
     rebuildSongRows(previous);
     saveDisplaySettings();
-    setStatus(std::wstring(L"정렬: ") + bms::songSortLabel(gSongSort));
+    setStatus(uiFormat(L"정렬: {0}", bms::songSortLabel(gSongSort)));
 }
 
 // EX score the play races against (LR2 play numbers 151 / 108, bar graphs 14 / 15).
@@ -3540,16 +3556,16 @@ std::optional<int> onlineTarget(int notes);
 // (offline, not signed in, no answer yet, another rule or rate).
 void announceOnlineTarget() {
     if(gIrBattleEx){setStatus(L"IR G-BATTLE "+gOnlineTarget+L" EX "+std::to_wstring(*gIrBattleEx));return;}
-    if(gGhost){setStatus(L"G-BATTLE: 고스트 EX "+std::to_wstring(gGhost->exScore)+L"과 대전합니다.");return;}
+    if(gGhost){setStatus(uiFormat(L"G-BATTLE: 고스트 EX {0}과 대전합니다.",gGhost->exScore));return;}
     if(gOnlineTarget.empty()||gReplay||gAutoplay||gActiveChartIndex<0||gActiveChartIndex>=int(gCharts.size()))return;
     const int notes=int(bms::judgementNoteCount(gCharts[size_t(gActiveChartIndex)]));
     if(rivalProfileId(gOnlineTarget)){
         const bool rival=!gCourse.active()&&rivalProfileTarget(notes);
-        setStatus(rival?L"라이벌 프로필 타깃 "+gRivalProfile:L"라이벌 프로필("+gOnlineTarget.substr(8)+L") 기록이 없어 로컬 타깃을 사용합니다");
+        setStatus(rival?uiFormat(L"라이벌 프로필 타깃 {0}",gRivalProfile):uiFormat(L"라이벌 프로필({0}) 기록이 없어 로컬 타깃을 사용합니다",gOnlineTarget.substr(8)));
         return;
     }
     const bool used=ruleSuffix().empty()&&!gCourse.active()&&playJudgementProfile()==JudgementProfile::Normal&&onlineTarget(notes);
-    setStatus(used?L"IR 타깃 "+gOnlineTarget:L"IR 타깃("+gOnlineTarget+L")을 받지 못해 로컬 타깃을 사용합니다");
+    setStatus(uiFormat(used?L"IR 타깃 {0}":L"IR 타깃({0})을 받지 못해 로컬 타깃을 사용합니다",gOnlineTarget));
 }
 // BMZ ref 1978: EX score minus the next DJ grade border over all notes (borders ceil(k*M/9), k=2..8, then M).
 int bmzNextBorderDiff(int ex, int notes) {
@@ -3676,7 +3692,7 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     gCurrentFolder = libraryRoot;
     gHasPartialLoadCharts = false;
     gPartialLoadSummary.clear();
-    setText(gFolder, L"곡 폴더: " + (libraryRoot.empty()?std::wstring(L"(없음)"):libraryRoot.wstring()));
+    setText(gFolder, uiFormat(L"곡 폴더: {0}", libraryRoot.empty()?uiText(L"(없음)"):libraryRoot.wstring()));
     if (!gSettingsFile.empty()) WritePrivateProfileStringW(L"Library", L"LastFolder", libraryRoot.c_str(), gSettingsFile.c_str());
     gSongSelection.clear();
     ListView_DeleteAllItems(gList);
@@ -4348,16 +4364,16 @@ void drawPlaybackProgress(HDC dc){
     constexpr const wchar_t* labels[]={L"채보 분석 · 노트 배치",L"BGA 영상 열기",L"키음과 배경음 디코딩",
         L"음량 · 피치 · 재생 속도 준비",L"영상 첫 프레임 대기",L"스킨 · BGA 이미지와 GPU 준비",L"준비 완료 · 시작 대기"};
     const int step=job.consumed?(gPlaybackLoad.canStart()?6:5):job.mediaStage.load();
-    const auto line=gLoadCancelled?std::wstring(L"로딩 취소 중"):
-        L"["+std::to_wstring(step+1)+L"/7]  "+labels[step]+L"   ·   "+
-        std::to_wstring(int(PlaybackLoadJob::elapsed(job.selected)/1000))+L"초";
+    const auto line=gLoadCancelled?uiText(L"로딩 취소 중"):
+        L"["+std::to_wstring(step+1)+L"/7]  "+uiText(labels[step])+L"   ·   "+
+        std::to_wstring(int(PlaybackLoadJob::elapsed(job.selected)/1000))+uiText(L"초");
     drawPlayMessage(dc,line,std::max(0,gBackBufferHeight-56),RGB(184,232,255));
 }
 
 void drawResourceUsageOverlay(HDC dc) {
     drawIrBattle(dc);
     if(gPlaying&&gPaused&&gReopenOutput)
-        drawPlayMessage(dc,gRecoverShared?L"ASIO 오류 · 아무 키로 공유 모드 재개":L"출력 장치 변경 · 연결 후 아무 키로 재개",
+        drawPlayMessage(dc,uiText(gRecoverShared?L"ASIO 오류 · 아무 키로 공유 모드 재개":L"출력 장치 변경 · 연결 후 아무 키로 재개"),
             72,RGB(255,211,134));
     if(gPlaying&&gReplay){
         std::wstring line=L"REPLAY   ";
@@ -4451,7 +4467,7 @@ void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
     if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !gPlayExtraAssist && !changedSpeed &&
         !bms::dpOptionBattle(gPlayDpOption))) return;
-    std::wstring text = gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음";
+    std::wstring text = uiText(gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음");
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -4468,8 +4484,8 @@ void drawBenchmarkBadge(HDC dc) {
 
 void drawPracticeHud(HDC dc,int width) {
     if (!gPractice.enabled) return;
-    const std::array<std::wstring, 2> lines{L"배속: " + number(gPractice.timeScale(), 2) + L"x",
-        L"구간: " + PracticeMode::timeText(gPractice.startSeconds) + L" ~ " + PracticeMode::timeText(gPractice.endSeconds)};
+    const std::array<std::wstring, 2> lines{uiText(L"배속: ") + number(gPractice.timeScale(), 2) + L"x",
+        uiText(L"구간: ") + PracticeMode::timeText(gPractice.startSeconds) + L" ~ " + PracticeMode::timeText(gPractice.endSeconds)};
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
     static HFONT measuredFont{};
     static std::array<std::wstring, 2> measuredLines;
@@ -5381,7 +5397,7 @@ bool adjustBrowseShortcut(int x, int y, bool increase) {
         using namespace soluthm::skin;gSongInformationData.beginFrame(ScreenKind::SongInformation);
         gSongInformationData.setWide(BindingId::SongTitle,chart.title);gSongInformationData.setWide(BindingId::SongArtist,chart.artist);gSongInformationData.setWide(BindingId::SongGenre,chart.genre);gSongInformationData.setWide(BindingId::ChartLevelText,chart.playLevel);
         gSongInformationData.set(BindingId::SongBpm,chart.initialBpm);gSongInformationData.set(BindingId::InfoNormalNotes,std::int64_t(normal));gSongInformationData.set(BindingId::InfoLongNotes,std::int64_t(holds));gSongInformationData.set(BindingId::InfoDuration,chart.durationSeconds);gSongInformationData.endFrame();
-        gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+L"\n일반 노트  "+std::to_wstring(normal)+L"   롱노트  "+std::to_wstring(holds)+L"\n채보 길이  "+number(chart.durationSeconds,1)+L"초\n\nEsc 또는 클릭으로 닫기";
+        gSongInfoText=chart.title+L"\n\n"+chart.artist+L"\n"+chart.genre+L"\nBPM  "+number(chart.initialBpm,1)+L"\n"+bms::BmsParser::modeLabel(chart.mode)+L"   LEVEL "+chart.playLevel+uiFormat(L"\n일반 노트  {0}   롱노트  {1}\n채보 길이  {2}초\n\nEsc 또는 클릭으로 닫기",normal,holds,number(chart.durationSeconds,1));
         restartSongInformationEntrance();gSongInfoVisible=true;ShowWindow(gList,SW_SHOWNA);InvalidateRect(gWindow,nullptr,FALSE);
         historyRequestChartText(size_t(i));return true;
     }catch(...){setStatus(L"곡 정보를 읽을 수 없습니다. 파일 경로와 채보를 확인하세요.");return true;}}
@@ -6128,7 +6144,7 @@ void toggleSelectedFavorite() {
     if (added && isIgnoredChart(chart)) { ignoredSet().toggle(chart.md5, chart.sha256); saved = ignoredSet().save(ignoredFile()) && saved; }
     const std::wstring title = chart.title;
     rebuildSongRows(selectedGroupIndex()); // the "*" mark, the FAVORITE count, and a removed song leaves the FAVORITE folder
-    setStatus((added ? L"즐겨찾기에 넣었습니다: " : L"즐겨찾기에서 뺐습니다: ") + title + (saved ? L"" : L"  (favorites.txt를 저장하지 못했습니다)"));
+    setStatus(uiFormat(added ? L"즐겨찾기에 넣었습니다: {0}" : L"즐겨찾기에서 뺐습니다: {0}", title) + uiText(saved ? L"" : L"  (favorites.txt를 저장하지 못했습니다)"));
 }
 
 // LR2 button 90: none -> FAVORITE -> IGNORE (right click backwards), as beatoraja steps it. A step into or out of
@@ -6151,8 +6167,8 @@ void cycleSelectedFavorite(bool forward) {
         invalidateSkinSelectBars();
     }
 #endif
-    setStatus((next == 1 ? L"즐겨찾기: " : next == 2 ? L"IGNORE (목록을 다시 만들면 숨깁니다): " : L"표시 해제: ") + title +
-        (saved ? L"" : L"  (목록 파일을 저장하지 못했습니다)"));
+    setStatus(uiFormat(next == 1 ? L"즐겨찾기: {0}" : next == 2 ? L"IGNORE (목록을 다시 만들면 숨깁니다): {0}" : L"표시 해제: {0}", title) +
+        uiText(saved ? L"" : L"  (목록 파일을 저장하지 못했습니다)"));
 }
 
 // beatoraja's select keys: Left closes the folder (at the root it changes the sort), Right opens a folder
@@ -6240,7 +6256,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
         const int groupIndex = static_cast<int>(item.lParam);
         if (groupIndex < 0 || groupIndex >= static_cast<int>(groups.size()) || groups[static_cast<size_t>(groupIndex)].chartIndices.empty()) {
             row.kind=gLoading?bms::ui::SongEntryKind::Song:navigationKind(groupIndex);
-            wchar_t label[1024]{};ListView_GetItemText(window,rowIndex,1,label,1024);row.title = label[0]?label:L"불러오는 중..."; row.level = gLoading?L"…":row.kind==bms::ui::SongEntryKind::LibraryRoot?L"LIB":bms::ui::entryTypeLabel(row.kind); row.difficultyColor = RGB(173, 215, 238);
+            wchar_t label[1024]{};ListView_GetItemText(window,rowIndex,1,label,1024);row.title = label[0]?std::wstring(label):uiText(L"불러오는 중..."); row.level = gLoading?L"…":row.kind==bms::ui::SongEntryKind::LibraryRoot?L"LIB":bms::ui::entryTypeLabel(row.kind); row.difficultyColor = RGB(173, 215, 238);
             if(row.kind==bms::ui::SongEntryKind::SettingItem){auto parts=bms::ui::splitSettingRow(row.title);row.title=std::move(parts.title);row.level=std::move(parts.value);}
         } else {
             const auto& group = groups[static_cast<size_t>(groupIndex)];
@@ -6249,7 +6265,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
             if (chartIndex >= gCharts.size()) continue;
             const auto& chart = gCharts[chartIndex];
             row.title = chart.title + (chart.subtitle.empty() ? L"" : L"  " + chart.subtitle);
-            row.artist = chart.artist.empty() ? L"작곡가 미표기" : chart.artist;
+            row.artist = chart.artist.empty() ? uiText(L"작곡가 미표기") : chart.artist;
             row.banner = chart.banner.generic_wstring();
             row.level = chart.playLevel.empty() ? L"-" : chart.playLevel;
             row.difficultyColor = songDifficultyColor(chart); row.blocked = !chart.playable || !bms::gameplayModeAllowed(chart);
@@ -6275,6 +6291,7 @@ bool paintRmlSongList(HWND window, HDC dc) {
         EndBufferedPaint(buffer, FALSE);
         return false;
     }
+    gRmlSongList.emptyText = uiText(L"표시할 곡이 없습니다.");
     const bool painted = gRmlSongList.paint(composedDc, client.right, client.bottom, rows,
         std::chrono::duration<double>(std::chrono::steady_clock::now() - gBrowseTextStartedAt).count(),
         trackTop, guideTop, rowHeight, static_cast<float>(gUiScale));
@@ -6437,6 +6454,7 @@ ChartTempoSummary calculateChartTempoSummary(const bms::Chart& chart) {
     return out;
 }
 #include "ChartUiText.inl"
+#include "UiText.inl"
 #include "ChartInfoWindow.inl"
 #include "ChartPreviewWindow.inl"
 #include "DropImportHost.inl"
@@ -7085,7 +7103,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
             provider.setWide(BindingId::SongSubartist,chart.subartist);
             provider.setWide(BindingId::SongFullArtist,chart.subartist.empty()?chart.artist:chart.artist+L" "+chart.subartist);
         }
-        provider.setWide(BindingId::SongGenre,chart.genre.empty()?L"장르 미표기":chart.genre);
+        provider.setWide(BindingId::SongGenre,chart.genre.empty()?uiText(L"장르 미표기"):chart.genre);
         provider.setWide(BindingId::ChartLevelText,chart.playLevel);
         if(screen==ScreenKind::Select)provider.set(BindingId::ChartDifficultyColor,static_cast<std::int64_t>(songDifficultyColor(chart)));
         if(const auto level=bms::numericPlayLevel(chart))provider.set(BindingId::ChartLevel,*level);
@@ -7242,7 +7260,7 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                     for(std::size_t i=0;i<10;++i){
                         const auto* stage=i<charts.size()&&charts[i]>=0&&static_cast<std::size_t>(charts[i])<gCharts.size()?&gCharts[static_cast<std::size_t>(charts[i])]:nullptr;
                         provider.setBeatorajaHostText(150+static_cast<int>(i),stage?(stage->subtitle.empty()?stage->title:stage->title+L" "+stage->subtitle):
-                            i<charts.size()?std::wstring(L"미보유 채보"):std::wstring{});
+                            i<charts.size()?uiText(L"미보유 채보"):std::wstring{});
                     }
                 } else {
                     captureBeatorajaPlayRefs(provider,chart);

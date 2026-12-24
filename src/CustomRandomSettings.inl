@@ -144,8 +144,8 @@ void createCustomRandomNativeSettings(HWND window) {
     check(RandomFavoriteEnabled, 260, L"즐겨찾기 여부");
     const auto favorites = settingsControl(window, WC_COMBOBOXW, L"", WS_TABSTOP | CBS_DROPDOWNLIST,
         customRandomTabId + 1 + RandomFavorite, 252, 260, 200, 100);
-    SendMessageW(favorites, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"즐겨찾기만"));
-    SendMessageW(favorites, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"즐겨찾기 제외"));
+    addSettingsOption(favorites, L"즐겨찾기만");
+    addSettingsOption(favorites, L"즐겨찾기 제외");
     SendMessageW(favorites, CB_SETCURSEL, values[RandomFavorite] == L"1" ? 0 : 1, 0);
     settingsControl(window, L"BUTTON", L"적용", WS_TABSTOP | BS_PUSHBUTTON, customRandomApplyId, 24, 310, 120, 32);
 }

@@ -94,7 +94,7 @@ void startPracticeRun() {
     std::wstring error;
     if (!gAudio.preparePlaybackRate(playbackTimingScale(), error, nullptr,
             std::clamp(gPractice.rate() * gPlayPitch.transpose(), 0.5, 2.0))) {
-        MessageBoxW(gWindow, error.c_str(), L"배속 음원을 준비하지 못했습니다", MB_ICONERROR | MB_OK);
+        uiMessageBox(gWindow, error, L"배속 음원을 준비하지 못했습니다", MB_ICONERROR | MB_OK);
         return;
     }
     gPracticeStandby = false;

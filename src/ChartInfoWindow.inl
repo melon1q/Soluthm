@@ -211,7 +211,7 @@ void openChartHistoryWindow() {
 
 void setChartHistoryText(WPARAM request, const std::wstring& text) {
     if (!gChartHistoryVisible || request != gChartHistoryRequest || !gChartWindow) return;
-    gChartInfo[2].front().rows.front().value = text == L"기록 없음" ? chartUiText(L"기록 없음") : text;
+    gChartInfo[2].front().rows.front().value = text;
     InvalidateRect(gChartWindow, nullptr, FALSE);
 }
 

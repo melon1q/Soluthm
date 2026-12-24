@@ -142,8 +142,7 @@ std::shared_ptr<const bms::ReplayData> loadGhostReplay(const bms::Chart& chart,s
     screen=gCompositionEnabled&&battle&&soluthm::skin::lr2::isBattleScreen(static_cast<int>(*battle));
 #endif
     if(!screen) {
-        notice=L"G-BATTLE: 설정에서 LR2 "+std::wstring(chart.mode==bms::ChartMode::FiveKey?L"5KEY":L"7KEY")+
-            L" BATTLE 스킨을 지정해야 합니다.";
+        notice=uiFormat(L"G-BATTLE: 설정에서 LR2 {0} BATTLE 스킨을 지정해야 합니다.",chart.mode==bms::ChartMode::FiveKey?L"5KEY":L"7KEY");
         return nullptr;
     }
     auto saved=replayStore().load(chartRecordId(chart).key,bms::ReplaySlot::Best);

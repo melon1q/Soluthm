@@ -40,10 +40,10 @@ std::vector<CourseEntry> courseFolderEntries(int folder) {
     return out;
 }
 std::wstring courseFolderLabel(int folder) {
-    return std::wstring(folder == 0 ? L"COURSE" : L"단위인정") + L"  (" + std::to_wstring(courseFolderEntries(folder).size()) + L")";
+    return uiText(folder == 0 ? L"COURSE" : L"단위인정") + L"  (" + std::to_wstring(courseFolderEntries(folder).size()) + L")";
 }
 std::wstring courseFolderLocationText() {
-    return std::wstring(L"코스: ") + (gCourseFolder == 0 ? L"COURSE" : L"단위인정");
+    return uiFormat(L"코스: {0}", uiText(gCourseFolder == 0 ? L"COURSE" : L"단위인정"));
 }
 
 // "[COURSE] name  (owned/total)", with CLEAR once the course has been cleared.
@@ -62,19 +62,19 @@ std::wstring courseSummary(const bms::course::Run& run, int trophy) {
     const std::wstring stage = std::to_wstring(run.failedStage() + 1) + L"/" + std::to_wstring(run.stageCount());
     std::wstring text;
     if (run.state() == State::Cleared) {
-        text = L"코스 클리어: " + run.course().name + L"  EX " + std::to_wstring(totals.exScore) + L" (" + number(totals.exRate(), L"%.1f") +
-            L"%)  MISS " + std::to_wstring(totals.missCount) + L" (" + number(totals.missRate(), L"%.2f") + L"%)";
+        text = uiFormat(L"코스 클리어: {0}  EX {1} ({2}%)  MISS {3} ({4}%)", run.course().name, totals.exScore, number(totals.exRate(), L"%.1f"),
+            totals.missCount, number(totals.missRate(), L"%.2f"));
         if (trophy >= 0 && trophy < static_cast<int>(run.course().trophies.size()))
-            text += L"  트로피 " + bms::course::trophyLabel(run.course().trophies[static_cast<size_t>(trophy)]);
+            text += uiFormat(L"  트로피 {0}", bms::course::trophyLabel(run.course().trophies[static_cast<size_t>(trophy)]));
     } else if (run.aborted()) {
-        text = L"코스를 중단했습니다: " + run.course().name + L" (" + stage + L"번째 곡)";
+        text = uiFormat(L"코스를 중단했습니다: {0} ({1}번째 곡)", run.course().name, stage);
     } else {
-        text = L"코스 실패: " + run.course().name + L" (" + stage + L"번째 곡)";
+        text = uiFormat(L"코스 실패: {0} ({1}번째 곡)", run.course().name, stage);
     }
     if (!run.constraints().unsupported.empty()) {
-        text += L"  [적용되지 않은 제약:";
-        for (const auto& item : run.constraints().unsupported) text += L" " + item;
-        text += L"]";
+        std::wstring items;
+        for (const auto& item : run.constraints().unsupported) items += L" " + item;
+        text += uiFormat(L"  [적용되지 않은 제약:{0}]", items);
     }
     return text;
 }
@@ -143,7 +143,7 @@ void startResolvedCourse(const bms::course::Course* course) {
     const auto resolved = bms::course::resolve(*course, gCourseLibrary);
     const auto owned = bms::course::ownedStages(resolved);
     if (owned < resolved.size()) {
-        setStatus(L"이 코스에 필요한 채보가 " + std::to_wstring(resolved.size() - owned) + L"개 없습니다 (" + std::to_wstring(owned) + L"/" + std::to_wstring(resolved.size()) + L").");
+        setStatus(uiFormat(L"이 코스에 필요한 채보가 {0}개 없습니다 ({1}/{2}).", resolved.size() - owned, owned, resolved.size()));
         return;
     }
     for (const int index : resolved) {
@@ -153,9 +153,9 @@ void startResolvedCourse(const bms::course::Course* course) {
     }
     const auto limits = bms::course::constraintsOf(*course);
     if (!limits.unsupported.empty()) {
-        std::wstring warning = L"지원하지 않는 코스 조건";
-        for (const auto& name : limits.unsupported) warning += L" " + name;
-        warning += L"\n코스 기록과 IR 제출 없이 진행하시겠습니까?";
+        std::wstring names;
+        for (const auto& name : limits.unsupported) names += L" " + name;
+        const auto warning = uiFormat(L"지원하지 않는 코스 조건{0}\n코스 기록과 IR 제출 없이 진행하시겠습니까?", names);
         if (MessageBoxW(gWindow, warning.c_str(), L"Soluthm", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
     }
     if (!gCourse.start(*course, resolved)) return;
@@ -177,7 +177,7 @@ void startCourseStage() {
     };
     if (!matches(index)) {
         index = gCourseLibrary.find(stage);
-        if (!matches(index)) { courseFinishRun(); setStatus(L"코스의 다음 곡을 라이브러리에서 찾지 못했습니다. " + gCourseStatus); gCourseStatus.clear(); return; }
+        if (!matches(index)) { courseFinishRun(); setStatus(uiFormat(L"코스의 다음 곡을 라이브러리에서 찾지 못했습니다. {0}", gCourseStatus)); gCourseStatus.clear(); return; }
         gCourse.retarget(index);
     }
     beginSelectedChart(false, false, {}, index);

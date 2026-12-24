@@ -39,6 +39,7 @@ public:
     bool needsAnimation() const noexcept;
     bool enabled() const noexcept;
     void reset();
+    std::wstring emptyText = L"표시할 곡이 없습니다."; // shown when there are no rows; takes effect with the next rebuild
 
 private:
     struct Impl;

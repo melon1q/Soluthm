@@ -300,7 +300,7 @@ bool showRmlSettingsPage() {
     } catch (const std::exception& e) {
         gRmlSettingsPageFailed = true; gRmlSettingsPage.close(); gRmlSettingsPageActive = false;
         const std::string detail = e.what();
-        setBindingStatus(L"새 설정 화면을 열 수 없어 기존 설정을 사용합니다. " + std::wstring(detail.begin(), detail.end()));
+        setBindingStatus(uiFormat(L"새 설정 화면을 열 수 없어 기존 설정을 사용합니다. {0}", std::wstring(detail.begin(), detail.end())));
         return false;
     }
 }

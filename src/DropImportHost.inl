@@ -22,7 +22,7 @@ void openPackageImportPicker() {
     if (!canImportDrop() || gDropImportWorker.joinable()) return;
     releaseControls();
     std::vector<std::filesystem::path> paths;
-    if (bms::ui::chooseSongSources(gWindow, {}, paths, true))
+    if (bms::ui::chooseSongSources(gWindow, {}, paths, true, uiText))
         startPackageImport(gWindow, std::move(paths));
 }
 
@@ -93,10 +93,13 @@ void finishDropImport(HWND window) {
         }
         startLibraryValidation();
     }
-    std::wstring message = L"Songs에 곡 패키지 " + std::to_wstring(result.songs) + L"개, Theme에 스킨 패키지 " +
-        std::to_wstring(result.skins) + L"개를 가져왔습니다.";
+    std::wstring message = uiFormat(L"Songs에 곡 패키지 {0}개, Theme에 스킨 패키지 {1}개를 가져왔습니다.", result.songs, result.skins);
     const auto shown = std::min<size_t>(8, result.errors.size());
-    for (size_t i = 0; i < shown; ++i) message += L"\n" + result.errors[i];
-    if (shown < result.errors.size()) message += L"\n그 외 " + std::to_wstring(result.errors.size() - shown) + L"개 오류";
-    MessageBoxW(window, message.c_str(), L"곡 · 스킨 가져오기", MB_OK | (result.errors.empty() ? MB_ICONINFORMATION : MB_ICONWARNING));
+    for (size_t i = 0; i < shown; ++i) {
+        const auto& error = result.errors[i];
+        const auto reason = error.rfind(L" — "); // after a file name, which stays as it is
+        message += L"\n" + (reason == std::wstring::npos ? uiText(error) : error.substr(0, reason + 3) + uiText(error.substr(reason + 3)));
+    }
+    if (shown < result.errors.size()) message += uiFormat(L"\n그 외 {0}개 오류", result.errors.size() - shown);
+    MessageBoxW(window, message.c_str(), uiText(L"곡 · 스킨 가져오기").c_str(), MB_OK | (result.errors.empty() ? MB_ICONINFORMATION : MB_ICONWARNING));
 }

@@ -67,8 +67,8 @@ const wchar_t* description(const SettingRow& row){
 }
 std::wstring formatted(const SettingRow& row,int value){
     if(row.kind!=SettingRowKind::Range)
-        for(const auto& option:settingRowOptions(row))if(option.first==value)return option.second;
-    return std::to_wstring(value)+row.unit;
+        for(const auto& option:settingRowOptions(row))if(option.first==value)return uiText(option.second);
+    return uiText(std::to_wstring(value)+row.unit);
 }
 const SettingRow* selected(HWND dialog){
     auto box=GetDlgItem(dialog,list);
@@ -81,13 +81,13 @@ void describe(HWND dialog){
     const auto* row=selected(dialog);
     EnableWindow(GetDlgItem(dialog,IDOK),row!=nullptr);
     EnableWindow(GetDlgItem(dialog,restore),row&&row->command&&settingRowEnabled(row->command));
-    std::wstring text=row?description(*row):L"검색 결과가 없습니다.";
+    std::wstring text=uiText(row?description(*row):L"검색 결과가 없습니다.");
     if(row&&row->command){
         const int current=readSettingValue(row->command);
         const auto before=gSettingsAtOpen.find(row->command);
         text+=L"\r\n";
-        if(before!=gSettingsAtOpen.end()&&current!=before->second)text+=L"변경 전 "+formatted(*row,before->second)+L"  →  ";
-        text+=L"현재 "+formatted(*row,current)+L"     기본값 "+formatted(*row,initialValue(row->command));
+        if(before!=gSettingsAtOpen.end()&&current!=before->second)text+=uiFormat(L"변경 전 {0}  →  ",formatted(*row,before->second));
+        text+=uiFormat(L"현재 {0}     기본값 {1}",formatted(*row,current),formatted(*row,initialValue(row->command)));
     }
     SetDlgItemTextW(dialog,details,text.c_str());
 }
@@ -101,7 +101,7 @@ void update(play_editor::Editor& ui){
         const bool modified=row.command&&before!=gSettingsAtOpen.end()&&before->second!=readSettingValue(row.command);
         if(IsDlgButtonChecked(ui.dialog,changed)&&!modified)continue;
         const auto label=(modified?L"*  ":L"   ")+settingRowText(row);
-        if(!word.empty()&&bms::toLower(label+L" "+description(row)).find(word)==std::wstring::npos)continue;
+        if(!word.empty()&&bms::toLower(label+L" "+description(row)+L" "+uiText(description(row))).find(word)==std::wstring::npos)continue;
         auto pos=SendMessageW(box,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
         if(pos>=0)SendMessageW(box,LB_SETITEMDATA,pos,i);
     }
@@ -113,7 +113,7 @@ INT_PTR CALLBACK proc(HWND dialog,UINT msg,WPARAM w,LPARAM l){
         SetWindowLongPtrW(dialog,DWLP_USER,l);
         auto& ui=*reinterpret_cast<play_editor::Editor*>(l);
         ui.dialog=dialog;
-        SetWindowTextW(dialog,L"설정 검색 · 변경 내역");
+        SetWindowTextW(dialog,uiText(L"설정 검색 · 변경 내역").c_str());
         RECT r{0,0,590,448};
         AdjustWindowRect(&r,DWORD(GetWindowLongPtrW(dialog,GWL_STYLE)),FALSE);
         SetWindowPos(dialog,nullptr,0,0,r.right-r.left,r.bottom-r.top,SWP_NOMOVE|SWP_NOZORDER);
@@ -138,8 +138,8 @@ INT_PTR CALLBACK proc(HWND dialog,UINT msg,WPARAM w,LPARAM l){
         if(id==IDOK||(id==list&&HIWORD(w)==LBN_DBLCLK))EndDialog(dialog,row->category+1);
         else if(id==restore&&row->command&&settingRowEnabled(row->command)){
             const auto value=initialValue(row->command);
-            const auto prompt=settingRowText(*row)+L"  →  "+formatted(*row,value)+L"\n기본값을 적용하고 저장할까요?";
-            if(MessageBoxW(dialog,prompt.c_str(),L"기본값 복원",MB_YESNO|MB_DEFBUTTON2)==IDYES){
+            const auto prompt=settingRowText(*row)+L"  →  "+formatted(*row,value)+uiText(L"\n기본값을 적용하고 저장할까요?");
+            if(MessageBoxW(dialog,prompt.c_str(),uiText(L"기본값 복원").c_str(),MB_YESNO|MB_DEFBUTTON2)==IDYES){
                 if(!applyNativeSetting(row->command,value))ui.warn(L"설정을 변경할 수 없습니다.");
                 syncRmlSettingsState();
                 update(ui);

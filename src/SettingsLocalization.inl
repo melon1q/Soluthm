@@ -559,6 +559,16 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"곡 선택 화면에서 바꿀 수 있습니다.", "Skins can be changed on song select.", "選曲画面で変更できます。"},
     {"Theme 폴더에서 스킨을 찾지 못했습니다.", "No skins found in the Theme folder.", "Themeフォルダーにスキンが見つかりませんでした。"},
     {"스킨 선택 화면을 열지 못했습니다.", "Could not open the skin select screen.", "スキン選択画面を開けませんでした。"},
+    {"노랑", "Yellow", "黄色"},
+    {"하늘색", "Sky Blue", "水色"},
+    {"파랑", "Blue", "青"},
+    {"초록", "Green", "緑"},
+    {"빨강", "Red", "赤"},
+    {"분홍", "Pink", "ピンク"},
+    {"보라", "Purple", "紫"},
+    {"흰색", "White", "白"},
+    {"주황", "Orange", "オレンジ"},
+    {"민트", "Mint", "ミント"},
 };
 
 // Messages around a value; the value itself is translated too. The first match wins, so endings that

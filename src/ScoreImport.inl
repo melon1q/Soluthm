@@ -10,7 +10,7 @@ void selectScoreSource(int source){
     gImported.file=source?sourceFile(source):std::filesystem::path{};
     gImported.load();
     rebuildSongRows(selectedGroupIndex());
-    setStatus(std::wstring(L"기록 보기 · ")+sourceNames[source]+L"  "+std::to_wstring(gImported.records.size()));
+    setStatus(uiFormat(L"기록 보기 · {0}  {1}",sourceNames[source],gImported.records.size()));
 }
 void importScores(){
     wchar_t path[32768]{};
@@ -35,13 +35,13 @@ void importScores(){
         return;
     }
     db.reset();
-    std::wstring summary=L"기존 Soluthm 기록은 유지합니다. 출처별 최고 기록을 병합합니다.\n";
+    std::wstring summary=uiText(L"기존 Soluthm 기록은 유지합니다. 출처별 최고 기록을 병합합니다.\n");
     int first=0;
     for(int s=1;s<=4;++s)if(matched[s]){
         if(!first)first=s;
         summary+=std::wstring(sourceNames[s])+L"  "+std::to_wstring(matched[s])+L"\n";
     }
-    summary+=L"제외 "+std::to_wstring(skipped)+L"건\n기존 가져오기 파일을 백업하고 진행할까요?";
+    summary+=uiFormat(L"제외 {0}건\n기존 가져오기 파일을 백업하고 진행할까요?",skipped);
     if(!first){setStatus(L"호환되는 기록 없음");return;}
     if(MessageBoxW(gWindow,summary.c_str(),L"Soluthm",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
     std::error_code ec;

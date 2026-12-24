@@ -180,9 +180,9 @@ std::wstring historyFolderLabel(int folder) {
                      L"RECENT 7 DAYS  ("+std::to_wstring(gHistorySets.recent.size())+L")";
 }
 std::wstring historyFolderLocation() {
-    if(gHistoryFolder==2)return L"라이벌 프로필 앞선 채보";
-    return std::wstring(gHistoryFolder==0?L"오늘 기록 갱신":L"최근 7일 플레이")+L" · 오늘 "+std::to_wstring(gHistorySets.todayPlays)+
-        L"회 · 타건 "+std::to_wstring(gHistorySets.todayKeys)+L" · 누적 "+std::to_wstring(gHistorySets.totalPlays)+L"회";
+    if(gHistoryFolder==2)return uiText(L"라이벌 프로필 앞선 채보");
+    return uiText(gHistoryFolder==0?L"오늘 기록 갱신":L"최근 7일 플레이")+
+        uiFormat(L" · 오늘 {0}회 · 타건 {1} · 누적 {2}회",gHistorySets.todayPlays,gHistorySets.todayKeys,gHistorySets.totalPlays);
 }
 
 int replayKeyPresses(const std::vector<bms::ReplayEvent>& events) {
@@ -196,11 +196,11 @@ int replayKeyPresses(const std::vector<bms::ReplayEvent>& events) {
 std::wstring timingSummaryText() {
     const auto& t=gTimingStats;
     if(t.count<1)return {};
-    wchar_t text[160]{};
-    swprintf_s(text,L"평균 %+.1fms · σ %.1fms · [%ls]",t.mean(),t.deviation(),t.sparkline().c_str());
-    std::wstring out=text;
+    wchar_t mean[32]{},deviation[32]{};
+    swprintf_s(mean,L"%+.1f",t.mean());swprintf_s(deviation,L"%.1f",t.deviation());
+    auto out=uiFormat(L"평균 {0}ms · σ {1}ms · [{2}]",mean,deviation,t.sparkline());
     if(const int lane=t.mostUneven();lane>=0)
-        out+=L" · 레인 "+std::to_wstring(lane)+L" FAST "+std::to_wstring(t.lanes[size_t(lane)][0])+L" / SLOW "+std::to_wstring(t.lanes[size_t(lane)][1]);
+        out+=uiFormat(L" · 레인 {0} FAST {1} / SLOW {2}",lane,t.lanes[size_t(lane)][0],t.lanes[size_t(lane)][1]);
     return out;
 }
 
@@ -231,15 +231,17 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
     }
     // Against the best before this play (known here) and the last play saved before it (asked of the file).
     std::wstring best;
-    if(previous&&previous->bestExScore){const int d=p.ex-*previous->bestExScore;best=L" · 최고 대비 EX "+std::wstring(d>=0?L"+":L"")+std::to_wstring(d);}
+    if(previous&&previous->bestExScore){const int d=p.ex-*previous->bestExScore;best=L" · "+uiFormat(L"최고 대비 EX {0}",(d>=0?L"+":L"")+std::to_wstring(d));}
     if(const auto timing=timingSummaryText();!timing.empty())best+=L" · "+timing;
-    gHistory.post([p=std::move(p),best,window=gWindow](bms::history::Store& store)mutable{
+    // The worker only fills texts in: the language belongs to this thread.
+    gHistory.post([p=std::move(p),best,against=uiText(L"이전 플레이 대비 EX {0} · BP {1}"),window=gWindow](bms::history::Store& store)mutable{
         if(!store.insert(p))return;
         const auto plays=store.chartPlays(p.chart,p.rule,3);
         std::wstring text;
         for(const auto& last:plays)if(last.id!=p.id&&!last.migrated){
             const int ex=p.ex-last.ex,miss=p.miss-last.miss;
-            text=L"이전 플레이 대비 EX "+std::wstring(ex>=0?L"+":L"")+std::to_wstring(ex)+L" · BP "+(miss>=0?L"+":L"")+std::to_wstring(miss);
+            const std::wstring values[]{(ex>=0?L"+":L"")+std::to_wstring(ex),(miss>=0?L"+":L"")+std::to_wstring(miss)};
+            text=uiInsert(against,values);
             break;
         }
         if(text.empty()&&best.empty())return;
@@ -252,9 +254,10 @@ void historyRecordPlay(const bms::Chart& chart,const std::optional<PlayRecord>& 
 void historyRequestChartText(size_t chartIndex, WPARAM windowRequest = 0) {
     if(chartIndex>=gCharts.size())return;
     const auto key=chartRecordId(gCharts[chartIndex]).key;
-    gHistory.post([key,rule=ruleSuffix(),chartIndex,windowRequest,window=gWindow](bms::history::Store& store){
+    const auto heading=uiText(windowRequest?L"":L"\n\n최근 플레이 (Ctrl+Shift+번호: 리플레이)"),none=uiText(windowRequest?L"기록 없음":L"\n(아직 없음)");
+    gHistory.post([key,rule=ruleSuffix(),chartIndex,windowRequest,heading,none,window=gWindow](bms::history::Store& store){
         const auto plays=store.chartPlays(key,rule,10);
-        std::wstring text=windowRequest?L"":L"\n\n최근 플레이 (Ctrl+Shift+번호: 리플레이)";
+        std::wstring text=heading;
         int n=0;
         for(const auto& p:plays){
             if(p.migrated)continue;
@@ -267,7 +270,7 @@ void historyRequestChartText(size_t chartIndex, WPARAM windowRequest = 0) {
             text+=std::to_wstring(++n)+L". "+date+L"  "+std::wstring(size_t(bar),L'■')+std::wstring(size_t(10-bar),L'□')+
                 L"  EX "+std::to_wstring(p.ex)+L"  BP "+std::to_wstring(p.miss)+(p.abandoned?L"  QUIT":L"")+(p.hasReplay?L"  ▶":L"");
         }
-        if(!n)text+=windowRequest?L"기록 없음":L"\n(아직 없음)";
+        if(!n)text+=none;
         auto* out=new std::wstring(std::move(text));
         if(!PostMessageW(window,windowRequest?WM_HISTORY_WINDOW_TEXT:WM_HISTORY_TEXT,
                          windowRequest?windowRequest:WPARAM(chartIndex)+1,LPARAM(out)))delete out;

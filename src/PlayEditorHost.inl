@@ -15,7 +15,8 @@ struct Editor {
         return buffer;
     }
     HWND control(int id,const wchar_t* type,const std::wstring& text,int x,int y,int w,int h,DWORD style=0) {
-        auto child=CreateWindowExW(0,type,text.c_str(),WS_CHILD|WS_VISIBLE|style,x,y,w,h,dialog,
+        const bool ours=type==std::wstring_view(L"STATIC")||type==std::wstring_view(L"BUTTON"); // not what the user typed
+        auto child=CreateWindowExW(0,type,(ours?uiText(text):text).c_str(),WS_CHILD|WS_VISIBLE|style,x,y,w,h,dialog,
             reinterpret_cast<HMENU>(INT_PTR(id)),GetModuleHandleW(nullptr),nullptr);
         SendMessageW(child,WM_SETFONT,reinterpret_cast<WPARAM>(gFont),TRUE);
         return child;
@@ -23,7 +24,7 @@ struct Editor {
     void button(int id,const wchar_t* text,int x,int y,int w) {
         control(id,L"BUTTON",text,x,y,w,32,WS_TABSTOP|BS_PUSHBUTTON);
     }
-    void warn(const wchar_t* text) const { MessageBoxW(dialog,text,L"Soluthm",MB_ICONINFORMATION); }
+    void warn(const wchar_t* text) const { uiMessageBox(dialog,text,L"Soluthm",MB_ICONINFORMATION); }
     void rules() {
         control(0,L"STATIC",L"FAST / SLOW 추가 표시 기준 (ms)",18,20,310,24);
         auto edit=control(threshold,L"EDIT",std::to_wstring(gTimingThresholdMs),330,18,70,26,WS_BORDER|WS_TABSTOP|ES_NUMBER);
@@ -31,17 +32,17 @@ struct Editor {
         control(0,L"STATIC",L"0은 추가 표시 끔. 1~500ms 이상이면 판정 범위 안에서도 표시합니다.\n표시 설정이 ‘없음’이면 항상 숨깁니다.",18,56,470,54);
         control(0,L"STATIC",L"리플레이 자동 저장 · 수동 슬롯의 기존 파일을 덮어씁니다.",18,122,470,26);
         for(int i=0;i<4;++i){
-            control(0,L"STATIC",L"슬롯 "+std::to_wstring(i+1),18,164+42*i,94,26);
+            control(0,L"STATIC",uiFormat(L"슬롯 {0}",i+1),18,164+42*i,94,26);
             auto combo=control(ruleBase+i,L"COMBOBOX",L"",114,160+42*i,350,250,CBS_DROPDOWNLIST|WS_TABSTOP);
             for(auto label:{L"끔",L"EX SCORE 갱신",L"클리어 램프 갱신",L"BP 감소",L"MAX COMBO 갱신",L"하나라도 갱신",L"항상"})
-                SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+                SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(uiText(label).c_str()));
             SendMessageW(combo,CB_SETCURSEL,gReplayRules[i],0);
         }
         button(IDOK,L"적용",256,338,100);
         button(IDCANCEL,L"취소",364,338,100);
     }
     std::wstring title(int i) const {
-        if(i<0||i>=int(gCharts.size()))return L"[누락된 채보]";
+        if(i<0||i>=int(gCharts.size()))return uiText(L"[누락된 채보]");
         const auto& c=gCharts[i];
         return L"["+c.playLevel+L"] "+c.title+L" "+c.subtitle+L" / "+c.artist+L"  "+c.path.filename().wstring();
     }
@@ -95,7 +96,7 @@ struct Editor {
         wchar_t data[4096]{};
         const auto length=GetPrivateProfileStringW(L"Courses",key.c_str(),L"",data,4096,file.c_str());
         if(writing){
-            if(length&&MessageBoxW(dialog,L"선택한 코스를 덮어쓸까요?",L"Soluthm",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+            if(length&&uiMessageBox(dialog,L"선택한 코스를 덮어쓸까요?",L"Soluthm",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
             // Store a single value, preserving Unicode names even in ANSI profile files.
             std::wstring line;
             for(wchar_t ch:draft.name){
@@ -159,7 +160,7 @@ void courseControls(Editor& ed) {
     ed.button(addStage,L"추가 →",606,408,100);
     ed.button(removeStage,L"제거",712,408,100);
     auto combo=ed.control(slots,L"COMBOBOX",L"",16,466,130,310,WS_TABSTOP|CBS_DROPDOWNLIST);
-    for(int i=1;i<=10;++i)SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>((L"코스 "+std::to_wstring(i)).c_str()));
+    for(int i=1;i<=10;++i)SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(uiFormat(L"코스 {0}",i).c_str()));
     SendMessageW(combo,CB_SETCURSEL,0,0);
     ed.button(load,L"불러오기",154,464,114);
     ed.button(save,L"저장",276,464,100);
@@ -173,7 +174,7 @@ INT_PTR CALLBACK dialogProc(HWND dialog,UINT msg,WPARAM w,LPARAM l) {
         auto& ed=*reinterpret_cast<Editor*>(l);
         ed.dialog=dialog;
         SetWindowLongPtrW(dialog,DWLP_USER,l);
-        SetWindowTextW(dialog,ed.course?L"커스텀 코스 제작":L"판정 · 리플레이 자동 저장");
+        SetWindowTextW(dialog,uiText(ed.course?L"커스텀 코스 제작":L"판정 · 리플레이 자동 저장").c_str());
         RECT r{0,0,ed.course?830:490,ed.course?514:390};
         AdjustWindowRect(&r,DWORD(GetWindowLongPtrW(dialog,GWL_STYLE)),FALSE);
         SetWindowPos(dialog,nullptr,0,0,r.right-r.left,r.bottom-r.top,SWP_NOMOVE|SWP_NOZORDER);

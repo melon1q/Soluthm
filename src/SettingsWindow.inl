@@ -119,7 +119,8 @@ HWND settingsControl(HWND parent, const wchar_t* type, const wchar_t* text, DWOR
     HWND owner = parent;
     const bool pageControl = gCreatingSettingsCategory >= 0;
     if (pageControl) { parent = gSettingsBody; y -= 96; }
-    HWND control = CreateWindowW(type, text, WS_CHILD | WS_VISIBLE | style, x, y, width, height,
+    const bool label = type == std::wstring_view(L"STATIC") || type == std::wstring_view(L"BUTTON"); // the rest holds values
+    HWND control = CreateWindowW(type, label ? uiText(text).c_str() : text, WS_CHILD | WS_VISIBLE | style, x, y, width, height,
         parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
     SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(gSmallFont), TRUE);
     SetWindowSubclass(control, settingsControlSubclass, 1, reinterpret_cast<DWORD_PTR>(owner));
@@ -130,16 +131,18 @@ HWND settingsControl(HWND parent, const wchar_t* type, const wchar_t* text, DWOR
     return control;
 }
 
-void updateJudgePositionLabel() {
-    if (!gJudgeValue) return;
-    const std::wstring label = gJudgeLineOffset == 0 ? L"기본 위치" :
-        (gJudgeLineOffset < 0 ? L"위로 " + std::to_wstring(-gJudgeLineOffset) : L"아래로 " + std::to_wstring(gJudgeLineOffset)) + L" px";
-    setText(gJudgeValue, label);
+LRESULT addSettingsOption(HWND combo, std::wstring_view text) {
+    return SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(uiText(text).c_str()));
 }
 
 std::wstring hudTextYOffsetLabel(int offset) {
-    if (offset == 0) return L"기본 위치";
-    return (offset < 0 ? L"위로 " + std::to_wstring(-offset) : L"아래로 " + std::to_wstring(offset)) + L" px";
+    if (offset == 0) return uiText(L"기본 위치");
+    return offset < 0 ? uiFormat(L"위로 {0} px", -offset) : uiFormat(L"아래로 {0} px", offset);
+}
+
+void updateJudgePositionLabel() {
+    if (!gJudgeValue) return;
+    setText(gJudgeValue, hudTextYOffsetLabel(gJudgeLineOffset));
 }
 
 #include "SettingsActions.inl"
@@ -157,6 +160,8 @@ void openRmlSettingsProbe() {
     if (!gRmlSettingsHost.open(gSettingsWindow, executableFolder() / L"Assets/UI/settings-probe.rml"))
         setBindingStatus(gRmlSettingsHost.error());
 }
+
+bool gBrowseTextsStale{}; // the language changed: the song list's own texts follow once the settings close
 
 LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
@@ -214,6 +219,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             const auto tableUrl = gRmlSettingsPage.value("table-url");
             const auto irServer = gRmlSettingsPage.value("ir-server"), irAlias = gRmlSettingsPage.value("ir-alias");
             savePlayerName(gRmlSettingsPage.value("player-name"));
+            gBrowseTextsStale = true;
             gRmlSettingsPage.close();
             gRmlSettingsPageActive = false;
             selectSettingsCategory(gSettingsCategory);
@@ -255,7 +261,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         fillPlayToolSettings(false); // the native fields date from when the window opened
         selectSettingsCategory(gSettingsCategory);
         if (IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
-        setBindingStatus(wParam ? L"기존 설정창을 사용합니다." : L"새 설정 화면에 오류가 있어 기존 설정으로 돌아왔습니다. " + error);
+        setBindingStatus(wParam ? L"기존 설정창을 사용합니다." : uiFormat(L"새 설정 화면에 오류가 있어 기존 설정으로 돌아왔습니다. {0}", uiText(error)));
         return 0;
     }
     case WM_GETMINMAXINFO: {
@@ -325,7 +331,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             const HWND combo = settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,id,x,y+26,250,160);
             for (int value : values) {
                 const auto name = label(value);
-                const auto index = SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name.c_str()));
+                const auto index = addSettingsOption(combo, name);
                 if (index < 0) continue;
                 SendMessageW(combo,CB_SETITEMDATA,index,value);
                 if (value == readSettingValue(id)) SendMessageW(combo,CB_SETCURSEL,index,0);
@@ -335,20 +341,20 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         heading(L"화면", 24, 96, 710);
         settingsControl(window, L"STATIC", L"프레임 목표", 0, 0, 24, 140, 250, 24);
         gFpsChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_FPS, 24, 166, 250, 220);
-        for (const wchar_t* label : frameRateLabels) SendMessageW(gFpsChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        for (const wchar_t* label : frameRateLabels) addSettingsOption(gFpsChoice, label);
         SendMessageW(gFpsChoice, CB_SETCURSEL, frameRateIndex(gTargetFps), 0);
         settingsControl(window, L"STATIC", L"화면 모드", 0, 0, 400, 140, 330, 24);
         gScreenModeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SCREEN_MODE, 400, 166, 330, 180);
-        for (const wchar_t* label : {L"전체화면", L"보더리스 창화면", L"창화면"}) SendMessageW(gScreenModeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        for (const wchar_t* label : {L"전체화면", L"보더리스 창화면", L"창화면"}) addSettingsOption(gScreenModeChoice, label);
         SendMessageW(gScreenModeChoice, CB_SETCURSEL, 2 - gScreenMode, 0);
         settingsControl(window, L"STATIC", L"해상도", 0, 0, 24, 220, 330, 24);
         gResolutionOptions = availableResolutions(gWindow);
         gResolutionChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_RESOLUTION, 24, 246, 330, 240);
-        std::wstring automaticResolution = L"자동 (창 기본 크기 / 모니터 " + std::to_wstring(gMonitorWidth) + L" × " + std::to_wstring(gMonitorHeight) + L")";
-        SendMessageW(gResolutionChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(automaticResolution.c_str()));
+        std::wstring automaticResolution = uiFormat(L"자동 (창 기본 크기 / 모니터 {0} × {1})", gMonitorWidth, gMonitorHeight);
+        addSettingsOption(gResolutionChoice, automaticResolution);
         for (const auto& resolution : gResolutionOptions) {
             const std::wstring label = std::to_wstring(resolution.width) + L" × " + std::to_wstring(resolution.height);
-            SendMessageW(gResolutionChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            addSettingsOption(gResolutionChoice, label);
         }
         int selectedResolution = 0;
         if (gResolutionConfigured) {
@@ -380,18 +386,18 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         const auto reflexCapability = latency::cachedReflexCapability();
         const bool reflexAvailable = reflexCapability.supported && gCompositionEnabled &&
             gCompositionPresenter.lowLatency().status(latency::Mode::Reflex) != latency::Status::SessionDisabled;
-        for (const wchar_t* name : {L"끔", L"NVIDIA Reflex"}) SendMessageW(gLowLatencyChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+        for (const wchar_t* name : {L"끔", L"NVIDIA Reflex"}) addSettingsOption(gLowLatencyChoice, name);
         SendMessageW(gLowLatencyChoice, CB_SETCURSEL, gReflexRequested ? 1 : 0, 0);
         EnableWindow(gLowLatencyChoice, reflexAvailable);
         settingsControl(window,L"STATIC",L"LR2 스킨 화면 비율",0,0,400,414,330,24);
         gLr2AspectChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_LR2_ASPECT,400,442,330,120);
         for(const auto* label:{L"비율 유지 (레터박스)",L"화면 채우기 (스트레치)"})
-            SendMessageW(gLr2AspectChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+            addSettingsOption(gLr2AspectChoice, label);
         SendMessageW(gLr2AspectChoice,CB_SETCURSEL,gLr2Stretch,0);
         settingsControl(window,L"STATIC",L"LR2 SD/HD 확대 필터",0,0,24,478,330,24);
         gLr2UpscaleChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_LR2_UPSCALE,24,504,330,120);
         for(const auto* label:lr2UpscaleLabels)
-            SendMessageW(gLr2UpscaleChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+            addSettingsOption(gLr2UpscaleChoice, label);
         SendMessageW(gLr2UpscaleChoice,CB_SETCURSEL,int(gLr2UpscaleFilter),0);
         performanceChoice(L"선곡 화면 절전 모드",ID_SELECT_POWER_SAVING,400,478,std::array{0,1},
                           [](int on) { return std::wstring(on ? L"켬" : L"끔"); });
@@ -406,28 +412,28 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gBgaDarknessChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_BGA_DARKNESS, 24, 220, 250, 330);
         for (int brightness = 0; brightness <= 100; brightness += 10) {
             const std::wstring label = brightness == 0 ? L"0% (BGA 끔)" : std::to_wstring(brightness) + L"%";
-            SendMessageW(gBgaDarknessChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            addSettingsOption(gBgaDarknessChoice, label);
         }
         SendMessageW(gBgaDarknessChoice, CB_SETCURSEL, gBgaBrightness / 10, 0);
         settingsControl(window, L"STATIC", L"BGA 영상 해상도 배율", 0, 0, 24, 262, 250, 24);
         const HWND bgaResolution = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
                                                    ID_BGA_VIDEO_RESOLUTION, 24, 288, 250, 140);
         for (const auto& [value, label] : bms::bgaVideoScaleOptions) {
-            const auto index = SendMessageW(bgaResolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+            const auto index = addSettingsOption(bgaResolution, label);
             if (value == gBgaVideoScalePercent) SendMessageW(bgaResolution, CB_SETCURSEL, index, 0);
         }
         settingsControl(window, L"STATIC", L"BGA 샤프닝 강도", 0, 0, 24, 330, 250, 24);
         const HWND bgaSharpening = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
                                                    ID_BGA_SHARPENING, 24, 356, 250, 140);
         for (const auto* label : bms::bgaSharpeningLabels)
-            SendMessageW(bgaSharpening, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+            addSettingsOption(bgaSharpening, label);
         SendMessageW(bgaSharpening, CB_SETCURSEL, gBgaSharpening, 0);
         performanceChoice(L"BGA 영상 FPS 제한",ID_BGA_VIDEO_FPS,24,385,bms::bgaVideoFpsOptions,fpsLabel);
         settingsControl(window, L"STATIC", L"노트 배속", 0, 0, 400, 194, 330, 24);
         gSpeedChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, ID_SPEED, 400, 220, 330, 300);
         for (int steps = 2; steps <= 40; ++steps) {
             const std::wstring label = number(steps / 4.0, 2) + L"x";
-            SendMessageW(gSpeedChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            addSettingsOption(gSpeedChoice, label);
         }
         SendMessageW(gSpeedChoice, CB_SETCURSEL, std::clamp(static_cast<int>(std::lround(gNoteSpeed * 4)) - 2, 0, 38), 0);
         settingsControl(window, L"STATIC", L"레인 커버", 0, 0, 400, 330, 330, 24);
@@ -455,22 +461,22 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         settingsControl(window, L"STATIC", L"그루브 게이지", 0, 0, 400, 522, 130, 24);
         gGrooveGaugeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_GROOVE_GAUGE, 400, 548, 130, 150);
         for (int mode = 0; mode < grooveGaugeModeCount; ++mode) // the combo index is the mode's value
-            SendMessageW(gGrooveGaugeChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(grooveGaugeModeName(static_cast<GrooveGaugeMode>(mode))));
+            addSettingsOption(gGrooveGaugeChoice, grooveGaugeModeName(static_cast<GrooveGaugeMode>(mode)));
         SendMessageW(gGrooveGaugeChoice, CB_SETCURSEL, static_cast<int>(gGrooveGaugeMode), 0);
         settingsControl(window, L"STATIC", L"NORMAL/EASY: 시작 20%, 종료 80% 이상\r\nHARD: 시작 100%, 게이지 0%에서 실패", 0, 0, 400, 580, 330, 38);
         settingsControl(window,L"STATIC",L"정확도 제한",0,0,400,630,300,24);
         gAccuracyLimitChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_ACCURACY_LIMIT,400,658,300,180);
-        for(const auto* label:accuracyLimitLabels)SendMessageW(gAccuracyLimitChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+        for(const auto* label:accuracyLimitLabels)addSettingsOption(gAccuracyLimitChoice, label);
         SendMessageW(gAccuracyLimitChoice,CB_SETCURSEL,static_cast<int>(gAccuracyLimit),0);
         settingsControl(window,L"STATIC",L"기준 미만 판정 시 자동 재시작",0,0,400,698,330,38);
         settingsControl(window,L"STATIC",L"FAST / SLOW 표시",0,0,24,630,300,24);
         gTimingHintChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_TIMING_HINT,24,658,300,180);
-        for(const auto* label:{L"PGREAT 미만",L"GREAT 미만",L"GOOD 미만",L"없음"})SendMessageW(gTimingHintChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+        for(const auto* label:{L"PGREAT 미만",L"GREAT 미만",L"GOOD 미만",L"없음"})addSettingsOption(gTimingHintChoice, label);
         SendMessageW(gTimingHintChoice,CB_SETCURSEL,gTimingHintCondition,0);
         gCreatingSettingsCategory=6;
         heading(L"키 배치", 24, 96, 710);
         auto keyMode=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,1299,24,132,300,160);
-        for(auto label:{L"5키",L"7키",L"9키",L"10키",L"14키",L"24키",L"4키",L"6키",L"8키"})SendMessageW(keyMode,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));SendMessageW(keyMode,CB_SETCURSEL,gBindingMode,0);
+        for(auto label:{L"5키",L"7키",L"9키",L"10키",L"14키",L"24키",L"4키",L"6키",L"8키"})addSettingsOption(keyMode, label);SendMessageW(keyMode,CB_SETCURSEL,gBindingMode,0);
         gBind = settingsControl(window, L"BUTTON", L"키 배치 변경", WS_TABSTOP | BS_PUSHBUTTON, ID_BIND, 24, 190, 160, 40);
         settingsControl(window, L"BUTTON", L"기본 키로 복원", WS_TABSTOP | BS_PUSHBUTTON, ID_RESET_KEYS, 208, 190, 160, 40);
         gHelp = settingsControl(window, L"BUTTON", L"사용법", WS_TABSTOP | BS_PUSHBUTTON, ID_HELP, 392, 190, 130, 40);
@@ -502,7 +508,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSoundBufferChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, ID_SOUND_BUFFER, 24, 446, 250, 210);
         for (int frames : SOUND_BUFFER_OPTIONS) {
             const std::wstring label = frames?std::to_wstring(frames):L"자동 (장치 권장값)";
-            SendMessageW(gSoundBufferChoice, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+            addSettingsOption(gSoundBufferChoice, label);
         }
         const auto bufferOption = std::find(SOUND_BUFFER_OPTIONS.begin(), SOUND_BUFFER_OPTIONS.end(), gSoundBufferFrames);
         SendMessageW(gSoundBufferChoice, CB_SETCURSEL, bufferOption - SOUND_BUFFER_OPTIONS.begin(), 0);
@@ -510,7 +516,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gAudioOutputModeChoice = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
             ID_AUDIO_OUTPUT_MODE, 340, 446, 380, 210);
         for(const auto& choice:outputChoices())
-            SendMessageW(gAudioOutputModeChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(choice.label.c_str()));
+            addSettingsOption(gAudioOutputModeChoice, choice.label);
         SendMessageW(gAudioOutputModeChoice, CB_SETCURSEL, audioOutputChoice(), 0);
         settingsControl(window, L"STATIC", L"독점 모드와 ASIO는 게임 중 지연 감소를 시도합니다. 사용할 수 없으면 공유 모드로 전환합니다.",
             0, 0, 340, 478, 380, 32);
@@ -530,7 +536,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         settingsControl(window, L"BUTTON", L"안내창 다시 보기", WS_TABSTOP | BS_PUSHBUTTON,
             ID_SHOW_WELCOME, 24, 174, 180, 32);
         auto themeChoice=settingsControl(window,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST,ID_WINDOW_THEME,220,174,180,122);
-        for(auto label:{L"다크 모드",L"라이트 모드"})SendMessageW(themeChoice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+        for(auto label:{L"다크 모드",L"라이트 모드"})addSettingsOption(themeChoice, label);
         SendMessageW(themeChoice,CB_SETCURSEL,gLightUi,0);
         heading(L"시스템 자원 사용량", 24, 520, 710);
         gResourceUsageChoice = settingsControl(window, L"BUTTON", L"시스템 자원 사용량 보기", WS_TABSTOP | BS_AUTOCHECKBOX,
@@ -547,7 +553,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gCpuLimitValue = settingsControl(window, L"STATIC", (std::to_wstring(gCpuLimitPercent) + L"%").c_str(), 0, 0, 650, 632, 70, 24);
         const uint64_t totalRam = gSystemResources.totalPhysicalMemoryBytes();
         const std::wstring ramLabel = totalRam == 0 ? L"메모리 사용 상한" :
-            L"메모리 사용 상한 (총 RAM " + number(static_cast<double>(totalRam) / (1024.0 * 1024.0 * 1024.0), 1) + L" GB)";
+            uiFormat(L"메모리 사용 상한 (총 RAM {0} GB)", number(static_cast<double>(totalRam) / (1024.0 * 1024.0 * 1024.0), 1));
         settingsControl(window, L"STATIC", ramLabel.c_str(), 0, 0, 24, 676, 600, 24);
         gMemoryLimitSlider = settingsControl(window, TRACKBAR_CLASSW, L"", WS_TABSTOP | TBS_AUTOTICKS | TBS_HORZ, ID_MEMORY_LIMIT, 24, 704, 560, 36);
         SendMessageW(gMemoryLimitSlider, TBM_SETRANGE, TRUE, MAKELPARAM(10, 100));
@@ -564,7 +570,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         auto summaryChoice = [&](const wchar_t* label, int id, int x, int y, int width, int count, int selection, const wchar_t* const* items) {
             settingsControl(window, L"STATIC", label, 0, 0, x, y, width, 24);
             HWND combo = settingsControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, id, x, y + 28, width, 220);
-            for (int i = 0; i < count; ++i) SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(items[i]));
+            for (int i = 0; i < count; ++i) addSettingsOption(combo, items[i]);
             SendMessageW(combo, CB_SETCURSEL, selection, 0);
             return combo;
         };
@@ -630,7 +636,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             fillRect(item->hDC, item->rcItem, (item->itemState & ODS_SELECTED) ? RGB(34, 57, 79) : uiBackground());
             RECT swatch{ item->rcItem.left + 8, item->rcItem.top + 4, item->rcItem.left + 66, item->rcItem.bottom - 4 };
             fillRect(item->hDC, swatch, color.color);
-            drawText(item->hDC, color.name, item->rcItem.left + 80, item->rcItem.top + 3,
+            drawText(item->hDC, uiText(color.name), item->rcItem.left + 80, item->rcItem.top + 3,
                 (item->itemState & ODS_SELECTED) ? RGB(248, 250, 252) : uiForeground(), gSmallFont);
             if (item->itemState & ODS_FOCUS) DrawFocusRect(item->hDC, &item->rcItem);
             return TRUE;
@@ -806,6 +812,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SetActiveWindow(gWindow);
         SetFocus(gWindow);
         PostMessageW(gWindow, WM_APPLY_SETTINGS, 0, 0);
+        if (std::exchange(gBrowseTextsStale, false) && !gPlaying && !gShowingResult && !gLoading) {
+            gRmlSongList.reset(); // even an empty list, whose rows do not change
+            rebuildSongRows(selectedGroupIndex());
+            setStatus(gLibraryIndexStatus);
+        }
         focusBrowseInput();
         InvalidateRect(gWindow, nullptr, FALSE);
         return 0;
@@ -826,7 +837,7 @@ void openSettings() {
         const int height = std::min(gRmlSettingsPageEnabled ? settingsHeight : nativeSettingsHeight, int(work.bottom - work.top));
         const int x = std::clamp(int((owner.left + owner.right - width) / 2), int(work.left), int(work.right) - width);
         const int y = std::clamp(int((owner.top + owner.bottom - height) / 2), int(work.top), int(work.bottom) - height);
-        settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", L"SETTINGS     Ctrl+F  검색 · 기본값 복원",
+        settings = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"BmsPlayerSettingsWindow", uiText(L"SETTINGS     Ctrl+F  검색 · 기본값 복원").c_str(),
             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_VSCROLL | WS_CLIPCHILDREN, x, y, width, height, gWindow, nullptr, GetModuleHandleW(nullptr), nullptr); }
     if (!settings) return;
 #ifdef BMS_ENABLE_SKIN_BINDINGS

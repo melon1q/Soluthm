@@ -25,6 +25,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     const auto cache=gNormalizePlay?gSettingsFile.parent_path():std::filesystem::path{};
     gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,scalePercent,sharpening,fpsLimit,branches=std::move(branches),loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        const auto partial=[](std::wstring_view reason){gPlaybackJob.partial+=(gPlaybackJob.partial.empty()?L"":L" · ")+std::wstring(reason);};
         try {
             auto begin=PlaybackLoadJob::Clock::now();
 #ifdef BMS_PERF_DIAGNOSTICS
@@ -65,7 +66,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(prepareVideo&&!gLoadCancelled){
                     gBgaVideos.start(width,height);
                     gBgaVideos.waitUntilPrepared(&gLoadCancelled);
-                    if(gBgaVideos.failures())gPlaybackJob.partial+=L"디코딩할 수 없는 BGA 영상 "+std::to_wstring(gBgaVideos.failures())+L"개 ";
+                    if(gBgaVideos.failures())partial(L"디코딩할 수 없는 BGA 영상 "+std::to_wstring(gBgaVideos.failures())+L"개");
                     if(!gLoadCancelled&&!gBgaVideos.declared()&&!chart->fallbackVideo.empty())
                         gVideoBga.open(chart->fallbackVideo,width,height,true,chart->videoFps,0,scalePercent,sharpening,fpsLimit);
                 }else gPlaybackJob.videoDeferred=gBgaVideos.declared()||!chart->fallbackVideo.empty();
@@ -77,14 +78,14 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
                 if(audio&&!cache.empty())loader->normalize(*chart,cache,&gLoadCancelled);
                 gPlaybackJob.audioMs=PlaybackLoadJob::elapsed(begin);
                 if(!audio&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"키음 준비에 실패했습니다.";
-                if(failures)gPlaybackJob.partial+=L"디코딩할 수 없는 음원 "+std::to_wstring(failures)+L"개 ";
+                if(failures)partial(L"디코딩할 수 없는 음원 "+std::to_wstring(failures)+L"개");
                 begin=PlaybackLoadJob::Clock::now();
                 if(audio&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!loader->preparePlaybackRate(bms::forcedOptions(*chart).rate*pitch.speed(),gPlaybackJob.error,&gLoadCancelled,pitch.transpose())&&gPlaybackJob.error.empty()&&!gLoadCancelled)gPlaybackJob.error=L"재생속도 준비에 실패했습니다.";
                 gPlaybackJob.rateMs=PlaybackLoadJob::elapsed(begin);
                 begin=PlaybackLoadJob::Clock::now();
                 gPlaybackJob.mediaStage=4;
                 if(prepareVideo&&gPlaybackJob.error.empty()&&!gLoadCancelled&&!chart->fallbackVideo.empty()){
-                    if(!gBgaVideos.declared()&&!gVideoBga.waitUntilPrepared(&gLoadCancelled))gPlaybackJob.partial+=L"시작 영상 준비 실패 ";
+                    if(!gBgaVideos.declared()&&!gVideoBga.waitUntilPrepared(&gLoadCancelled))partial(L"시작 영상 준비 실패");
                 }
                 gPlaybackJob.videoMs+=PlaybackLoadJob::elapsed(begin);
                 gPlaybackJob.pcmBytes=loader->decodedBytes();

@@ -119,16 +119,16 @@ std::wstring skinWide(const std::string& value) {
     return result;
 }
 std::wstring skinSummary() {
-    std::wstring summary=gSkinStatus;
+    std::wstring summary=uiText(gSkinStatus);
     if(const auto* m=gSkinApplication.manifest()) {
-        summary+=L"\n지원 화면: ";
+        summary+=L"\n"+uiText(L"지원 화면: ");
         for(const auto kind:m->supportedScreens) {
-            if(kind==soluthm::skin::ScreenKind::Select)summary+=L"곡 선택  ";
-            else if(kind==soluthm::skin::ScreenKind::Play)summary+=L"플레이  ";
-            else summary+=L"리절트  ";
+            if(kind==soluthm::skin::ScreenKind::Select)summary+=uiText(L"곡 선택")+L"  ";
+            else if(kind==soluthm::skin::ScreenKind::Play)summary+=uiText(L"플레이")+L"  ";
+            else summary+=uiText(L"리절트")+L"  ";
         }
     }
-    if(gSkinApplication.error())summary+=L"\n최근 스킨 오류: "+skinWide(gSkinApplication.error()->message);
+    if(gSkinApplication.error())summary+=L"\n"+uiFormat(L"최근 스킨 오류: {0}",uiText(skinWide(gSkinApplication.error()->message)));
     return summary;
 }
 bool saveSkinPathSetting(const wchar_t* key,const std::wstring& source) {

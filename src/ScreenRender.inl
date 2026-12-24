@@ -10,7 +10,7 @@ void drawBrowseScreen(HDC dc) {
 #endif
     gBrowseTextOverflow = false;
     drawBrowseBackground(dc);
-    drawText(dc, BROWSE_SHORTCUT_HINT, 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
+    drawText(dc, uiText(BROWSE_SHORTCUT_HINT), 24, gWindowHeight - 22, RGB(226, 232, 240), gSmallFont);
     const int rightPanel = gWindowWidth - gWindowWidth / 3;
     drawText(dc, gShowHiddenCharts ? L"HIDDEN FILES" : L"SONG LIST", rightPanel, 78, RGB(162, 213, 236), gSmallFont);
     const BrowsePanelLayout panel(gWindowWidth, gWindowHeight);
@@ -40,7 +40,7 @@ void drawBrowseScreen(HDC dc) {
             if (savedText) RestoreDC(dc, savedText);
             SelectObject(dc, previous);
         };
-        drawSongInfo(chart.genre.empty() ? L"장르 미표기" : chart.genre, panel.genreY, panel.titleY, RGB(168, 179, 193));
+        drawSongInfo(chart.genre.empty() ? uiText(L"장르 미표기") : chart.genre, panel.genreY, panel.titleY, RGB(168, 179, 193));
         RECT titleRect{24, panel.titleY, 24 + panel.width, panel.titleY + panel.titleHeight};
         const auto oldFont = SelectObject(dc, gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
         SetTextColor(dc, RGB(245, 248, 252)); SetBkMode(dc, TRANSPARENT);
@@ -56,14 +56,14 @@ void drawBrowseScreen(HDC dc) {
         DrawTextW(dc, title.c_str(), -1, &titleRect, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | (titleOverflow > 0 ? DT_LEFT : DT_CENTER));
         if (titleClip) RestoreDC(dc, titleClip);
         SelectObject(dc, oldFont);
-        drawSongInfo((chart.artist.empty()?std::wstring(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), panel.composerY, panel.bpmY, RGB(210, 220, 232));
+        drawSongInfo((chart.artist.empty()?uiText(L"작곡가 미표기"):chart.artist)+(chart.subartist.empty()?L"":L" / "+chart.subartist), panel.composerY, panel.bpmY, RGB(210, 220, 232));
         drawSongInfo(L"BPM  " + number(chart.initialBpm, 1), panel.bpmY, panel.levelY, RGB(210, 220, 232));
         const auto* group = groupIndex >= 0 && groupIndex < static_cast<int>(groups.size()) ?
             &groups[static_cast<size_t>(groupIndex)] : nullptr;
         drawBrowseDifficultyCarousel(dc, panel, group, chart);
         const auto* record = playRecordForChart(static_cast<size_t>(index));
         drawBrowsePlayRecord(dc, record, panel);
-    } else drawText(dc, L"곡을 선택하세요", 24, panel.titleY, RGB(245, 248, 252), gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
+    } else drawText(dc, uiText(L"곡을 선택하세요"), 24, panel.titleY, RGB(245, 248, 252), gBrowseSongTitleFont ? gBrowseSongTitleFont : gBrowseTitleFont);
     if (saved) RestoreDC(dc, saved);
     constexpr std::array<const wchar_t*, 4> judgementNames{L"BASIC", L"EASY", L"NORMAL", L"HARD"};
     const std::array<std::wstring, 3> values{number(gNoteSpeed, 2) + L"x", judgementNames[static_cast<size_t>(gJudgementProfile)], activeGaugeModeText()};
@@ -327,6 +327,6 @@ void drawPauseOverlay(HDC dc) {
     const int middle = client.bottom / 2;
     pauseText(L"AUDIO DEVICE LOST", {ui(24), middle - ui(80), client.right - ui(24), middle},
         gBrowseTitleFont ? gBrowseTitleFont : gResultTitleFont, RGB(245, 248, 252));
-    pauseText(L"아무 키: 이어서 재생     ESC: 중단", {ui(24), middle + ui(8), client.right - ui(24), middle + ui(48)},
+    pauseText(uiText(L"아무 키: 이어서 재생     ESC: 중단"), {ui(24), middle + ui(8), client.right - ui(24), middle + ui(48)},
         gFont, RGB(235, 240, 246));
 }

@@ -30,7 +30,7 @@ void tickDirectPlay(){
                 rebuildChartRecordKeys();buildSongGroups();rebuildSongRows(-1);
             }
             beginSelectedChart(false,gDirectAuto,{},index);
-        }catch(...){MessageBoxW(gWindow,L"채보를 해석하거나 재생할 수 없습니다.",file.c_str(),MB_ICONERROR);}
+        }catch(...){uiMessageBox(gWindow,L"채보를 해석하거나 재생할 수 없습니다.",file.c_str(),MB_ICONERROR);}
     }else if(gQueueRunning){
         if(gContinuous.empty()){gQueueRunning=false;return;}
         auto path=std::move(gContinuous.back());gContinuous.pop_back();

@@ -182,6 +182,7 @@ struct RmlSongListRenderer::Impl {
         context->SetDimensions({width, height});
     }
 
+    std::wstring emptyText;
     void render(const std::vector<SongListVisualRow>& newRows, double textSeconds, bool rebuild,
         float newTrackTop, float newGuideTop, int newRowHeight) {
         if (rebuild) {
@@ -220,7 +221,7 @@ struct RmlSongListRenderer::Impl {
                 markup += "</div>";
             }
             markup += "</div>";
-            if (newRows.empty()) markup = "<div class=\"empty\">표시할 곡이 없습니다.</div>";
+            if (newRows.empty()) markup = "<div class=\"empty\">" + escaped(emptyText) + "</div>";
             else markup += "<div id=\"selection-guide\"></div>";
             rowsElement->SetInnerRML(markup);
             for (const auto& source : bannerSources)
@@ -365,6 +366,7 @@ bool RmlSongListRenderer::paint(HDC dc, int width, int height, const std::vector
             impl_ = std::make_unique<Impl>();
             impl_->initialize();
         }
+        impl_->emptyText = emptyText;
         const bool resized = width != impl_->width || height != impl_->height;
         if (resized) impl_->resize(width, height);
         // song-list.rcss sizes are FHD design units (dp); density is the game window scale.

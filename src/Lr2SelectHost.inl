@@ -1142,7 +1142,7 @@ bool presentBeatorajaSelect(int width,int height) {
             for(std::size_t i=0;i<std::min<std::size_t>(10,charts.size());++i){
                 const auto* stage=charts[i]>=0&&static_cast<std::size_t>(charts[i])<gCharts.size()?&gCharts[charts[i]]:nullptr;
                 gBeatorajaSelectData.setBeatorajaSelectText(150+static_cast<int>(i),stage?
-                    (stage->subtitle.empty()?stage->title:stage->title+L" "+stage->subtitle):L"미보유 채보");
+                    (stage->subtitle.empty()?stage->title:stage->title+L" "+stage->subtitle):uiText(L"미보유 채보"));
             }
         }
     }
@@ -1524,7 +1524,7 @@ void applySongSearch(std::wstring word) {
     gBrowseSelections.fill(-1);
     gBrowseSelections[gShowHiddenCharts?1:0]=previous;
     rebuildSongRows(previous);
-    setStatus(!gQuery.error.empty()?gQuery.error:gSongSearch.empty()?std::wstring(L"검색 해제"):L"검색: "+gSongSearch);
+    setStatus(!gQuery.error.empty()?gQuery.error:gSongSearch.empty()?std::wstring(L"검색 해제"):uiFormat(L"검색: {0}",gSongSearch));
 }
 // Typing the search word: characters filter the list as they are typed, Backspace deletes, Enter keeps
 // the word and stops typing, Esc clears it. Keys do nothing else meanwhile (Enter does not start a song).
@@ -1600,8 +1600,8 @@ void showLr2Help(int topic) {
     }};
     if(topic<0||topic>=static_cast<int>(helps.size()))return;
     gLr2KeyDown={}; // Keys released while the box is up never reach the select screen.
-    MessageBoxW(gWindow,helps[static_cast<std::size_t>(topic)].text,
-        (std::wstring(L"도움말 · ")+helps[static_cast<std::size_t>(topic)].title).c_str(),MB_OK);
+    const auto& help=helps[static_cast<std::size_t>(topic)];
+    uiMessageBox(gWindow,help.text,uiFormat(L"도움말 · {0}",uiText(help.title)),MB_OK);
 }
 
 
@@ -1700,18 +1700,18 @@ void pressBeatorajaSelectButton(int id,bool forward) {
         postSetting(ID_DP_OPTION,(current+(forward?1:choices-1))%choices);
         break;
     }
-    case 301:if(saveBeatorajaExtraTool(L"ExpandJudge",!gExpandJudge)){gExpandJudge=!gExpandJudge;setStatus(gExpandJudge?L"EXPAND JUDGE ON (기록되지 않음)":L"EXPAND JUDGE OFF");}break;
+    case 301:if(saveBeatorajaExtraTool(L"ExpandJudge",!gExpandJudge)){gExpandJudge=!gExpandJudge;setStatus(gExpandJudge?L"EXPAND JUDGE ON"+uiText(L" (기록되지 않음)"):L"EXPAND JUDGE OFF");}break;
     case 303:if(saveBeatorajaExtraTool(L"JudgeArea",!gJudgeArea)){gJudgeArea=!gJudgeArea;setStatus(gJudgeArea?L"JUDGE AREA ON":L"JUDGE AREA OFF");}break;
     case 350:{
         const int next=(gExtraNoteDepth+(forward?1:bms::extraNoteMaxDepth))%(bms::extraNoteMaxDepth+1);
-        if(saveBeatorajaExtraTool(L"ExtraNote",next)){gExtraNoteDepth=next;setStatus(next?L"EX NOTE ADD LEVEL "+std::to_wstring(next)+L" (기록되지 않음)":L"EX NOTE OFF");}
+        if(saveBeatorajaExtraTool(L"ExtraNote",next)){gExtraNoteDepth=next;setStatus(next?L"EX NOTE ADD LEVEL "+std::to_wstring(next)+uiText(L" (기록되지 않음)"):L"EX NOTE OFF");}
         break;
     }
     case 353:{
-        constexpr const wchar_t* names[]{L"OFF",L"REMOVE LN (기록되지 않음)",L"ADD LN",L"ADD CN (기록되지 않음)",L"ADD HCN (기록되지 않음)",L"ADD ALL (기록되지 않음)"};
+        constexpr const wchar_t* names[]{L"OFF",L"REMOVE LN",L"ADD LN",L"ADD CN",L"ADD HCN",L"ADD ALL"};
         static_assert(std::size(names)==bms::extraLongNoteCount);
         const int next=(gExtraLongNote+(forward?1:bms::extraLongNoteCount-1))%bms::extraLongNoteCount;
-        if(saveBeatorajaExtraTool(L"ExtraLongNote",next)){gExtraLongNote=next;setStatus(std::wstring(L"EX LONG NOTE ")+names[next]);}
+        if(saveBeatorajaExtraTool(L"ExtraLongNote",next)){gExtraLongNote=next;setStatus(std::wstring(L"EX LONG NOTE ")+names[next]+uiText(next&&next!=2?L" (기록되지 않음)":L""));}
         break;
     }
     case 304:toggleBeatorajaPlayTool(L"Legacy",!gLegacy);setStatus(gLegacy?L"LEGACY NOTE ON":L"LEGACY NOTE OFF");break;
