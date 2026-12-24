@@ -83,7 +83,9 @@ void playback(){
     gGrooveGaugeMode=GrooveGaugeMode::Normal;gGrooveGauge.configure(2,GrooveGaugeMode::Normal);
     showTimingJudgement(TimingJudgement::Poor);require(!gAccuracyRestartPending,"disabled accuracy limit restarted");
     gAccuracyLimit=AccuracyLimit::BelowPGreat;gPractice={};gPractice.enabled=true;gPractice.startSeconds=2;gPractice.endSeconds=6;
-    restartPlayback();require(gPlayhead==2&&gAudio.positionSeconds()>=2,"practice restart lost selected start");
+    // Practice plays from one second before the section it judges.
+    restartPlayback();require(gPlayhead==1&&gAudio.positionSeconds()>=1&&gAudio.positionSeconds()<2,"practice restart lost its lead-in before the selected start");
+    require(gAudio.startAt(1.5,error),"practice lead-in transport seek failed");
     updatePlaybackFrame();require(!gAccuracyRestartPending&&gHit[0]&&gResultScore.value()==0,"notes before practice range triggered auto restart");
     gPractice.enabled=false;gAccuracyLimit=AccuracyLimit::None;
     gAudio.stop();gPlaying=false;
