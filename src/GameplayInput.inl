@@ -237,7 +237,7 @@ HANDLE controllerPollWaitHandle() {
 void restartControllerPolling() {
     if (!gWindow) return;
     KillTimer(gWindow, ID_CONTROLLER_POLL);
-    if (!gController.config.enabled) {
+    if (!gController.listening()) {
         gControllerPollTimer.stop();
     } else if (!gControllerPollTimer.arm(gControllerPollingRate)) {
         SetTimer(gWindow, ID_CONTROLLER_POLL, 1000 / gControllerPollingRate, nullptr);
@@ -246,7 +246,7 @@ void restartControllerPolling() {
 
 void pollControllerInput() {
     if(gControllerConfiguring)return;
-    const bool wasEnabled=gController.config.enabled;
+    const bool wasListening=gController.listening();
     const bool active=controllerOwnerActive()&&!gSettingsWindow&&!gCapturingBindings;
     gController.poll(active,[&](const bms::controller::State& state){
         feedController(state);
@@ -276,10 +276,7 @@ void pollControllerInput() {
         }
         if(state.menuPressed&&active&&gPlaying&&gPaused)resumePlayback();
     });
-    if(wasEnabled&&!gController.config.enabled){
-        WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
-        restartControllerPolling();
-    }
+    if(wasListening&&!gController.listening())restartControllerPolling(); // until WM_DEVICECHANGE
 }
 void openControllerSettings() {
     if(gCapturingBindings)cancelKeyBindingCapture();

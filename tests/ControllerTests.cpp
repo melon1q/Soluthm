@@ -64,17 +64,19 @@ void native(const std::filesystem::path& folder){
     require(!device.config.enabled&&device.config.keys[0]==23&&IsWindowEnabled(owner),"cancel restores state and owner");
     saveDialog=true;SettingsDialog save(device,owner,ini);require(save.show(owner),"dialog save");KillTimer(nullptr,timer);
     restored.load(ini);require(restored.config.enabled==device.config.enabled&&restored.config.keys[0]==41,"dialog persisted mappings");
-    // A nonexistent saved GUID must turn off even if unrelated controllers exist.
+    // A nonexistent saved GUID must rest, with the setting kept, even if unrelated controllers exist.
     device.config.enabled=true;device.deviceId=L"{00000000-0000-0000-0000-000000000000}";
-    require(device.disableIfUnavailable()&&!device.config.enabled,"missing registered controller stayed enabled");
-    require(!device.disableIfUnavailable(),"disabled controller repeated availability transition");
-    require(device.save(ini),"auto-disabled controller save failed");restored.load(ini);
-    require(!restored.config.enabled&&restored.config.keys[0]==41,"auto-disable lost persistence/mappings");
+    require(device.listening()&&device.restIfUnavailable()&&!device.listening()&&device.config.enabled,"missing registered controller lost the setting");
+    require(!device.restIfUnavailable(),"resting controller repeated the transition");
+    require(device.save(ini),"resting controller save failed");restored.load(ini);
+    require(restored.config.enabled&&restored.config.keys[0]==41,"a missing controller turned the saved setting off");
     device.config.enabled=true;device.reconnect(owner);int releases=0;
     const auto missing=device.poll(true,[&](const State& state){++releases;require(std::none_of(state.lanes.begin(),state.lanes.end(),[](bool held){return held;}),"missing device retained a pressed lane");});
-    require(!missing.connected&&!device.config.enabled&&releases==1,"poll did not disable missing device and release inputs");
+    require(!missing.connected&&device.config.enabled&&!device.listening()&&releases==1,"poll did not rest a missing device and release inputs");
+    require(device.wake()&&device.listening()&&!device.wake(),"a device change did not resume the search");
+    device.poll(true,[](const State&){});require(!device.listening()&&device.config.enabled,"a search without the device did not rest again");
     Device uninitialized;uninitialized.config.enabled=true;
-    require(uninitialized.disableIfUnavailable()&&!uninitialized.config.enabled,"uninitialized controller stayed enabled");
+    require(uninitialized.restIfUnavailable()&&!uninitialized.listening(),"uninitialized controller kept searching");
     device.config.enabled=false;require(!device.poll(false,[](const State&){}).connected,"disabled device safe");
     device.reconnect(nullptr);DestroyWindow(owner);DeleteFileW(ini.c_str());
 }

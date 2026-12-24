@@ -38,7 +38,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         loadDisplaySettings();
         irSignIn();
         gController.initialize(window);gController.load(gSettingsFile.wstring());
-        if(gController.disableIfUnavailable())WritePrivateProfileStringW(L"Controller",L"Enabled",L"0",gSettingsFile.c_str());
+        gController.restIfUnavailable();
         restartControllerPolling();
         if (gCpuPerformanceMode && !applyCpuPerformanceMode()) gCpuPerformanceMode = false;
         gControlBrush = CreateSolidBrush(RGB(16, 20, 28));
@@ -517,6 +517,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_DEVICECHANGE:
+        // Sent several times while a device is set up; look for the controller once it has settled.
+        if(gController.config.enabled&&!gController.listening())SetTimer(window,ID_CONTROLLER_RETURN,500,nullptr);
+        break;
     case WM_TIMER:
         if (wParam == ID_RECORD_SCREENSHOT_TIMER) {
             KillTimer(window, ID_RECORD_SCREENSHOT_TIMER);
@@ -547,6 +551,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         if (wParam == ID_DROP_IMPORT_NOTICE) { finishDropImport(window); return 0; }
         if(wParam==ID_CONTROLLER_POLL){pollControllerInput();return 0;}
+        if(wParam==ID_CONTROLLER_RETURN){
+            KillTimer(window,ID_CONTROLLER_RETURN);
+            if(gController.wake())restartControllerPolling();
+            return 0;
+        }
         if(wParam==ID_RESULT_SOUND) {
             KillTimer(window,ID_RESULT_SOUND);
             if(gShowingResult&&gPendingResultSound!=bms::SystemSound::Count)triggerSystemSound(gPendingResultSound);

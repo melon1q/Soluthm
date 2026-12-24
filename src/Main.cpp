@@ -1283,7 +1283,7 @@ constexpr int ID_SHOW_WELCOME=1319;
 constexpr int ID_SETTINGS_SEARCH=1495;
 std::map<int,int> gSettingsAtOpen;
 void searchSettings();
-constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510;
+constexpr UINT_PTR ID_CONTROLLER_POLL=0xB510, ID_CONTROLLER_RETURN=0xB51F;
 int gControllerPollingRate = bms::controller::defaultPollingRate;
 void restartControllerPolling();
 std::array<LongNoteHold, bms::maxLanes> gHolds{};
