@@ -43,6 +43,7 @@ LAMPS = [("NO PLAY", (92, 106, 136)), ("FAILED", (176, 66, 72)), ("ASSIST EASY",
          ("LIGHT ASSIST", (198, 132, 236)), ("EASY", (116, 220, 128)), ("NORMAL", (98, 168, 255)),
          ("HARD", (255, 112, 82)), ("EX HARD", (255, 206, 84)), ("FULL COMBO", (122, 238, 250)),
          ("PERFECT", (255, 178, 236)), ("MAX", (255, 255, 255))]
+BLINKING_LAMPS = {"FULL COMBO", "PERFECT", "MAX"}
 RANKS = [("AAA", (255, 214, 110)), ("AA", (226, 234, 248)), ("A", (255, 166, 64)), ("B", (120, 226, 140)),
          ("C", (104, 176, 255)), ("D", (206, 132, 255)), ("E", (255, 104, 108)), ("F", (132, 150, 184))]
 JUDGES = [("PGREAT", (134, 232, 255)), ("GREAT", (255, 206, 84)), ("GOOD", (120, 226, 140)), ("BAD", (150, 140, 255)), ("POOR", (255, 104, 108))]
@@ -583,8 +584,17 @@ def song_list(sk):
         sk.define("text", f"title-{name}", size=30, align=0, overflow=2)
     order = ["song", "new", "song", "new", "folder", "folder", "table", "course", "gone", "song", "table"]
     texts = [{"id": f"title-{n}", "dst": [{"x": 94, "y": 13, "w": 676, "h": 31, **dict(zip("rgb", tones[n]))}]} for n in order]
-    lamps = [{"id": -111, "dst": [{"x": 0, "y": 0, "w": 10, "h": bh - 10, **dict(zip("rgb", color)), "a": 110 if i == 0 else 255}]}
-             for i, (_name, color) in enumerate(LAMPS)]
+    lamps = []
+    for name, color in LAMPS:
+        frame = {"x": 0, "y": 0, "w": 10, "h": bh - 10, **dict(zip("rgb", color)),
+                 "a": 110 if name == "NO PLAY" else 255}
+        lamp = {"id": -111, "dst": [frame]}
+        if name in BLINKING_LAMPS:
+            frame["time"] = 0
+            lamp["loop"] = 0
+            lamp["dst"].extend([{"time": 380, "a": 255}, {"time": 500, "a": 64},
+                                {"time": 880, "a": 64}, {"time": 1000, "a": 255}])
+        lamps.append(lamp)
     levels = []
     strip = sk.atlas.add(("digits", MD, 10), digit_strip(*MD, 10))
     for i, color in enumerate(DIFFICULTY):
