@@ -126,10 +126,12 @@ int runPlayerLoop(bool welcomePending) {
         gSelectionAudio.tickDecision();
         pollAudioDevice();
         gLatencyInputPump = latencyFrame;
+        bool handled = false;
         {HUD_SCOPE_IF(InputPump,latencyFrame);
         // Bound message processing so continuous input cannot starve a due frame.
         for (int processed = 0; processed < 64 && !(welcomePending && !gStartupSplash) &&
             PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++processed) {
+            handled = true;
             if (message.message == WM_QUIT) { running = false; break; }
             if (gSelectPowerSaving && !gPlaying && !gShowingResult && !gLoading) {
                 if (message.message == WM_MOUSEMOVE || message.message == WM_NCMOUSEMOVE) {
@@ -250,6 +252,7 @@ int runPlayerLoop(bool welcomePending) {
             controller && WaitForSingleObject(controller, 0) == WAIT_OBJECT_0) {
             if (!gControllerPollTimer.arm(gControllerPollingRate)) restartControllerPolling();
             pollControllerInput();
+            handled = true;
         }
         tickControls();
         syncSongMemoWindow();
@@ -286,6 +289,7 @@ int runPlayerLoop(bool welcomePending) {
         if (!gPlaying || gPaused) latencyControl.endFrame();
         if (gOutputWakeReady) {
             gOutputWakeReady = false;
+            handled = true;
             // A due simulation/Reflex frame will paint the freshest state and
             // consume the reserved permit itself. Never invoke SDK Sleep twice.
             if (!latencyFrame && (gPaused || !gFramePacer.due())) retryPendingGpuOutput();
@@ -317,6 +321,8 @@ int runPlayerLoop(bool welcomePending) {
             gSelectionAudio.stopMusic();if(!gBrowseMediaKey.empty())stopBrowseMedia();
         }
         if (!(gLoading && gLoadResult.playback) && !gShowingResult) gTransitionClockActive = false; // re-read the monitor next time
+        // While a play frame is awaited by polling, a turn that found nothing to do was part of the wait.
+        if (frameprof::on() && gPlaying && !handled && !latencyFrame && !gFramePacer.due()) turn->abandon();
         turn.reset();
         if (gPlaying && gPaused) {
             frameprof::recorder.suspend();
@@ -397,7 +403,7 @@ int runPlayerLoop(bool welcomePending) {
             frameprof::loopWait.begin(output || rejected ? frameprof::Wait::Output :
                 hasFrameDrivenBrowseWork ? frameprof::Wait::Limiter : frameprof::Wait::Idle);
             const DWORD waitResult = MsgWaitForMultipleObjectsEx(count, handles.data(), waitMs, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-            if (output || rejected) frameprof::loopWait.end();
+            if (output || rejected || !hasFrameDrivenBrowseWork) frameprof::loopWait.end();
             if (output && waitResult == WAIT_OBJECT_0 && gCompositionPresenter.acceptPresentationWake(output)) {
                 InvalidateRect(gWindow, nullptr, FALSE);
                 UpdateWindow(gWindow);

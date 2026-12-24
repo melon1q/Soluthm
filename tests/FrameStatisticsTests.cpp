@@ -30,6 +30,10 @@ static void profiler(){
     frame(true);frame(true);
     std::vector<float> scratch;const auto summary=summarize(recorder,30,scratch);
     check(summary.rows==2&&summary.interval.samples==1,"states with different switches are not averaged together");
+    recorder.setOff(Feature::Text,false);
+    {const Scope wait(Wait::Limiter);Scope poll(Stage::Logic);Sleep(2);poll.abandon();}
+    frame(true);const Row& polled=recorder.row(recorder.size()-1);
+    check(polled.totals.self[slot(Stage::Logic)]==0,"an abandoned turn is no work");
     recorder.stop();check(draws(Content::Text)&&recorder.size()==0,"closing turns everything back on");
     std::vector<float> values;for(int i=1;i<=200;++i)values.push_back(float(i));
     const auto spread=distribution(values);

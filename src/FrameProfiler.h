@@ -137,6 +137,12 @@ public:
         if (root || !parent || parent->wait) totals.cpu += static_cast<float>(work);
     }
 
+    // Forgets the innermost scope: its time stays with whatever is open around it.
+    void abandon(int depth) noexcept {
+        if (depth < 0 || !collecting || depth_ != static_cast<unsigned>(depth) + 1) return;
+        if (const Open& open = open_[--depth_]; !open.wait) --nested_[open.id];
+    }
+
     // A frame attempt: everything from the state update (play) or WM_PAINT to its end. Nested ones join the first.
     void beginFrame() noexcept {
         if (frame_++) return;
@@ -303,6 +309,7 @@ template<class Kind> class [[nodiscard]] Scope {
 public:
     explicit Scope(Kind kind, bool wanted = true) noexcept { if (on() && wanted) [[unlikely]] depth_ = recorder.enter(kind); }
     ~Scope() { if (depth_ >= 0) recorder.leave(depth_); }
+    void abandon() noexcept { if (depth_ >= 0) recorder.abandon(depth_); depth_ = -1; }
     Scope(const Scope&) = delete;
     Scope& operator=(const Scope&) = delete;
 };
