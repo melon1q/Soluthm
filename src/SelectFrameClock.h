@@ -45,10 +45,15 @@ public:
     int fps() const noexcept { return idleFps_ ? std::min(fps_, idleFps_) : fps_; } // the effective frame rate
     Clock::duration period() const noexcept { return period_; }
     bool due(Clock::time_point now) const noexcept { return now >= next_; }
+    // True while the player loop draws on this clock. A modal loop (message box, menu) stops it without a word.
+    bool running(Clock::time_point now) const noexcept {
+        return next_ != Clock::time_point{} && now - next_ < std::chrono::milliseconds(100);
+    }
     // Schedule the next frame one period after the previous deadline; after a stall, from now.
     void advance(Clock::time_point now) noexcept {
         next_ = next_ == Clock::time_point{} || now - next_ > period_ ? now + period_ : next_ + period_;
     }
+    Clock::duration remaining(Clock::time_point now) const noexcept { return std::max(next_ - now, Clock::duration::zero()); }
     // Whole milliseconds to wait for the next frame (rounded down, so a frame is never late by a tick).
     unsigned waitMilliseconds(Clock::time_point now) const noexcept {
         if (now >= next_) return 0;

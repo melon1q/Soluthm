@@ -489,7 +489,10 @@ int main(int argc, char** argv) {
             clock.setFps(120);
             const auto start=SelectFrameClock::Clock::now();
             require(clock.fps()==120&&clock.due(start)&&clock.waitMilliseconds(start)==0,"first select frame is due at once");
+            require(!clock.running(start)&&clock.remaining(start)==0ns,"a clock that never ticked is not running");
             clock.advance(start);
+            require(clock.remaining(start)==clock.period()&&clock.remaining(start+1s)==0ns,"select frame wait is exact");
+            require(clock.running(start)&&clock.running(start+clock.period())&&!clock.running(start+1s),"a modal loop stops the select clock");
             require(!clock.due(start)&&clock.waitMilliseconds(start)==8&&clock.due(start+clock.period()),"120 FPS select period");
             clock.advance(start+clock.period());
             require(!clock.due(start+clock.period())&&clock.due(start+2*clock.period()),"select frames keep a fixed grid");

@@ -1397,6 +1397,7 @@ void updateSelection();
 void updateBrowseMedia();
 void stopBrowseMedia(bool deferPreviewStop = false);
 bool songListMoving();
+bool selectSceneAnimating(); // PlayerLoop.inl
 std::filesystem::path executableFolder();
 void openSettings();
 void syncTopMenuBar();

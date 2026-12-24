@@ -754,8 +754,6 @@ void closeFrameProfiler() {
     frameprof::recorder.stop();
 }
 
-bool selectSceneAnimating(); // PlayerLoop.inl
-
 // Tells the recorder which screen the coming frame belongs to.
 void noteProfiledScreen() {
     if (!frameprof::on()) return;

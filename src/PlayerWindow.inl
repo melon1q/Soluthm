@@ -559,9 +559,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if (wParam == ID_SKIN_ANIMATION) {
-            // The select clock owns idle animation redraws. Other screens keep this timer.
-            if (!gPlaying && (!gSelectFrameClock.idle() || gLoading || gShowingResult))
-                InvalidateRect(window, nullptr, FALSE);
+            // While the select clock redraws the select screen, this timer would add frames beyond the select FPS.
+            // Other screens, and the select screen behind a modal window, keep it.
+            const bool clocked = !gLoading && !gShowingResult && selectSceneAnimating() &&
+                gSelectFrameClock.running(SelectFrameClock::Clock::now());
+            if (!gPlaying && !clocked) InvalidateRect(window, nullptr, FALSE);
             return 0;
         }
         if(wParam==ID_LR2_SELECT_FADE) {

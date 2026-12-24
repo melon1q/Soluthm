@@ -55,6 +55,23 @@ bool selectSceneAnimating() {
         ;
 }
 
+// Wakes the loop for the next select frame. A message wait counts whole milliseconds, so without this timer the
+// loop polls through the last one. Null where Windows has no high-resolution timer.
+class SelectFrameTimer {
+public:
+    SelectFrameTimer() : timer_(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) {}
+    ~SelectFrameTimer() { if (timer_) CloseHandle(timer_); }
+    SelectFrameTimer(const SelectFrameTimer&) = delete;
+    SelectFrameTimer& operator=(const SelectFrameTimer&) = delete;
+    HANDLE arm(SelectFrameClock::Clock::duration remaining) {
+        LARGE_INTEGER due{};
+        due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(remaining).count() / 100;
+        return timer_ && due.QuadPart < 0 && SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE) ? timer_ : nullptr;
+    }
+private:
+    HANDLE timer_{};
+};
+
 // ID_SKIN_ANIMATION redraws this screen: a result, or a select screen that only the play skin animates.
 bool skinTimerAnimating() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -86,6 +103,7 @@ void advanceSetup(){
 }
 int runPlayerLoop(bool welcomePending) {
     const auto endpointWatcher=AudioEngine::watchDefaultEndpoint();
+    SelectFrameTimer selectTimer;
     MSG message{};
     bool running = true;
     std::optional<POINT> lastPointerPosition;
@@ -357,7 +375,9 @@ int runPlayerLoop(bool welcomePending) {
                  (!gSettingsWindow && gSongIndexWorker.hasPending()));
             const bool previewPolling = browsing && gSongPreviewEnabled;
             const bool hasPeriodicBrowseWork = hasFrameDrivenBrowseWork || browseWorkerPending || previewPolling;
-            DWORD waitMs = hasFrameDrivenBrowseWork ? gSelectFrameClock.waitMilliseconds(SelectFrameClock::Clock::now()) :
+            const auto waitFrom = SelectFrameClock::Clock::now();
+            const HANDLE frameTimer = hasFrameDrivenBrowseWork ? selectTimer.arm(gSelectFrameClock.remaining(waitFrom)) : nullptr;
+            DWORD waitMs = frameTimer ? INFINITE : hasFrameDrivenBrowseWork ? gSelectFrameClock.waitMilliseconds(waitFrom) :
                 gShowResourceUsage ? 500 : INFINITE;
             if (idleFps && !waitMs && !gSelectFrameClock.due(SelectFrameClock::Clock::now())) waitMs = 1;
             if (previewPolling) waitMs = std::min<DWORD>(waitMs, idleFps ? 33 : 16);
@@ -367,10 +387,11 @@ int runPlayerLoop(bool welcomePending) {
             const bool rejected = selectSkinOnScreen() && gCompositionPresenter.presentationRejected();
             if (rejected) waitMs = std::min<DWORD>(waitMs, 1);
             const HANDLE output = pendingSelectOutputHandle();
-            std::array<HANDLE, 2> handles{};
+            std::array<HANDLE, 3> handles{};
             DWORD count = 0;
-            if (output) handles[count++] = output;
+            if (output) handles[count++] = output; // first: the result below is compared with it
             if (const HANDLE controller = controllerPollWaitHandle()) handles[count++] = controller;
+            if (frameTimer) handles[count++] = frameTimer;
             // With nothing due to move, the gap until the next picture is not a slow frame.
             if (frameprof::on() && !hasFrameDrivenBrowseWork && !skinTimerAnimating()) frameprof::recorder.suspend();
             frameprof::loopWait.begin(output || rejected ? frameprof::Wait::Output :
