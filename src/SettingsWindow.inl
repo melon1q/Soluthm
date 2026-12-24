@@ -220,6 +220,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             const auto irServer = gRmlSettingsPage.value("ir-server"), irAlias = gRmlSettingsPage.value("ir-alias");
             savePlayerName(gRmlSettingsPage.value("player-name"));
             gBrowseTextsStale = true;
+            settingsLanguageChoice = static_cast<SettingsLanguage>(lParam);
+            SetWindowTextW(window, uiText(L"SETTINGS     Ctrl+F  검색 · 기본값 복원").c_str());
             gRmlSettingsPage.close();
             gRmlSettingsPageActive = false;
             selectSettingsCategory(gSettingsCategory);
@@ -402,7 +404,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         performanceChoice(L"선곡 화면 절전 모드",ID_SELECT_POWER_SAVING,400,478,std::array{0,1},
                           [](int on) { return std::wstring(on ? L"켬" : L"끔"); });
         performanceChoice(L"절전 모드 작동 대기 시간",ID_SELECT_POWER_DELAY,24,542,SelectFrameClock::powerSavingDelays,
-                          [](int seconds) { return std::to_wstring(seconds)+L"초"; });
+                          [](int seconds) { return std::to_wstring(seconds)+uiText(L"초"); });
         performanceChoice(L"절전 모드 FPS 제한",ID_SELECT_POWER_FPS,400,542,SelectFrameClock::powerSavingRates,fpsLabel);
         performanceChoice(L"상단 메뉴바",ID_TOP_MENU_BAR,24,606,std::array{0,1,2},
                           [](int mode) { return std::wstring(mode == 1 ? L"고정" : mode == 2 ? L"숨기기" : L"자동 숨김"); });
@@ -768,7 +770,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(window, &ps);
-        drawText(dc, L"설정", 24, 18, uiForeground(), gFont);
+        drawText(dc, uiText(L"설정"), 24, 18, uiForeground(), gFont);
         EndPaint(window, &ps);
         return 0;
     }
@@ -812,7 +814,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         SetActiveWindow(gWindow);
         SetFocus(gWindow);
         PostMessageW(gWindow, WM_APPLY_SETTINGS, 0, 0);
-        if (std::exchange(gBrowseTextsStale, false) && !gPlaying && !gShowingResult && !gLoading) {
+        if (!gPlaying && !gShowingResult && !gLoading && std::exchange(gBrowseTextsStale, false)) {
             gRmlSongList.reset(); // even an empty list, whose rows do not change
             rebuildSongRows(selectedGroupIndex());
             setStatus(gLibraryIndexStatus);

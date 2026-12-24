@@ -109,7 +109,7 @@ struct Window {
                 for (const auto& problem : problems) {
                     if (found.size() >= maxRows) { truncated = true; break; }
                     found.push_back({file.path, L"[" + chartUiText(labels[static_cast<int>(problem.severity)]) + L"] " +
-                        file.title + L" — " + problem.detail + L"  |  " + file.path.wstring()});
+                        file.title + L" — " + (problem.severity == Severity::MissingResource ? problem.detail : uiParts(problem.detail, L" / ")) + L"  |  " + file.path.wstring()});
                 }
             }
             const auto now = std::chrono::steady_clock::now();

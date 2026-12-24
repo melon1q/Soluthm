@@ -470,6 +470,7 @@ std::wstring uiText(std::wstring_view korean) {
     for (const auto& pattern : uiPatterns) {
         std::vector<std::wstring> values;
         if (!uiMatch(korean, pattern.korean, values)) continue;
+        if (pattern.korean.starts_with(L"{0}행") && !std::all_of(values[0].begin(), values[0].end(), iswdigit)) continue; // a title
         for (auto& value : values) value = uiText(value);
         return uiInsert(effectiveSettingsLanguage() == SettingsLanguage::Japanese ? pattern.japanese : pattern.english, values);
     }

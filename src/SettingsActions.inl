@@ -374,7 +374,7 @@ void refreshSettingControls(int id) {
     case ID_LANE_TRANSPARENCY: display = gLaneTransparencyValue; break;
     case ID_MEMORY_LIMIT:
         setText(gMemoryLimitValue, std::to_wstring(value) + L"% (" + number(double(gSystemResources.totalPhysicalMemoryBytes()) * value / (100.0 * 1024 * 1024 * 1024), 1) + L" GB)"); break;
-    case ID_LANE_COVER: setText(gLaneCoverValue, value ? std::to_wstring(value) + L"%" : L"없음"); break;
+    case ID_LANE_COVER: setText(gLaneCoverValue, value ? std::to_wstring(value) + L"%" : uiText(L"없음")); break;
     case ID_JUDGE_POSITION: updateJudgePositionLabel(); break;
     case ID_COMBO_TEXT_Y: setText(gComboTextYValue, hudTextYOffsetLabel(value)); break;
     case ID_JUDGEMENT_TEXT_Y: setText(gJudgementTextYValue, hudTextYOffsetLabel(value)); break;

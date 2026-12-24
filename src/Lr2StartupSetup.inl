@@ -46,7 +46,7 @@ LRESULT CALLBACK lr2StartupWindowProc(HWND window,UINT message,WPARAM wParam,LPA
         SetTextColor(dc,RGB(245,245,245));
         const int margin=MulDiv(20,dpi,96);
         RECT notice{margin,area.bottom*3/10,area.right-margin,area.bottom};
-        DrawTextW(dc,lr2SetupMessage,-1,&notice,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
+        DrawTextW(dc,uiText(lr2SetupMessage).c_str(),-1,&notice,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
         SelectObject(dc,linkFont);
         SetTextColor(dc,RGB(115,190,255));
         RECT link{margin,area.bottom*13/20,area.right-margin,area.bottom};
