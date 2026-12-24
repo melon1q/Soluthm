@@ -2,6 +2,8 @@
 
 작성일: 2026-12-24. 생성기: `tools/GenerateMeridianSkin.py`, 결과: `Assets/Skins/Meridian/`.
 
+다른 Meridian 화면 제작에 적용할 공통 디자인 기준은 [Meridian 디자인 스타일 가이드](meridian_style.md)를 참조한다.
+
 아케이드 리듬 게임의 선곡 화면 구성(왼쪽 곡 정보, 오른쪽 곡 목록, 아래쪽 옵션 바)을 따른 독자 디자인 스킨이다. beatoraja JSON 형식이며 Lua는 쓰지 않는다. **지금은 선곡 화면(type 5)만 있다.** 나머지 화면은 각 슬롯에 지정된 스킨을 그대로 쓴다.
 
 인터페이스 그림은 생성기가 그리고, 구워 넣은 영문 라벨은 `Assets/Fonts`의 Oxanium·Michroma(OFL)를 쓴다. 곡명·메모처럼 한글·일본어가 나올 수 있는 글자는 시스템 글꼴로 그린다.
