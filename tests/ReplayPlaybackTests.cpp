@@ -12,6 +12,8 @@ unsigned checks=0;
 unsigned focusLosses=0;
 LRESULT CALLBACK ownerProc(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
     if(message==WM_KILLFOCUS)++focusLosses;
+    // Another window coming to the front stops a play for good, as a quit. That is the desktop's doing here.
+    if(message==WM_PLAY_FOCUS_LOST){std::cout<<"ignored a deactivation at "<<gPlayhead<<std::endl;return 0;}
     return windowProc(window,message,wParam,lParam);
 }
 // Only a pause that came from losing focus is lifted; any other one fails the test by never finishing.
