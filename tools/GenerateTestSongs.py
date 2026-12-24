@@ -87,6 +87,7 @@ def judge_timing():
             objects.append((measure, "14", "03030303"))
         elif measure > 24:
             objects += [(measure, "11", "03000000"), (measure, "14", "00030003"), (measure, "19", "00000300")]
+    objects.append((27, "01", "03"))  # keeps the song going past the last note's miss window
     write_chart(folder / "judge_timing.bms", headers, objects)
 
 
