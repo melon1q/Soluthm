@@ -36,6 +36,10 @@ bool drawPreparingSkin(HDC);
 bool skinCoversLegacySlots(int left,int top,int right,int bottom);
 bool skinDrawsKeyGuides(int gearMode);
 bool skinGearForMode(int gearMode);
+#else
+// Builds without skins (several tests) have no result skin and no skin arguments.
+constexpr bool beatorajaResultSkinActive() { return false; }
+constexpr bool gLr2CommandLine = false;
 #endif
 #include "BmsParser.h"
 #include "GameplayModePolicy.h"

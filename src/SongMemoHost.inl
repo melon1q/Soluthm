@@ -103,6 +103,7 @@ void keepSongMemoDraft() {
     if (gSongMemoDrafts.size() > songMemoDraftLimit) gSongMemoDrafts.erase(gSongMemoDrafts.begin());
 }
 
+#ifdef BMS_ENABLE_SKIN_BINDINGS
 // For skins: the newest memo of the song at this row, and how many it has. Looked up again only when the row's
 // chart or the store changes, and the file is read once here (not again every frame when it cannot be read).
 void captureSongMemoSkinData(soluthm::skin::SkinDataProvider& provider, int index) {
@@ -134,6 +135,7 @@ void captureSongMemoSkinData(soluthm::skin::SkinDataProvider& provider, int inde
     provider.set(BindingId::SelectHasMemo, count != 0);
     provider.set(BindingId::SelectMemoCount, static_cast<std::int64_t>(count));
 }
+#endif
 
 // A song is all of its charts, so any difficulty under the cursor shows the same memos.
 void showSongMemoSong(int index) {

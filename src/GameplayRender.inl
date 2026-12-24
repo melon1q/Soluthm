@@ -44,7 +44,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     int top=PLAYFIELD_TOP;
     std::array<int,bms::maxLanes> beatorajaNoteHeight{};
     int normalJudgeY=judgementLineY(canvasHeight);
-    int beatorajaBaseJudgeY=normalJudgeY; // the skin's own judge line before LIFT
+    [[maybe_unused]] int beatorajaBaseJudgeY=normalJudgeY; // the skin's own judge line before LIFT
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const auto lr2Lanes=gGpuFrame&&gLr2PlayScene&&!gLr2GpuFailed?
         gLr2PlayScene->playLanes(canvasWidth,canvasHeight):std::nullopt;
