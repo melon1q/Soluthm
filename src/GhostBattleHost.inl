@@ -37,7 +37,7 @@ bool judgeReplaySilently(const bms::Chart& chart,const std::shared_ptr<const bms
     if(begin)begin();
     runReplayUntil(chart,std::numeric_limits<double>::infinity(),false,observe);
 
-    const bool same=gResultScore.exScore()==replay->exScore&&gResultScore.judgementCounts()==replay->judgements&&
+    const bool same=gResultScore.exScore()==replay->exScore&&gResultScore.matchesRecorded(replay->judgements)&&
         static_cast<int>(gFeedback.maxCombo())==replay->maxCombo&&gResultScore.missCount()==replay->missCount;
 
     gPlaying=false;gPaused=false;

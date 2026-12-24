@@ -57,6 +57,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         if (gLr2PlayScene || lr2SlotActive(gLr2ResultFile)) ++(early ? gLr2Play.fastCount : gLr2Play.slowCount);
 #endif
         showTimingJudgement(TimingJudgement::Bad, 2);
+        if (gPlaying && !gAccuracyRestartPending) scoreMissedChargeTail(notes[index]); // its hold never starts
         if (!gPlaying || gAccuracyRestartPending || gFailureEndingStarted) return;
     }
     const int nearest=automatic ? (static_cast<size_t>(autoNote)<gHit.size()&&!gHit[static_cast<size_t>(autoNote)]?autoNote:-1)

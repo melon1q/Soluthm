@@ -85,9 +85,12 @@ std::vector<Action> script(const bms::Chart& chart) {
     constexpr double offsets[]{0.0,0.011,-0.024,0.0,0.062,-0.093,0.15};
     std::vector<Action> actions;
     std::array<double,16> freeAt{};
+    // The last charge note is never pressed, so its tail is missed with it.
+    std::size_t skipped=chart.notes.size();
+    for(std::size_t i=0;i<chart.notes.size();++i)if(chart.notes[i].longNote()&&chart.notes[i].mode==bms::LongNoteMode::CN)skipped=i;
     for(std::size_t i=0;i<chart.notes.size();++i) {
         const auto& note=chart.notes[i];
-        if(i%9==4)continue; // Missed.
+        if(i%9==4||i==skipped)continue; // Missed.
         const double press=std::max(note.timeSeconds+offsets[i%7],freeAt[note.lane]+0.004);
         double release=note.longNote()?note.timeSeconds+note.lengthSeconds+(i%2?-0.33:0.021):press+0.04;
         release=std::max(release,press+0.01);
@@ -239,6 +242,15 @@ void faceGhost(const std::filesystem::path& path,const std::shared_ptr<const bms
     require(bombed,name+": the ghost lit no bomb");
     gGhostTimeline.seek(-1); // a restart goes back to the start
     require(gGhostTimeline.state().side.score.exScore()==0&&gGhostTimeline.noteShown(0),name+": the ghost did not rewind");
+    // A replay from before missed charge tails counted as POOR still faces the player.
+    const int tails=last.side.score.missedTails();
+    require(name!="cn-srandom-pause"||tails==1,name+": the missed charge tail was not counted");
+    if(tails>0){
+        auto legacy=std::make_shared<bms::ReplayData>(*replay);
+        legacy->judgements[4]-=tails;
+        require(prepare(legacy),name+": a replay with the older POOR count was refused");
+    }
+    std::cout<<name<<": "<<tails<<" missed tails"<<std::endl;
     auto wrong=std::make_shared<bms::ReplayData>(*replay);
     ++wrong->exScore;
     require(!prepare(wrong)&&!gReplayNotice.empty()&&gGhostTimeline.empty(),name+": a ghost that did not reproduce was accepted");

@@ -16,7 +16,7 @@ inline void configurePlaybackGauge(GrooveGauge& gauge,const Chart& chart,GrooveG
 
 // Charge-note tails are separate gauge units. When their head expires without
 // input, the compatibility profile also receives the tail's POOR; LN remains
-// a single unit. The caller keeps score and judgement handling unchanged.
+// a single unit. Only the gauge: scoreMissedChargeTail() counts the tail in the score.
 inline bool applyMissedChargeTail(GrooveGauge& gauge,const Note& note) {
     if(!gauge.compatibilityActive() || !note.longNote() || note.mode==LongNoteMode::LN)return false;
     gauge.apply(TimingJudgement::Poor);

@@ -45,6 +45,16 @@ int main() {
         require(score.value() == 333'333, "partial score should retain cumulative fractions");
         score.apply(TimingJudgement::PGreat); score.apply(TimingJudgement::PGreat);
         require(score.value() == 1'000'000, "rounding lost final perfect points");
+        // Two charge notes (four judgements), one missed at its head: both of its ends are POOR.
+        score.reset(4); score.apply(TimingJudgement::PGreat); score.apply(TimingJudgement::PGreat); score.apply(TimingJudgement::Poor);
+        const int headOnlyBp = score.missCount(), headOnlyEx = score.exScore();
+        score.missTail();
+        require(score.judgementCounts() == std::array<int, 5>{2, 0, 0, 0, 2} && score.missCount() == headOnlyBp && score.exScore() == headOnlyEx,
+            "a missed tail must add one POOR and leave BP and EX alone");
+        require(score.matchesRecorded({2, 0, 0, 0, 2}) && score.matchesRecorded({2, 0, 0, 0, 1}) &&
+            !score.matchesRecorded({2, 0, 0, 0, 0}) && !score.matchesRecorded({1, 0, 0, 0, 2}), "recorded counts comparison");
+        score.missTail(); require(score.missedTails() == 1, "a tail was counted past the chart's notes");
+        score.reset(4); require(score.missedTails() == 0, "reset kept missed tails");
         for (const auto& [perfects, greats, expectedRank] : {
             std::tuple{95, 0, L"S"}, {90, 0, L"AAA"}, {0, 100, L"AA"},
             {70, 0, L"A"}, {60, 0, L"B"}, {50, 0, L"C"}, {49, 0, L"F"}}) {

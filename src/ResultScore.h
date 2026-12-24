@@ -13,11 +13,12 @@ class ResultScore {
     int64_t totalUnits_{}, processedUnits_{}, earnedWeight_{}, exHalfUnits_{};
     std::array<int64_t, 5> judgementUnits_{}; // Indexed by TimingJudgement.
     std::array<int, 2> emptyPoors_{}; // early, late
+    int missedTails_{};
 public:
     // Every note has two units. Ordinary notes earn both at the head;
     // long notes split them equally between head and release.
     void reset(int totalNotes) {
-        score_ = 0; processedUnits_ = earnedWeight_ = exHalfUnits_ = 0; judgementUnits_.fill(0); emptyPoors_.fill(0);
+        score_ = 0; processedUnits_ = earnedWeight_ = exHalfUnits_ = 0; judgementUnits_.fill(0); emptyPoors_.fill(0); missedTails_ = 0;
         totalUnits_ = static_cast<int64_t>(std::max(0, totalNotes)) * 2;
     }
     void apply(TimingJudgement judgement, int units = 2) {
@@ -36,6 +37,16 @@ public:
         earnedWeight_ += acceptedUnits * accuracy;
         // Round only the cumulative display value, keeping fractional awards.
         score_ = static_cast<int>(earnedWeight_ * maximumScore_ / (totalUnits_ * 100));
+    }
+    // The tail of a charge note whose head was missed: one POOR more. BP is the same, as it counts unjudged notes.
+    void missTail() { if (processedUnits_ < totalUnits_) { apply(TimingJudgement::Poor); ++missedTails_; } }
+    int missedTails() const { return missedTails_; }
+    // Whether counts are this play's. Replays saved before missTail() left those tails out of POOR.
+    bool matchesRecorded(std::array<int, 5> counts) const {
+        const auto own = judgementCounts();
+        if (counts == own) return true;
+        counts[4] += missedTails_;
+        return counts == own;
     }
     // An empty POOR (a press near a note that hits nothing) judges no note: it only counts, and joins BP.
     void addEmptyPoor(bool early) { auto& count = emptyPoors_[early ? 0 : 1]; if (count < INT32_MAX / 2) ++count; }

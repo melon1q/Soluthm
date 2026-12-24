@@ -2255,6 +2255,19 @@ void showTimingJudgement(TimingJudgement judgement, int scoreUnits = 2) {
     if (gPlaying && !gAccuracyRestartPending && !gNoInputBenchmark && gGrooveGauge.depleted()) finishPlayback();
 }
 
+// The tail of a CN / HCN whose head was missed can no longer be played: it counts as a POOR of its own, without
+// another judgement on screen. The gauge has its own rule (applyMissedChargeTail).
+void scoreMissedChargeTail(const bms::Note& note) {
+    if (gShowingResult || !note.longNote() || note.mode == bms::LongNoteMode::LN) return;
+    gResultScore.missTail();
+    if(gPlayAnalysis)gPlayAnalysis->judge(gJudgedLane,static_cast<int>(TimingJudgement::Poor),2);
+    gBattleTally.judge(gJudgedSide,TimingJudgement::Poor,2);
+    countBeatorajaBucket(gBeatorajaJudgeBuckets,gPlayhead,static_cast<std::size_t>(TimingJudgement::Poor));
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if(gLr2PlayScene||lr2SlotActive(gLr2ResultFile))gLr2Play.counts[static_cast<std::size_t>(TimingJudgement::Poor)]+=2;
+#endif
+}
+
 // A replay saved before empty POOR existed plays back without it.
 bool playUsesEmptyPoor() { return !gReplay || gReplay->emptyPoor; }
 

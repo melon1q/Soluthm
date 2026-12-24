@@ -54,6 +54,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
             lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
             showTimingJudgement(TimingJudgement::Poor,2);
             if(!gPlaying||gAccuracyRestartPending)return true;
+            scoreMissedChargeTail(notes[i]);
             if(bms::applyMissedChargeTail(gGrooveGauge,notes[i]) && gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return true;}
         }
     }
