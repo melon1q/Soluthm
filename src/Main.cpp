@@ -4722,8 +4722,9 @@ void retryPendingGpuOutput() {
             if (gCompositionPresenter.submittedFrames() != submittedBefore) notePresentSubmitted(true);
             if (!gCompositionPresenter.presentationDeferred()) KillTimer(gWindow, ID_PAUSE_PRESENT_RETRY);
         }
-    } else if (gPaused || gTargetFps == vsyncFps) {
-        // VSync may have skipped painting entirely while the output was busy.
+    } else if (gPaused || gTargetFps == vsyncFps || (gFramePacer.vblankAligned() && !gFramePacer.pollBeforeDeadline())) {
+        // The last update skipped painting because the output was busy. A cap at the refresh rate would lose
+        // every other frame if it waited for its next update. One that is about to run paints a newer state itself.
         InvalidateRect(gWindow, nullptr, FALSE); UpdateWindow(gWindow);
     }
 }
