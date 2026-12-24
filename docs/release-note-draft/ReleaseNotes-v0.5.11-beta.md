@@ -47,7 +47,6 @@ Since v0.5.10.1-beta: a new default skin called Meridian, two test songs for che
 - **After updating, screens that used the previous bundled beatoraja skin, or were never set, switch to the new defaults once.** Other skins you chose stay. To go back, press **F12** and choose `[beatoraja] Soluthm Default …` for each screen.
 - F7 no longer does anything on the select screen. F7 to F10 still change the speed during a replay.
 - The test song folder is added to your library once. If you remove it in the song library settings, it is not added again.
-- Meridian has been checked by build, skin loading and off-screen rendering, **not yet by hand in the game**. Please report problems.
 
 ## Install and update
 
@@ -56,8 +55,8 @@ Since v0.5.10.1-beta: a new default skin called Meridian, two test songs for che
 SHA-256:
 
 ```
-<hash>  SoluthmSetup-0.5.11-beta.exe
-<hash>  Soluthm-0.5.11-beta.zip
+3a6d9128bda1e6afe115070d7e119dfd50cb13ca9a5d1ae1e72e4e0b7062561b  SoluthmSetup-0.5.11-beta.exe
+46624f1748bb370bcf7c158ddad442618b36c273dc7d58d71b6bda2d937875e9  Soluthm-0.5.11-beta.zip
 ```
 
 ---
@@ -111,7 +110,6 @@ v0.5.10.1-beta 이후 새 기본 스킨 Meridian, 소리와 판정을 확인하�
 - **업데이트하면 이전 동봉 beatoraja 스킨을 쓰던 화면과 스킨을 정한 적이 없는 화면이 새 기본 스킨으로 한 번 바뀝니다.** 직접 고른 다른 스킨은 유지됩니다. 되돌리려면 **F12**에서 화면별로 `[beatoraja] Soluthm Default …`를 고르세요.
 - 선곡 화면의 F7은 이제 아무 동작도 하지 않습니다. 리플레이 중 F7~F10 배속은 그대로입니다.
 - 테스트 곡 폴더는 라이브러리에 한 번만 등록됩니다. 곡 라이브러리 설정에서 해제하면 다시 추가되지 않습니다.
-- Meridian은 빌드, 스킨 로딩, 화면 밖 렌더링으로 확인했고, **게임에서 직접 확인하지는 않았습니다.** 문제가 있으면 알려 주세요.
 
 ## 설치 및 업데이트
 
@@ -120,8 +118,8 @@ v0.5.10.1-beta 이후 새 기본 스킨 Meridian, 소리와 판정을 확인하�
 SHA-256:
 
 ```
-<해시>  SoluthmSetup-0.5.11-beta.exe
-<해시>  Soluthm-0.5.11-beta.zip
+3a6d9128bda1e6afe115070d7e119dfd50cb13ca9a5d1ae1e72e4e0b7062561b  SoluthmSetup-0.5.11-beta.exe
+46624f1748bb370bcf7c158ddad442618b36c273dc7d58d71b6bda2d937875e9  Soluthm-0.5.11-beta.zip
 ```
 
 **Full Changelog**: https://github.com/melon1q/Soluthm/compare/v0.5.10.1-beta...v0.5.11-beta
