@@ -1,11 +1,11 @@
-"""Generates "Soluthm Meridian", an arcade-style beatoraja JSON skin (1920x1080). Music select only so far.
+"""Generates "Soluthm Meridian", an arcade-style beatoraja JSON skin (1920x1080).
 
 The UI graphics are drawn here; the baked Latin labels use the bundled Oxanium and Michroma fonts (OFL).
 The background photo is supplied separately as Assets/Skins/Meridian/img/nyc.jpg. Run from the repository root:
 
     python -I tools/GenerateMeridianSkin.py
 
-It regenerates select.json, img/bg.png and img/parts.png.
+It regenerates select.json, play7.json and their generated images.
 
 Beyond plain beatoraja the skin uses
   - BMZ extensions (docs/BMZ-Skin-Extensions.md): arrange 344/345, key filter 19250, today's statistics
@@ -290,8 +290,8 @@ class Skin:
             cells.append(self.picture(f"{ident}-{i}", part))
         return self.define("imageset", ident, ref=ref, images=cells)
 
-    def save(self, path):
-        self.atlas.save(IMG / "parts.png")
+    def save(self, path, atlas_name="parts.png"):
+        self.atlas.save(IMG / atlas_name)
         path.write_text(json.dumps(self.d, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
@@ -760,9 +760,203 @@ def build_select():
     sk.save(OUT / "select.json")
 
 
+def build_play7():
+    sk = Skin(0, "Soluthm Meridian 7KEY")
+    sk.d.update(close=700, fadeout=700)
+    sk.d["source"] = [{"id": 1, "path": "img/play7-parts.png"}]
+
+    def picture(ident, img):
+        return sk.picture(ident, sk.atlas.add(ident, img))
+
+    def frame(ident, x, y, w, h, top=(28, 28, 28), bottom=PLATE, corner=14):
+        sk.place(picture(ident, plate(w, h, top, bottom, EDGE, corner)), x, y, w, h)
+
+    # A low-contrast technical surface. The photo belongs to song selection only.
+    back = Image.new("RGBA", (W, H), INK + (255,))
+    draw = ImageDraw.Draw(back)
+    for x in range(-H, W, 96):
+        draw.line((x, H, x + H, 0), fill=(12, 12, 12, 255), width=1)
+    # The background uses its own native-size source instead of the UI atlas.
+    back.convert("RGB").save(IMG / "play7-bg.png", optimize=True)
+    sk.d["source"].append({"id": 0, "path": "img/play7-bg.png"})
+    sk.define("image", "play-background", src=0, x=0, y=0, w=W, h=H)
+    sk.place("play-background", 0, 0, W, H)
+    sk.fill(0, 0, W, 67, INK)
+    sk.fill(0, 67, W, 1, EDGE)
+    sk.words("MERIDIAN", 40, 15, 26, TEXT, face="Michroma-Regular")
+    sk.words("7KEY PLAY", 278, 24, 18, DIM)
+    sk.text(790, 15, 770, 34, TEXT, ref=12)
+    sk.words("BPM", 1640, 23, 15, DIM)
+    sk.number(160, 1710, 13, LG, 3, TEXT, align=1)
+
+    field_x, field_top, judge_y = 84, 85, 870
+    scratch_w = 114
+    lanes = []
+    x = field_x + scratch_w
+    for i in range(7):
+        width = 74 if i % 2 == 0 else 62
+        lanes.append((i + 1, x, width, "white" if i % 2 == 0 else "blue"))
+        x += width
+    lanes.append((0, field_x, scratch_w, "scratch"))
+    field_w = x - field_x
+    ordered = sorted(lanes, key=lambda lane: lane[1])
+
+    # The field remains almost black, with clean, uninterrupted lane boundaries.
+    frame("field-shell", field_x - 20, field_top - 9, field_w + 40, 971,
+          (31, 31, 31), INK, 18)
+    sk.fill(field_x, field_top, field_w, judge_y - field_top, INK)
+    colors = {"white": WHITE, "blue": BLUE, "scratch": RED}
+    for _, lx, width, kind in ordered:
+        sk.fill(lx, field_top, width, judge_y - field_top,
+                (12, 12, 12) if kind == "blue" else (5, 5, 5))
+        sk.fill(lx + width - 1, field_top, 1, judge_y - field_top, EDGE)
+    sk.fill(field_x - 12, field_top + 10, 3, judge_y - field_top - 20, EDGE)
+    sk.fill(field_x + field_w + 9, field_top + 10, 3, judge_y - field_top - 20, EDGE)
+
+    # Note textures have a strong silhouette, with the same hue throughout LN states.
+    note_images = {}
+    note_w, note_h = 72, 20
+    for kind, color in colors.items():
+        sprites = []
+        for label, factor in (("tap", 1.0), ("start", .9), ("end", .9)):
+            shade = mix(INK, color, factor)
+            art = plate(note_w, note_h, shade, mix(shade, INK, .24), color, 3)
+            sprites.append(picture(f"note-{kind}-{label}", art))
+        for label, factor in (("body", .43), ("active", .9)):
+            art = Image.new("RGBA", (note_w, 16), mix(INK, color, factor) + (255,))
+            d = ImageDraw.Draw(art)
+            for edge in (0, note_w - 2):
+                d.rectangle((edge, 0, edge + 1, 15), fill=color + (255,))
+            sprites.append(picture(f"note-{kind}-{label}", art))
+        note_images[kind] = sprites
+    mine_art = plate(note_w, note_h, (70, 20, 20), INK, RED, 3)
+    mine_draw = ImageDraw.Draw(mine_art)
+    for mx in range(10, note_w - 8, 12):
+        mine_draw.line((mx, 15, mx + 8, 5), fill=RED + (255,), width=2)
+    mine = picture("note-mine", mine_art)
+    measure = picture("measure", Image.new("RGBA", (4, 4), WHITE + (255,)))
+    sk.d["note"] = {
+        "id": "notes",
+        **{key: [note_images[lane[3]][i] for lane in lanes]
+           for i, key in enumerate(("note", "lnstart", "lnend", "lnbody", "lnbodyActive"))},
+        "mine": [mine] * len(lanes), "size": [note_h] * len(lanes),
+        "group": [{"id": measure, "dst": [{"x": field_x, "y": H - judge_y - 2,
+                   "w": field_w, "h": 2, "a": 90}]}],
+        "dst": [{"x": lx, "y": H - judge_y, "w": width, "h": judge_y - field_top}
+                for _, lx, width, _ in lanes],
+    }
+    sk.d["destination"].append({"id": "notes"})
+
+    sk.fill(field_x, judge_y, field_w, 4, RED)
+    # Restrained key beams and a small geometric hit flash.
+    beam = Image.new("RGBA", (8, 192))
+    for y in range(192):
+        ImageDraw.Draw(beam).line((0, y, 7, y), fill=WHITE + (round(150 * (y / 191) ** 2),))
+    beam_id = picture("beam", beam)
+    flash = Image.new("RGBA", (80, 80))
+    ImageDraw.Draw(flash).polygon(((40, 3), (77, 40), (40, 77), (3, 40)),
+                                  outline=WHITE + (255,), width=3)
+    flash_id = picture("hit-flash", flash)
+    key_top, key_h = judge_y + 9, 83
+    for number, lx, width, kind in ordered:
+        color = colors[kind]
+        key_color = mix(INK, color, .73 if kind == "white" else .4)
+        key = picture(f"key-{number}", plate(width - 4, key_h, key_color,
+                                             mix(key_color, INK, .42), EDGE, 6))
+        press = picture(f"key-active-{number}", plate(width - 4, key_h, color,
+                                                       mix(color, INK, .25), WHITE, 6))
+        sk.place(key, lx + 2, key_top, width - 4, key_h)
+        sk.place(press, lx + 2, key_top, width - 4, key_h, timer=100 + number)
+        sk.words("SCR" if number == 0 else str(number), lx + width / 2,
+                 key_top + 54, 14, INK if kind == "white" else TEXT, align="c")
+        sk.place(beam_id, lx, judge_y - 192, width, 192, color, timer=100 + number)
+        sk.place(flash_id, lx + width / 2 - 40, judge_y - 40, 80, 80, color,
+                 timer=50 + number, frames=[{"time": 180, "a": 0}])
+        sk.place(flash_id, lx + width / 2 - 30, judge_y - 30, 60, 60, color,
+                 timer=70 + number)
+
+    # Standard beatoraja judgement and combo objects, with original Meridian lettering.
+    cx = field_x + field_w / 2
+    judge_w, judge_h = 280, 54
+    images, numbers = [], []
+    for i, (name, color) in enumerate(JUDGES + [("MISS", DIM)]):
+        art = plate(judge_w, judge_h, INK, PLATE, EDGE, 8, alpha=235)
+        art.alpha_composite(words(name, 37, color, art.size, "c", "Michroma-Regular"))
+        ident = picture(f"judge-{i}", art)
+        images.append({"id": ident, "dst": [{"time": 0, "x": cx - judge_w / 2,
+                      "y": H - 565 - judge_h, "w": judge_w, "h": judge_h},
+                      {"time": 600, "a": 255}, {"time": 760, "a": 0}]})
+        if i < 3:
+            digit = sk.atlas.add(("digits", XL, 10), digit_strip(*XL, 10))
+            ident = sk.define("value", f"combo-{i}", src=1, x=digit[0], y=digit[1],
+                              w=digit[2], h=digit[3], divx=10, digit=4, align=0, ref=104)
+            numbers.append({"id": ident, "dst": [{"time": 0, "x": judge_w / 2,
+                            "y": -XL[1] - 6, "w": XL[0], "h": XL[1]},
+                            {"time": 600, "a": 255}, {"time": 760, "a": 0}]})
+    sk.d["judge"] = [{"id": "judge", "index": 0, "images": images, "numbers": numbers}]
+    sk.d["destination"].append({"id": "judge"})
+
+    # Gauge tiles follow the standard six-node ordering for each gauge type.
+    tiles = [picture(f"gauge-tile-{i}", plate(12, 28, color, color, INK, 1))
+             for i, color in enumerate((BLUE, PLATE, RED, (55, 27, 27), WHITE))]
+    nodes = []
+    for gauge_type in range(6):
+        nodes.extend(tiles[i] for i in ((0, 1, 2, 3, 4, 1) if gauge_type < 3 else (2, 3, 2, 3, 2, 3)))
+    sk.d["gauge"] = {"id": "gauge", "nodes": nodes, "parts": 50, "range": 3, "cycle": 33, "type": 3}
+    sk.words("GAUGE", field_x, 979, 14)
+    sk.place("gauge", field_x, 1004, 490, 28)
+    sk.number(107, field_x + 500, 997, LG, 3, WHITE)
+    sk.words("%", field_x + 580, 1006, 16, DIM)
+
+    # BGA and instrumentation form a separate module to the right of the note field.
+    bx, by, bw, bh = 792, 85, 1040, 585
+    frame("bga-shell", bx - 12, by - 8, bw + 24, bh + 16, corner=16)
+    sk.fill(bx, by, bw, bh, INK)
+    sk.d["bga"] = {"id": "bga"}
+    sk.place("bga", bx, by, bw, bh)
+    sk.fill(bx - 12, by + 14, 3, 48, BLUE)
+    sk.fill(bx + bw + 9, by + bh - 62, 3, 48, BLUE)
+    frame("stats-shell", 780, 698, 1064, 358, corner=16)
+    sk.text(802, 714, 1018, 38, TEXT, ref=12)
+    sk.text(802, 759, 1018, 25, DIM, ref=14)
+    sk.fill(802, 798, 1020, 1, EDGE)
+    sk.words("EX SCORE", 802, 815, 18)
+    sk.number(101, 802, 842, XL, 6, WHITE, align=1)
+    sk.words("MAX COMBO", 802, 908, 18)
+    sk.number(75, 802, 937, LG, 5, WHITE, align=1)
+    sk.fill(1080, 815, 1, 213, EDGE)
+    for i, (name, color) in enumerate(JUDGES):
+        y = 815 + i * 40
+        sk.words(name, 1100, y + 4, 17, color)
+        sk.number(110 + i, 1284, y, MD, 5, WHITE)
+    sk.fill(1420, 815, 1, 213, EDGE)
+    sk.words("HI-SPEED", 1442, 815, 18)
+    sk.number(310, 1442, 842, MD, 2, WHITE, align=1)
+    sk.words(".", 1479, 844, 19, WHITE)
+    sk.number(311, 1493, 842, MD, 2, WHITE, extra_def={"zeropadding": 1})
+    sk.words("REMAIN", 1442, 895, 18)
+    sk.number(163, 1442, 923, LG, 2, WHITE, extra_def={"zeropadding": 1})
+    sk.words(":", 1493, 926, 23, WHITE)
+    sk.number(164, 1510, 923, LG, 2, WHITE, extra_def={"zeropadding": 1})
+    sk.fill(1442, 990, 350, 4, EDGE)
+    marker = picture("progress-marker", plate(12, 14, WHITE, DIM, EDGE, 2))
+    marker_def = next(item for item in sk.d["image"] if item["id"] == marker)
+    sk.d["slider"].append({"id": "music-progress", **{k: marker_def[k] for k in ("src", "x", "y", "w", "h")},
+                           "angle": 1, "range": 338, "type": 6})
+    sk.place("music-progress", 1442, 985, 12, 14)
+    with sk.soluthm(after="stats-shell"):
+        sk.text(1442, 1012, 350, 24, YELLOW, ref="play.accuracyLimitText", op=["play.accuracyLimitActive"])
+
+    sk.fill(0, 0, W, H, INK, frames=[{"time": 350, "a": 0}])
+    for timer in (2, 3):
+        sk.fill(0, 0, W, H, INK, a=0, timer=timer, frames=[{"time": 700, "a": 255}])
+    sk.save(OUT / "play7.json", "play7-parts.png")
+
+
 def main():
     build_select()
     make_background()
+    build_play7()
     files = sorted(p for p in OUT.rglob("*") if p.is_file())
     print("\n".join(f"{p.relative_to(OUT)}  {p.stat().st_size // 1024} KB" for p in files))
 
