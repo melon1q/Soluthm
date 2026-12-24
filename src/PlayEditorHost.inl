@@ -38,8 +38,8 @@ struct Editor {
                 SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(uiText(label).c_str()));
             SendMessageW(combo,CB_SETCURSEL,gReplayRules[i],0);
         }
-        button(IDOK,L"적용",256,338,100);
-        button(IDCANCEL,L"취소",364,338,100);
+        button(IDOK,L"적용",250,338,100);
+        button(IDCANCEL,L"취소",358,338,124);
     }
     std::wstring title(int i) const {
         if(i<0||i>=int(gCharts.size()))return uiText(L"[누락된 채보]");

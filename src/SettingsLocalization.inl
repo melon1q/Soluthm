@@ -640,7 +640,7 @@ std::string settingsStatusText(std::string_view source) {
         const auto name = lane.substr(0, count), trimmed = name.substr(std::min(name.find_first_not_of(' '), name.size()));
         return settingsText(capture) + " " + settingsStatusText(trimmed) + std::string(lane.substr(count)) + settingsText(prompt);
     }
-    for (const std::string_view prefix : {"라이브러리 확인 중...", "음악 폴더 적용:", "효과음 폴더 적용:", "적용 중:", "잘못된 검색 조건:",
+    for (const std::string_view prefix : {"라이브러리 확인 중...", "음악 폴더 적용:", "효과음 폴더 적용:", "적용 중:", "잘못된 검색 조건:", "자동 로그인 실패:",
              "바뀌는 화면:", "ASIO를 열지 못해 WASAPI 공유 모드로 재생했습니다.", "플레이 스킨을 불러오지 못해 메인 스킨을 표시합니다.",
              "스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다."}) {
         if (!source.starts_with(prefix)) continue;

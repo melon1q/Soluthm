@@ -3,6 +3,7 @@
 // anything to tell the user into --message. Installed next to the game, this exe also checks for and
 // applies updates, which is the only time it opens a window.
 #include "installer/InstallerCore.h"
+#include "installer/InstallerText.h"
 #include "installer/UpdateCheck.h"
 #include "AppVersion.h"
 #include "DifficultyTableFetch.h"
@@ -43,13 +44,15 @@ JobResult jobResult;
 
 fs::path self, settings, installFolder, appToRestart, messageFile;
 DWORD launcherProcess{}; // closed before an update it asked for
+core::Language language = core::systemLanguage(); // the setup's; the update window takes the game's
 bool requestedByGame{};   // that process is the game itself (Settings > Other > Check for Updates)
 
 // ---- small helpers ---------------------------------------------------------------------------------
 int scaled(int value) { return MulDiv(value, int(GetDpiForSystem()), 96); }
 HWND item(int id) { return GetDlgItem(window, id); }
-void inform(const std::wstring& message, UINT icon = MB_ICONINFORMATION) { MessageBoxW(window, message.c_str(), windowTitle, icon); }
-bool ask(const std::wstring& message) { return MessageBoxW(window, message.c_str(), windowTitle, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES; }
+std::wstring shown(std::wstring_view korean) { return core::translated(korean, language); }
+void inform(const std::wstring& message, UINT icon = MB_ICONINFORMATION) { MessageBoxW(window, shown(message).c_str(), shown(windowTitle).c_str(), icon); }
+bool ask(const std::wstring& message) { return MessageBoxW(window, shown(message).c_str(), shown(windowTitle).c_str(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES; }
 
 // ---- processes -------------------------------------------------------------------------------------
 std::wstring quoted(const std::wstring& value) { return L"\"" + value + L"\""; }
@@ -116,7 +119,7 @@ void closeProcessWindows(DWORD id) {
 void startJob(Job kind, const std::wstring& caption, std::function<JobResult()> work) {
     job = kind;
     cancelled = false;
-    SetWindowTextW(item(IdText), caption.c_str());
+    SetWindowTextW(item(IdText), shown(caption).c_str());
     SendMessageW(item(IdBar), PBM_SETMARQUEE, TRUE, 30);
     worker = std::thread([work = std::move(work)] {
         JobResult outcome;
@@ -175,7 +178,7 @@ void startDownload(const update::Release& release, DWORD wait) {
         if (out.fail()) return {false, L"내려받은 파일을 저장하지 못했습니다."};
         if (cancelled) return {false, L"취소했습니다."};
         EnableWindow(item(IdCancel), FALSE); // stopping the setup half way would be worse
-        SetWindowTextW(item(IdText), (release.version + L" 버전을 설치하는 중...").c_str());
+        SetWindowTextW(item(IdText), shown(release.version + L" 버전을 설치하는 중...").c_str());
         // NSIS: /D is last and never quoted, even with spaces.
         const HANDLE process = spawn(setup, L"/S /D=" + installFolder.wstring(), setup.parent_path());
         if (!process) return {false, L"내려받은 설치 파일을 실행하지 못했습니다."};
@@ -228,7 +231,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     case doneMessage: finishJob(); return 0;
     case WM_CLOSE:
         if (job == Job::None) DestroyWindow(hwnd);
-        else if (IsWindowEnabled(item(IdCancel))) { cancelled = true; SetWindowTextW(item(IdText), L"취소하는 중..."); }
+        else if (IsWindowEnabled(item(IdCancel))) { cancelled = true; SetWindowTextW(item(IdText), shown(L"취소하는 중...").c_str()); }
         return 0;
     case WM_DESTROY: cancelled = true; if (worker.joinable()) worker.join(); PostQuitMessage(0); return 0;
     }
@@ -250,7 +253,7 @@ bool createWindow() {
     constexpr DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     RECT area{0, 0, scaled(clientWidth), scaled(clientHeight)};
     AdjustWindowRectEx(&area, style, FALSE, 0);
-    window = CreateWindowExW(0, type.lpszClassName, windowTitle, style, CW_USEDEFAULT, CW_USEDEFAULT,
+    window = CreateWindowExW(0, type.lpszClassName, shown(windowTitle).c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
         area.right - area.left, area.bottom - area.top, nullptr, nullptr, instance, nullptr);
     if (!window) return false;
     const auto add = [&](const wchar_t* kind, const wchar_t* caption, int x, int y, int w, int h, int id, DWORD extra) {
@@ -260,7 +263,7 @@ bool createWindow() {
     };
     add(L"STATIC", L"", 20, 20, 480, 44, IdText, 0);
     add(PROGRESS_CLASSW, L"", 20, 68, 480, 20, IdBar, PBS_MARQUEE);
-    add(L"BUTTON", L"취소", 404, 104, 96, 30, IdCancel, WS_TABSTOP);
+    add(L"BUTTON", shown(L"취소").c_str(), 404, 104, 96, 30, IdCancel, WS_TABSTOP);
     return true;
 }
 
@@ -284,7 +287,7 @@ int autoCheck(const fs::path& folder, DWORD app) {
 
 // ---- called by the setup script: no windows ----------------------------------------------------------
 void tell(const std::wstring& message) {
-    if (!messageFile.empty()) core::writeLines(messageFile, {message});
+    if (!messageFile.empty()) core::writeLines(messageFile, {shown(message)});
 }
 int installFrom(const fs::path& source) {
     std::wstring error;
@@ -374,6 +377,7 @@ int run(int show) {
     if (verb == L"--apply-settings") return given({L"--dir", L"--choices"}) ? applyChoices(options[L"--choices"]) : 1;
     if (verb == L"--auto-check") return core::hasInstallation(installFolder) ? autoCheck(installFolder, wait) : 0;
 
+    language = core::savedLanguage(soluthm::activeSettingsPath().wstring());
     if (!createWindow()) return 1;
     if (!core::hasInstallation(installFolder)) {
         inform(L"설치 프로그램으로 설치한 폴더에서만 사용할 수 있습니다.", MB_ICONWARNING);

@@ -250,9 +250,9 @@ constexpr ChartUiTranslation uiTranslations[]{
     {L"음악(BGM) 폴더 선택 — select / decide", L"Choose the music (BGM) folder — select / decide", L"音楽（BGM）フォルダーを選択 — select / decide"},
     {L"효과음 폴더 선택 — scratch, f-open, clear, fail …", L"Choose the sound effect folder — scratch, f-open, clear, fail …", L"効果音フォルダーを選択 — scratch, f-open, clear, fail …"},
     // Judge display and replay auto-save rules
-    {L"FAST / SLOW 추가 표시 기준 (ms)", L"Extra FAST / SLOW threshold (ms)", L"FAST / SLOW追加表示の基準 (ms)"},
+    {L"FAST / SLOW 추가 표시 기준 (ms)", L"FAST / SLOW threshold (ms)", L"FAST / SLOW表示基準 (ms)"},
     {L"0은 추가 표시 끔. 1~500ms 이상이면 판정 범위 안에서도 표시합니다.\n표시 설정이 ‘없음’이면 항상 숨깁니다.", L"0 turns it off. From 1-500 ms on, it shows for any judgement.\nWith the display set to None it is always hidden.", L"0で追加表示オフ。1〜500ms以上のずれは判定に関係なく表示します。\n表示設定が「なし」の場合は常に非表示です。"},
-    {L"리플레이 자동 저장 · 수동 슬롯의 기존 파일을 덮어씁니다.", L"Replay auto-save · overwrites the manual slots", L"リプレイ自動保存 · 手動スロットの既存ファイルを上書きします。"},
+    {L"리플레이 자동 저장 · 수동 슬롯의 기존 파일을 덮어씁니다.", L"Replay auto-save · Overwrites manual slots.", L"リプレイ自動保存（手動スロットも上書き）"},
     {L"슬롯 {0}", L"Slot {0}", L"スロット{0}"}, {L"EX SCORE 갱신", L"New best EX SCORE", L"EX SCORE更新"}, {L"클리어 램프 갱신", L"New best clear lamp", L"クリアランプ更新"}, {L"BP 감소", L"Fewer BP", L"BP減少"},
     {L"MAX COMBO 갱신", L"New best MAX COMBO", L"MAX COMBO更新"}, {L"하나라도 갱신", L"Any of these improves", L"いずれかを更新"},
     {L"0~500 사이의 값을 입력하세요.", L"Enter a value from 0 to 500.", L"0〜500の値を入力してください。"},
@@ -260,8 +260,8 @@ constexpr ChartUiTranslation uiTranslations[]{
     {L"[누락된 채보]", L"[missing chart]", L"[見つからない譜面]"}, {L"최대 32곡까지 추가할 수 있습니다.", L"A course can have up to 32 songs.", L"追加できるのは最大32曲です。"},
     {L"선택한 코스를 덮어쓸까요?", L"Overwrite the selected course?", L"選択したコースを上書きしますか？"}, {L"저장 실패", L"Could not save", L"保存できませんでした"}, {L"코스를 저장했습니다.", L"The course was saved.", L"コースを保存しました。"},
     {L"빈 슬롯입니다.", L"This slot is empty.", L"空のスロットです。"}, {L"코스 파일 오류", L"The course file is damaged", L"コースファイルのエラー"},
-    {L"채보 검색 · 제목, 아티스트, 파일명 (최대 500개)", L"Search charts · title, artist, file (first 500)", L"譜面検索 · 曲名、作曲者、ファイル名（最大500件）"}, {L"코스 이름", L"Course name", L"コース名"},
-    {L"오른쪽으로 드래그해 추가하고 코스 안에서 끌어 순서를 바꾸세요.", L"Drag to the right to add; drag within the course to reorder.", L"右にドラッグして追加し、コース内でドラッグして並べ替えます。"},
+    {L"채보 검색 · 제목, 아티스트, 파일명 (최대 500개)", L"Search · title, artist, file (up to 500)", L"譜面検索 · 曲名、作曲者、ファイル名"}, {L"코스 이름", L"Course name", L"コース名"},
+    {L"오른쪽으로 드래그해 추가하고 코스 안에서 끌어 순서를 바꾸세요.", L"Drag right to add, drag in the course to reorder.", L"右へドラッグで追加、コース内でドラッグして並べ替え"},
     {L"추가 →", L"Add →", L"追加 →"}, {L"제거", L"Remove", L"削除"}, {L"코스 {0}", L"Course {0}", L"コース{0}"}, {L"불러오기", L"Load", L"読み込み"}, {L"코스 시작", L"Start Course", L"コース開始"},
     {L"코스 이름을 입력하고 채보를 추가하세요.", L"Enter a course name and add charts.", L"コース名を入力して譜面を追加してください。"}, {L"누락된 채보를 교체하세요.", L"Replace the missing charts first.", L"見つからない譜面を差し替えてください。"},
     // Controller settings
