@@ -284,7 +284,8 @@ struct AudioEngineTestAccess {
             const double after = skewSeconds(audio);
             audio.stop();
             std::cout << "Underrun " << stallMs << " ms: sound-position " << before * 1000 << " -> " << after * 1000 << " ms\n";
-            if (std::abs(after - before) > 0.01) throw std::runtime_error("an underrun left the sound away from the position");
+            // The start of a stream varies by about 10 ms; the lost sound was 50 ms.
+            if (std::abs(after - before) > 0.02) throw std::runtime_error("an underrun left the sound away from the position");
         }
         for (const double speed : {0.5, 2.0}) {
             audio.enableReplayClock(true);

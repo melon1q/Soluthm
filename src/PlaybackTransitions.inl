@@ -163,6 +163,10 @@ void finishPlayback() {
     if (gAutoJudgeUsedThisPlay) {saveDisplaySettings(); gAutoJudgeUsedThisPlay = false;} // realtime mode moved the offset
     gAutoJudgePending = gAutoJudgeMode == bms::AutoJudgeAdjuster::Suggest && !gPractice.enabled &&
         !gNoInputBenchmark && !gAutoplay && !replaying();
+    // The comparisons below need the saved records. While they cannot be read, no play counts as an improvement
+    // that may replace a kept replay.
+    if (!gPlayRecordStore.readable() && playSavesRecord()) gPlayRecordStore.load();
+    const bool recordsKnown = gPlayRecordStore.readable();
     // Automatic IR submission on a new record compares with the record saved before this play.
     bool beatRecord = false;
     if (gIrResult && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size())) {
@@ -185,7 +189,8 @@ void finishPlayback() {
         const bool lamp=!local||static_cast<int>(currentClearInfo(gResultGaugeCleared).lamp)>recordLampValue(*local);
         const bool bp=!local||!local->minMissCount||gResultScore.missCount()<*local->minMissCount;
         const bool combo=!local||gFeedback.maxCombo()>local->maxCombo;
-        const std::array<bool,7> matches{false,ex,lamp,bp,combo,ex||lamp||bp||combo,true};
+        const std::array<bool,7> matches{false,recordsKnown&&ex,recordsKnown&&lamp,recordsKnown&&bp,recordsKnown&&combo,
+            recordsKnown&&(ex||lamp||bp||combo),true};
         const bool saved = savePlayRecord(playedChart, gResultGaugeCleared,
             gFeedback.maxCombo(), gResultScore.value(), L"LR2-JUDGE-1", playedChart.rank);
         captureRecord = saved && improved;
