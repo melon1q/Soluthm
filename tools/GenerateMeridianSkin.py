@@ -1,11 +1,11 @@
 """Generates "Soluthm Meridian", an arcade-style beatoraja JSON skin (1920x1080). Music select only so far.
 
-Every picture is drawn here; the baked Latin labels use the bundled Oxanium and Michroma fonts (OFL).
-Nothing is copied from another skin. Run from the repository root:
+The UI graphics are drawn here; the baked Latin labels use the bundled Oxanium and Michroma fonts (OFL).
+The background photo is supplied separately as Assets/Skins/Meridian/img/nyc.jpg. Run from the repository root:
 
     python -I tools/GenerateMeridianSkin.py
 
-It rewrites Assets/Skins/Meridian/ (select.json and img/*). Edit this script, not the output.
+It regenerates select.json, img/bg.png and img/parts.png.
 
 Beyond plain beatoraja the skin uses
   - BMZ extensions (docs/BMZ-Skin-Extensions.md): arrange 344/345, key filter 19250, today's statistics
@@ -19,7 +19,6 @@ import contextlib
 import json
 import math
 import pathlib
-import shutil
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
@@ -29,24 +28,23 @@ OUT = ROOT / "Assets" / "Skins" / "Meridian"
 IMG = OUT / "img"
 W, H = 1920, 1080
 
-INK = (9, 14, 26)
-PLATE = (17, 26, 46)
-EDGE = (52, 72, 110)
-TEXT = (234, 240, 250)
-DIM = (132, 150, 184)
-FAINT = (62, 78, 110)
-AMBER = (255, 166, 64)
-MINT = (96, 228, 192)
+INK = (0, 0, 0)
+PLATE = (20, 20, 20)
+EDGE = (68, 68, 68)
+TEXT = (240, 240, 240)
+DIM = (176, 176, 176)
+FAINT = (130, 130, 130)
 WHITE = (255, 255, 255)
-DIFFICULTY = [(168, 180, 204), (120, 226, 140), (104, 176, 255), (255, 204, 84), (255, 104, 108), (206, 132, 255), (168, 180, 204)]
-LAMPS = [("NO PLAY", (92, 106, 136)), ("FAILED", (176, 66, 72)), ("ASSIST EASY", (158, 100, 214)),
-         ("LIGHT ASSIST", (198, 132, 236)), ("EASY", (116, 220, 128)), ("NORMAL", (98, 168, 255)),
-         ("HARD", (255, 112, 82)), ("EX HARD", (255, 206, 84)), ("FULL COMBO", (122, 238, 250)),
-         ("PERFECT", (255, 178, 236)), ("MAX", (255, 255, 255))]
+RED, GREEN, BLUE = (204, 66, 66), (85, 169, 90), (85, 135, 209)
+YELLOW, PURPLE = (217, 169, 49), (155, 110, 180)
+DIFFICULTY = [DIM, GREEN, BLUE, YELLOW, RED, PURPLE, DIM]
+LAMPS = [("NO PLAY", FAINT), ("FAILED", (141, 54, 54)), ("ASSIST EASY", PURPLE),
+         ("LIGHT ASSIST", (183, 148, 199)), ("EASY", GREEN), ("NORMAL", BLUE),
+         ("HARD", RED), ("EX HARD", YELLOW), ("FULL COMBO", (77, 169, 185)),
+         ("PERFECT", (207, 144, 170)), ("MAX", WHITE)]
 BLINKING_LAMPS = {"FULL COMBO", "PERFECT", "MAX"}
-RANKS = [("AAA", (255, 214, 110)), ("AA", (226, 234, 248)), ("A", (255, 166, 64)), ("B", (120, 226, 140)),
-         ("C", (104, 176, 255)), ("D", (206, 132, 255)), ("E", (255, 104, 108)), ("F", (132, 150, 184))]
-JUDGES = [("PGREAT", (134, 232, 255)), ("GREAT", (255, 206, 84)), ("GOOD", (120, 226, 140)), ("BAD", (150, 140, 255)), ("POOR", (255, 104, 108))]
+RANKS = [("AAA", WHITE), ("AA", TEXT), ("A", TEXT), ("B", DIM), ("C", DIM), ("D", DIM), ("E", FAINT), ("F", FAINT)]
+JUDGES = [("PGREAT", TEXT), ("GREAT", YELLOW), ("GOOD", GREEN), ("BAD", PURPLE), ("POOR", RED)]
 
 ARRANGE = ["OFF", "MIRROR", "RANDOM", "R-RANDOM", "S-RANDOM", "SPIRAL", "H-RANDOM", "ALL-SCR", "RANDOM-EX", "S-RANDOM-EX"]
 ON_OFF = ["OFF", "ON"]
@@ -120,40 +118,17 @@ def plate(w, h, top, bottom, edge, corner=8, alpha=255, scale=3, *, gradient_sta
     return Image.alpha_composite(body, line.resize((w, h), Image.LANCZOS))
 
 
-def globe(size, color, alpha, lines=5, scale=3):
-    """The skin's emblem: a sphere drawn with its meridians and parallels."""
-    s = size * scale
-    img = Image.new("RGBA", (s, s), color + (0,))
-    d = ImageDraw.Draw(img)
-    c, r, width = s / 2, s / 2 - 2 * scale, max(1, int(scale * size / 130))
-    for i in range(lines):
-        rx = r * math.sin(math.pi / 2 * (i + 1) / lines)
-        d.ellipse([c - rx, c - r, c + rx, c + r], outline=color + (alpha,), width=width)
-    d.line([c, c - r, c, c + r], fill=color + (alpha,), width=width)
-    for k in range(-2, 3):
-        y = r * math.sin(math.pi / 2 * k / 3)
-        half = math.sqrt(r * r - y * y)
-        d.line([c - half, c + y, c + half, c + y], fill=color + (alpha,), width=width)
-    return img.resize((size, size), Image.LANCZOS)
-
-
 def make_background():
-    """Night-blue field with the arcs of a large globe rising behind the song list, and the fixed plates."""
-    base = Image.new("RGB", (1, H))
-    for y in range(H):
-        base.putpixel((0, y), mix((14, 22, 42), (7, 10, 20), y / (H - 1)))
-    img = base.resize((W, H)).convert("RGBA")
-    big = globe(1500, (110, 160, 230), 46, lines=8, scale=2)
-    img.alpha_composite(big, (760, -210), (0, 210, 1160, 1290))
+    """Draw the fixed panels on a transparent layer above the photo."""
+    img = Image.new("RGBA", (W, H))
     for x, y, w, h in ((40, 84, 800, 148), (40, 244, 800, 300), (40, 556, 800, 196), (40, 868, 800, 104)):
-        img.alpha_composite(plate(w, h, mix(PLATE, WHITE, 0.03), PLATE, EDGE, 14, 236), (x, y))
+        img.alpha_composite(plate(w, h, mix(PLATE, WHITE, 0.03), PLATE, EDGE, 14, 244), (x, y))
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, W, 67], fill=(12, 18, 33, 255))
+    d.rectangle([0, 0, W, 67], fill=INK + (255,))
     d.line([0, 68, W, 68], fill=EDGE + (255,))
-    d.line([0, 68, 300, 68], fill=AMBER + (255,), width=3)
-    d.rectangle([52, 256, 419, 531], fill=(6, 9, 18, 255))
-    img.alpha_composite(globe(190, (86, 116, 170), 120), (141, 299))
-    img.convert("RGB").save(IMG / "bg.png", optimize=True)
+    d.rectangle([52, 256, 419, 531], fill=INK + (255,))
+    d.rectangle([916, 78, 1237, 119], fill=INK + (240,))
+    img.save(IMG / "bg.png", optimize=True)
 
 
 class Atlas:
@@ -220,7 +195,8 @@ class Skin:
 
     def __init__(self, kind, name):
         self.d = {"type": kind, "name": name, "author": "Soluthm", "w": W, "h": H, "input": 200, "fadeout": 300,
-                  "source": [{"id": 0, "path": "img/bg.png"}, {"id": 1, "path": "img/parts.png"}],
+                  "source": [{"id": 0, "path": "img/bg.png"}, {"id": 1, "path": "img/parts.png"},
+                             {"id": 2, "path": "img/nyc.jpg"}],
                   "image": [], "imageset": [], "value": [], "text": [], "slider": [], "graph": [], "panel": [],
                   "destination": [], "soluthm": {"version": 1, **{key: [] for key in self.LISTS}}}
         self.out, self.after = self.d, None
@@ -321,23 +297,23 @@ XL, LG, MD, SM = (34, 50), (24, 36), (18, 28), (13, 20)
 
 def chip(sk, name, x, t, w, h, label=None):
     """A small button: caption on the left, current value on the right. Left click next, right click previous."""
-    box = sk.atlas.add(("chip", w, h), plate(w, h, (30, 44, 74), (20, 30, 54), EDGE, 7))
+    box = sk.atlas.add(("chip", w, h), plate(w, h, (36, 36, 36), PLATE, EDGE, 7))
     act = "accuracyLimit" if name == "limit" else OPTIONS[name][2]
     sk.place(sk.picture(f"chip-{name}", box, act=act), x, t, w, h)
     caption = label or OPTIONS[name][0]
     sk.words(caption, x + 12, t + (h - 18) / 2, 14)
     space = w - 24 - int(font(14).getlength(caption)) - 8
-    sk.place(sk.values(name, 18, (space, 26)), x + w - 12 - space, t + (h - 26) / 2, space, 26, AMBER)
+    sk.place(sk.values(name, 18, (space, 26)), x + w - 12 - space, t + (h - 26) / 2, space, 26, TEXT)
 
 
 # ------------------------------------------------------------------ screen parts
 def header(sk):
     sk.words("MERIDIAN", 40, 14, 26, TEXT, face="Michroma-Regular")
-    sk.words("MUSIC SELECT", 240, 26, 15, AMBER)
+    sk.words("MUSIC SELECT", 240, 26, 15, TEXT)
     sk.text(380, 22, 520, 26, DIM, ref=1000)
     for i, name in enumerate(("key", "diff", "sort", "ln")):
         chip(sk, name, 930 + i * 180, 14, 174, 40)
-    sk.words("FORCE", 1594, 27, 11, MINT, align="r", op=[19168])  # BMZ: one of the FORCE LN modes
+    sk.words("FORCE", 1594, 27, 11, DIM, align="r", op=[19168])  # BMZ: one of the FORCE LN modes
     for ref, x in ((22, 1674), (23, 1712), (24, 1770), (25, 1816)):
         sk.number(ref, x, 24, SM, 2, TEXT, extra_def={"zeropadding": 1})
     sk.words("/", 1703, 23, 16)
@@ -345,18 +321,17 @@ def header(sk):
 
 
 def song_title(sk):
-    sk.fill(40, 104, 4, 112, AMBER)
-    sk.text(62, 95, 480, 22, MINT, ref=13, op=[2])
-    sk.words("FOLDER", 62, 96, 17, AMBER, op=[1])
-    sk.words("COURSE", 62, 96, 17, AMBER, op=[3])
-    sk.words("RANDOM SELECT", 62, 96, 17, AMBER, op=[1030])
-    sk.text(560, 95, 262, 22, AMBER, ref=1003, align=2, op=[2])
+    sk.text(62, 95, 480, 22, DIM, ref=13, op=[2])
+    sk.words("FOLDER", 62, 96, 17, TEXT, op=[1])
+    sk.words("COURSE", 62, 96, 17, TEXT, op=[3])
+    sk.words("RANDOM SELECT", 62, 96, 17, TEXT, op=[1030])
+    sk.text(560, 95, 262, 22, TEXT, ref=1003, align=2, op=[2])
     sk.text(62, 122, 760, 50, TEXT, ref=10)
     sk.text(62, 184, 400, 28, DIM, ref=14, op=[2])
     sk.text(474, 186, 300, 24, FAINT, ref=11, align=2, op=[2])
     marks = []
-    for i, (glyph, color) in enumerate((("+", FAINT), ("★", AMBER), ("×", (255, 104, 108)))):
-        img = plate(36, 32, (30, 44, 74), (20, 30, 54), EDGE, 6)
+    for i, (glyph, color) in enumerate((("+", FAINT), ("★", TEXT), ("×", RED))):
+        img = plate(36, 32, (36, 36, 36), PLATE, EDGE, 6)
         d = ImageDraw.Draw(img)
         if i == 1:
             points = [(18 + r * math.sin(k * math.pi / 5), 16.5 - r * math.cos(k * math.pi / 5)) for k in range(10) for r in ((10, 4.4)[k % 2],)]
@@ -371,14 +346,14 @@ def song_title(sk):
 
 def song_details(sk):
     sk.place(-100, 52, 256, 368, 276, op=[191])
-    sk.words("PREVIEW", 410, 262, 12, MINT, align="r", timer=141)
+    sk.words("PREVIEW", 410, 262, 12, DIM, align="r", timer=141)
 
     # Only the shown chart's level is known, so only its difficulty lights up.
     for i, name in enumerate(("BEGINNER", "NORMAL", "HYPER", "ANOTHER", "INSANE")):
         x, color = 440 + i * 78, DIFFICULTY[i + 1]
-        off = plate(74, 54, (24, 34, 58), (18, 26, 46), FAINT, 7)
-        on = plate(74, 54, mix(PLATE, color, 0.62), mix(PLATE, color, 0.28), color, 7)
-        for img, tone in ((off, FAINT), (on, WHITE)):
+        off = plate(74, 54, (30, 30, 30), PLATE, FAINT, 7)
+        on = plate(74, 54, (50, 50, 50), (33, 33, 33), FAINT, 7)
+        for img, tone in ((off, FAINT), (on, color)):
             img.alpha_composite(words(name, 11, tone, (74, 16), "c"), (0, 3))
         sk.place(sk.picture(f"diff-{i}-off", sk.atlas.add(("diff", i, 0), off)), x, 256, 74, 54, op=[2])
         sk.place(sk.picture(f"diff-{i}-on", sk.atlas.add(("diff", i, 1), on)), x, 256, 74, 54, op=[2, 151 + i])
@@ -386,7 +361,7 @@ def song_details(sk):
 
     # Tags: BMZ key mode options, then the chart's features.
     def tag(text, x, w, color, op):
-        img = plate(w, 26, mix(PLATE, color, 0.30), mix(PLATE, color, 0.18), color, 5)
+        img = plate(w, 26, (32, 32, 32), PLATE, EDGE, 5)
         img.alpha_composite(words(text, 14, mix(color, WHITE, 0.35), (w, 26), "c"))
         ident = f"tag-{text}"
         if ident not in sk.known:
@@ -395,12 +370,12 @@ def song_details(sk):
 
     for option, text in ((1905, "4K"), (1906, "5K"), (1907, "6K"), (1908, "7K"), (1909, "8K"), (1910, "9K"),
                          (1911, "10K"), (1912, "14K"), (20500, "24K")):
-        tag(text, 440, 54, MINT, [2, option])
+        tag(text, 440, 54, DIM, [2, option])
     for option, text in ((180, "VERY HARD"), (181, "HARD"), (182, "NORMAL"), (183, "EASY"), (184, "VERY EASY")):
-        tag("RANK " + text, 500, 132, AMBER, [2, option])
-    tag("LN", 638, 40, (104, 176, 255), [2, 173])
-    tag("BPM±", 684, 58, (255, 104, 108), [2, 177])
-    tag("STOP", 748, 56, (206, 132, 255), [2, 1177])
+        tag("RANK " + text, 500, 132, TEXT, [2, option])
+    tag("LN", 638, 40, BLUE, [2, 173])
+    tag("BPM±", 684, 58, RED, [2, 177])
+    tag("STOP", 748, 56, PURPLE, [2, 1177])
 
     # Two columns of chart numbers, right edges at 624 and 828.
     rows = [("BPM", None), ("LENGTH", None), ("NOTES", 106), ("LONG", 351), ("TOTAL", 368), ("PEAK /s", 360)]
@@ -447,7 +422,7 @@ def score(sk):
     sk.define("imageset", "clear-lamp", ref=370, images=cells)
     sk.place("clear-lamp", 54, 656, 160, 28, op=[2])
     sk.words("IR RANK", 54, 700, 13, op=[2, 51])
-    sk.number(179, 54, 720, SM, 4, MINT, align=1, op=[2, 51])
+    sk.number(179, 54, 720, SM, 4, DIM, align=1, op=[2, 51])
     sk.words("PLAYERS", 136, 700, 13, op=[2, 51])
     sk.number(180, 136, 720, SM, 5, TEXT, align=1, op=[2, 51])
 
@@ -455,18 +430,18 @@ def score(sk):
     sk.number(71, 236, 588, XL, 5, TEXT, align=1, op=[2])
     sk.words("/", 412, 611, 18, op=[2])
     sk.number(72, 424, 614, SM, 5, DIM, align=1, op=[2])
-    sk.number(102, 500, 612, SM, 3, AMBER, op=[2, -100])
-    sk.words(".", 539, 611, 17, AMBER, op=[2, -100])
-    sk.number(103, 545, 612, SM, 2, AMBER, op=[2, -100], extra_def={"zeropadding": 1})
-    sk.words("%", 573, 612, 15, AMBER, op=[2, -100])
+    sk.number(102, 500, 612, SM, 3, TEXT, op=[2, -100])
+    sk.words(".", 539, 611, 17, TEXT, op=[2, -100])
+    sk.number(103, 545, 612, SM, 2, TEXT, op=[2, -100], extra_def={"zeropadding": 1})
+    sk.words("%", 573, 612, 15, TEXT, op=[2, -100])
     white = sk.atlas.add("white", Image.new("RGBA", (8, 8), WHITE + (255,)))
     for name, kind in (("rate-you", 147), ("rate-target", 115), *((f"rate-j{i}", 140 + i) for i in range(5))):
         sk.known.add(name)
         sk.d["graph"].append({"id": name, "src": 1, "x": white[0], "y": white[1], "w": 8, "h": 8, "angle": 0, "type": kind})
-    for name, y, color in (("rate-you", 648, AMBER), ("rate-target", 662, MINT)):
-        sk.fill(236, y, 352, 8, (34, 46, 74), op=[2])
+    for name, y, color in (("rate-you", 648, TEXT), ("rate-target", 662, DIM)):
+        sk.fill(236, y, 352, 8, (48, 48, 48), op=[2])
         sk.place(name, 236, y, 352, 8, color, op=[2])
-    sk.words("TARGET", 236, 677, 13, MINT, op=[2])
+    sk.words("TARGET", 236, 677, 13, DIM, op=[2])
     sk.text(296, 676, 292, 20, TEXT, ref=3, op=[2])
     for i, (label, ref, digits) in enumerate((("COMBO", 75, 5), ("MISS", 76, 4), ("PLAY", 77, 4), ("CLEAR", 78, 4))):
         x = 236 + i * 90
@@ -476,7 +451,7 @@ def score(sk):
         y = 568 + i * 34
         sk.words(name, 620, y, 14, color, op=[2])
         sk.number(110 + i, 763, y - 1, SM, 5, TEXT, op=[2])
-        sk.fill(620, y + 22, 208, 3, (34, 46, 74), op=[2])
+        sk.fill(620, y + 22, 208, 3, (48, 48, 48), op=[2])
         sk.place(f"rate-j{i}", 620, y + 22, 208, 3, color, op=[2])
 
     # Course: the rules it imposes. Rules that exclude each other share a cell; a table may still publish two
@@ -488,10 +463,9 @@ def score(sk):
              [(1015, "LN"), (1016, "CN"), (1017, "HCN")])
     for i, cell in enumerate(rules):
         x, y = 54 + (i % 3) * 260, 600 + (i // 3) * 66
-        sk.fill(x, y, 250, 54, (24, 34, 58), op=[3])
+        sk.fill(x, y, 250, 54, (30, 30, 30), op=[3])
         for n, (option, text) in enumerate(cell):
             op = [3, option] + [-later for later, _text in cell[n + 1:]]
-            sk.fill(x, y, 4, 54, MINT, op=op)
             sk.words(text, x + 125, y + 14, 20, TEXT, align="c", op=op)
 
     # Folder: the clear lamps of its charts.
@@ -512,12 +486,11 @@ def score(sk):
 
 
 def memo_and_replays(sk):
-    sk.panel("memo-plate", "111A2EEC")
+    sk.panel("memo-plate", "141414EC")
     sk.place("memo-plate", 40, 764, 800, 40)
-    sk.fill(40, 764, 4, 40, MINT)
     with sk.soluthm("memo-plate"):  # song memo, this player only
-        sk.words("MEMO", 56, 775, 14, MINT, op=["select.hasMemo"])
-        sk.number("select.memoCount", 104, 774, SM, 2, MINT, align=1, op=["select.hasMemo"])
+        sk.words("MEMO", 56, 775, 14, DIM, op=["select.hasMemo"])
+        sk.number("select.memoCount", 104, 774, SM, 2, DIM, align=1, op=["select.hasMemo"])
         sk.text(140, 773, 688, 22, TEXT, ref="select.memo", op=["select.hasMemo"])
         sk.words("NO MEMO", 56, 775, 14, FAINT, op=["!select.hasMemo"])
     # A slot with nothing saved is dim; the one the host would watch next is lit.
@@ -525,8 +498,8 @@ def memo_and_replays(sk):
                ("MIN MISS", 317, 1199, 1200, 1207), ("MAX COMBO", 318, 1202, 1203, 1208))
     for i, (label, act, empty, saved, chosen) in enumerate(replays):
         x = 40 + i * 202
-        looks = (("off", (18, 26, 46), FAINT, FAINT, [empty], None), ("on", (32, 48, 82), EDGE, TEXT, [saved], act),
-                 ("next", (92, 62, 30), AMBER, WHITE, [saved, chosen], act))
+        looks = (("off", PLATE, FAINT, FAINT, [empty], None), ("on", (38, 38, 38), EDGE, TEXT, [saved], act),
+                 ("next", (70, 70, 70), TEXT, WHITE, [saved, chosen], act))
         for look, fill, edge, tone, op, button in looks:
             img = plate(194, 40, mix(fill, WHITE, 0.05), fill, edge, 7)
             ImageDraw.Draw(img).polygon([(14, 12), (14, 28), (27, 20)], fill=tone + (255,))
@@ -537,8 +510,8 @@ def memo_and_replays(sk):
 
 def today(sk):
     """BMZ's statistics of the day."""
-    sk.words("TODAY", 56, 878, 20, AMBER)
-    img = plate(88, 28, (30, 44, 74), (20, 30, 54), EDGE, 6)
+    sk.words("TODAY", 56, 878, 20, TEXT)
+    img = plate(88, 28, (36, 36, 36), PLATE, EDGE, 6)
     img.alpha_composite(words("RESET", 14, DIM, (88, 28), "c"))
     sk.place(sk.picture("today-reset", sk.atlas.add("reset", img), act=-10100), 56, 932, 88, 28)
     for i, (label, ref, digits) in enumerate((("PLAY", 1930, 4), ("CLEAR", 1931, 4), ("NOTES", 1939, 7))):
@@ -549,10 +522,10 @@ def today(sk):
     sk.number(1940, 168, 946, SM, 7, TEXT, align=1)
     sk.words("RATE", 324, 928, 13)
     # 1942 is hundredths of a percent; gain and two decimals show it as a percentage.
-    sk.number(1942, 311, 946, SM, 0, AMBER, cells=12, extra_def={"iketa": 3, "fketa": 2, "gain": 0.01, "zeropadding": 0})
-    sk.words("%", 391, 947, 13, AMBER)
+    sk.number(1942, 311, 946, SM, 0, TEXT, cells=12, extra_def={"iketa": 3, "fketa": 2, "gain": 0.01, "zeropadding": 0})
+    sk.words("%", 391, 947, 13, TEXT)
     sk.words("RANK", 428, 880, 13)
-    sk.text(428, 900, 80, 40, AMBER, ref=1943)
+    sk.text(428, 900, 80, 40, TEXT, ref=1943)
     sk.fill(516, 880, 1, 80, EDGE)
     sk.words("RECENT", 530, 878, 13)
     for i in range(3):
@@ -561,18 +534,21 @@ def today(sk):
 
 def song_list(sk):
     slots, step, first, center, bw, bh = 13, 64, 136, 6, 940, 58
+    lamp_width = 14
     # Bar pictures by type: song, folder, table, course, missing song, command, search.
-    kinds = [((0, 0, 0), (36, 36, 36), (46, 46, 46), ""), ((66, 48, 26), (40, 30, 24), AMBER, "DIR"),
-             ((22, 60, 62), (16, 36, 44), MINT, "TABLE"), ((60, 38, 84), (36, 26, 56), (206, 132, 255), "COURSE"),
-             ((0, 0, 0), (26, 26, 26), (36, 36, 36), ""), ((36, 44, 62), (24, 30, 44), DIM, "MENU"),
-             ((34, 52, 66), (22, 34, 46), (122, 238, 250), "FIND")]
+    kinds = [(INK, (36, 36, 36), (46, 46, 46), ""), ((38, 38, 38), PLATE, DIM, "DIR"),
+             ((35, 35, 35), PLATE, DIM, "TABLE"), ((38, 38, 38), PLATE, DIM, "COURSE"),
+             (INK, (26, 26, 26), (36, 36, 36), ""), ((38, 38, 38), PLATE, DIM, "MENU"),
+             ((35, 35, 35), PLATE, DIM, "FIND")]
     images = []
     for i, (top, bottom, edge, mark) in enumerate(kinds):
-        # Chart bars have square corners so the full-height lamp sits flush against the body.
         chart_bar = i in (0, 4)
         img = plate(bw, bh, top, bottom, mix(bottom, edge, 0.55),
-                    corner=0 if chart_bar else 10, alpha=255 if chart_bar else 242,
+                    corner=10, alpha=255 if chart_bar else 242,
                     gradient_start=bh // 2 if chart_bar else 0)
+        if i == 0:
+            # Use the exact antialiased silhouette of the chart bar's left edge.
+            lamp_mask = img.getchannel("A").crop((0, 0, lamp_width, bh))
         d = ImageDraw.Draw(img)
         if mark:
             img.alpha_composite(words(mark, 14, edge, (62, bh), "c"), (14, 0))
@@ -584,16 +560,18 @@ def song_list(sk):
                for s in range(slots)]
 
     white = {"r": TEXT[0], "g": TEXT[1], "b": TEXT[2]}
-    tones = {"song": TEXT, "new": MINT, "folder": (255, 214, 160), "table": (180, 246, 226), "course": (232, 200, 255), "gone": FAINT}
+    tones = {"song": TEXT, "new": WHITE, "folder": TEXT, "table": TEXT, "course": TEXT, "gone": FAINT}
     for name in tones:
         sk.define("text", f"title-{name}", size=30, align=0, overflow=2)
     order = ["song", "new", "song", "new", "folder", "folder", "table", "course", "gone", "song", "table"]
     texts = [{"id": f"title-{n}", "dst": [{"x": 94, "y": 13, "w": 676, "h": 31, **dict(zip("rgb", tones[n]))}]} for n in order]
     lamps = []
-    for name, color in LAMPS:
-        frame = {"x": 0, "y": 0, "w": 14, "h": bh, **dict(zip("rgb", color)),
-                 "a": 110 if name == "NO PLAY" else 255}
-        lamp = {"id": -111, "dst": [frame]}
+    for i, (name, color) in enumerate(LAMPS):
+        badge = Image.new("RGBA", (lamp_width, bh), color)
+        badge.putalpha(lamp_mask)
+        ident = sk.picture(f"bar-lamp-{i}", sk.atlas.add(("bar-lamp", i), badge))
+        frame = {"x": 0, "y": 0, "w": lamp_width, "h": bh, "a": 110 if name == "NO PLAY" else 255}
+        lamp = {"id": ident, "dst": [frame]}
         if name in BLINKING_LAMPS:
             frame["time"] = 0
             lamp["loop"] = 0
@@ -606,7 +584,7 @@ def song_list(sk):
         ident = sk.define("value", f"bar-level-{i}", src=1, x=strip[0], y=strip[1], w=strip[2], h=strip[3], divx=10, digit=2, align=2)
         levels.append({"id": ident, "dst": [{"x": 27, "y": 15, "w": MD[0], "h": MD[1], **dict(zip("rgb", color))}]})
     labels = []
-    for text, x, color in (("LN", 782, (104, 176, 255)), ("R", 822, AMBER), ("M", 848, (255, 104, 108)), ("CN", 782, MINT), ("HCN", 782, (206, 132, 255))):
+    for text, x, color in (("LN", 782, BLUE), ("R", 822, TEXT), ("M", 848, RED), ("CN", 782, DIM), ("HCN", 782, PURPLE)):
         w = 36 if x == 782 else 22
         img = plate(w, 22, mix(PLATE, color, 0.35), mix(PLATE, color, 0.2), color, 4)
         img.alpha_composite(words(text, 13, mix(color, WHITE, 0.4), (w, 22), "c"))
@@ -616,34 +594,26 @@ def song_list(sk):
                         "text": texts, "lamp": lamps, "level": levels, "label": labels,
                         "graph": {"id": "bar-lamps", "dst": [{"x": 94, "y": 5, "w": 676, "h": 4, **white}]}}
 
-    # Cursor: a soft amber frame behind the centre bar that breathes, and a pointer beside it.
-    glow = Image.new("RGBA", (980, 98), AMBER + (0,))
-    for i in range(20):
-        ImageDraw.Draw(glow).rounded_rectangle([i, i, 1100, 97 - i], 22 - i // 2, fill=AMBER + (int(210 * ((i + 1) / 20) ** 2.2),))
-    ct = first + center * step
-    pulse = [{"time": 900, "a": 130}, {"time": 1800, "a": 255}]
-    sk.place(sk.picture("cursor", sk.atlas.add("cursor", glow)), 910, ct - 20, 980, 98, frames=pulse, loop=0)
     sk.place("songlist", 0, 0, 1, 1)
-    arrow = Image.new("RGBA", (88, 88), AMBER + (0,))
-    ImageDraw.Draw(arrow).polygon([(4, 4), (84, 44), (4, 84), (24, 44)], fill=AMBER + (255,))
-    sk.place(sk.picture("pointer", sk.atlas.add("pointer", arrow.resize((22, 22), Image.LANCZOS))), 888, ct + 18, 22, 22)
+    # Keep the selection indicator on the right, clear of the lamps.
+    sk.fill(1850, first + center * step + 12, 4, bh - 24, TEXT)
 
     # Speed, FLOATING (BMZ 1901/1902) and search above the list; the gutter hides the bars' right ends.
-    sk.panel("gutter", "0A101EFF")
+    sk.panel("gutter", "000000FF")
     sk.place("gutter", 1884, 69, 36, 915)
     sk.words("HI-SPEED", 930, 91, 14)
     sk.number(310, 1008, 88, SM, 2, TEXT)
     sk.words(".", 1034, 87, 17, TEXT)
     sk.number(311, 1040, 88, SM, 2, TEXT, extra_def={"zeropadding": 1})
-    sk.words("FLOATING", 1094, 91, 14, MINT, op=[1901])
-    sk.number(1902, 1172, 88, SM, 4, MINT, align=1, op=[1901])
-    sk.panel("search-plate", "0B1222F0")
+    sk.words("FLOATING", 1094, 91, 14, DIM, op=[1901])
+    sk.number(1902, 1172, 88, SM, 4, DIM, align=1, op=[1901])
+    sk.panel("search-plate", "000000F0")
     sk.place("search-plate", 1250, 78, 622, 42)
     sk.fill(1250, 118, 622, 2, EDGE)
     sk.words("SEARCH", 1264, 90, 14, FAINT)
     sk.text(1336, 85, 526, 28, TEXT, ref=30)
     sk.fill(1900, first, 4, slots * step - 6, EDGE)
-    handle = sk.atlas.add("handle", plate(18, 54, AMBER, mix(AMBER, INK, 0.25), AMBER, 5))
+    handle = sk.atlas.add("handle", plate(18, 54, TEXT, mix(TEXT, INK, 0.25), TEXT, 5))
     sk.known.add("list-slider")
     sk.d["slider"].append({"id": "list-slider", "src": 1, "x": handle[0], "y": handle[1], "w": handle[2], "h": handle[3],
                            "angle": 2, "range": slots * step - 6 - 54, "type": 1})
@@ -651,7 +621,7 @@ def song_list(sk):
 
 
 def footer(sk):
-    sk.panel("bar-base", "0C1221FF")
+    sk.panel("bar-base", "000000FF")
     sk.place("bar-base", 0, 984, W, 96)
     sk.fill(0, 984, W, 1, EDGE)
     names = ("arr1", "arr2", "gauge", "dp", "hsfix")
@@ -663,7 +633,7 @@ def footer(sk):
                ("PLAY OPTION", 1), ("ASSIST OPTION", 2), ("DETAIL OPTION", 3))
     for i, (label, act) in enumerate(actions):
         first = i == 0
-        img = plate(197, 34, (214, 124, 34) if first else (24, 36, 62), (160, 84, 20) if first else (17, 25, 45), AMBER if first else EDGE, 6)
+        img = plate(197, 34, (76, 76, 76) if first else (33, 33, 33), (50, 50, 50) if first else PLATE, TEXT if first else EDGE, 6)
         img.alpha_composite(words(label, 16, WHITE if first else TEXT, (197, 34), "c"))
         sk.place(sk.picture(f"act-{i}", sk.atlas.add(("act", i), img), act=act), 40 + i * 205.4, 1039, 197, 34)
 
@@ -671,7 +641,7 @@ def footer(sk):
 def windows(sk):
     """The option windows. Every element shows on op 20+n and fades in on timer 20+n, which the host restarts."""
     pw, ph, columns = 480, 60, 3
-    pill = sk.atlas.add("pill", plate(pw, ph, (34, 50, 84), (22, 33, 58), EDGE, 9))
+    pill = sk.atlas.add("pill", plate(pw, ph, (36, 36, 36), PLATE, EDGE, 9))
 
     for n, (title, key, rows) in WINDOWS.items():
         def show(put, *args, a=255, **extra):
@@ -680,11 +650,11 @@ def windows(sk):
         height = 230 + math.ceil((len(rows) + 1) / columns) * 76
         top = (984 - height) // 2 + 30
         # The veil is a button: a click beside the rows closes the window instead of reaching the list below.
-        show(sk.place, sk.panel(f"veil-{n}", "050810", act=n), 0, 0, W, H, a=214)
-        show(sk.place, sk.panel(f"window-{n}", "0F182C"), 180, top, 1560, height, a=250)
-        show(sk.fill, 180, top, 1560, 3, AMBER)
+        show(sk.place, sk.panel(f"veil-{n}", "000000", act=n), 0, 0, W, H, a=214)
+        show(sk.place, sk.panel(f"window-{n}", "141414"), 180, top, 1560, height, a=250)
+        show(sk.fill, 180, top, 1560, 3, TEXT)
         show(sk.words, title, 220, top + 28, 38, TEXT, face="Michroma-Regular")
-        show(sk.words, f"HOLD {key}", 1700, top + 44, 18, AMBER, align="r")
+        show(sk.words, f"HOLD {key}", 1700, top + 44, 18, TEXT, align="r")
         show(sk.fill, 220, top + 100, 1480, 1, EDGE)
 
         def row(name, hint, index):
@@ -695,17 +665,17 @@ def windows(sk):
             show(sk.place, sk.picture(f"row-{n}-{name}", pill, **({"act": act} if act else {})), x, t, pw, ph)
             left = x + 18
             if hint:
-                show(sk.words, hint, left, t + 19, 17, MINT)
+                show(sk.words, hint, left, t + 19, 17, DIM)
                 left += int(font(17).getlength(hint)) + 14
             show(sk.words, label, left, t + 18, 18)
             if name == "target":
-                show(sk.text, x + 200, t + 15, 262, 30, AMBER, ref=3, align=2)
+                show(sk.text, x + 200, t + 15, 262, 30, TEXT, ref=3, align=2)
             elif name == "timing":
-                show(sk.number, 12, x + pw - 18 - 4 * MD[0], t + 16, MD, 4, AMBER, cells=24)
+                show(sk.number, 12, x + pw - 18 - 4 * MD[0], t + 16, MD, 4, TEXT, cells=24)
             elif name == "green":
-                show(sk.number, 313, x + pw - 18 - 4 * MD[0], t + 16, MD, 4, AMBER)
+                show(sk.number, 313, x + pw - 18 - 4 * MD[0], t + 16, MD, 4, TEXT)
             else:
-                show(sk.place, sk.values(name, 24, (230, 36)), x + pw - 18 - 230, t + 12, 230, 36, AMBER)
+                show(sk.place, sk.values(name, 24, (230, 36)), x + pw - 18 - 230, t + 12, 230, 36, TEXT)
 
         for index, (name, hint) in enumerate(rows):
             if name == "limit":
@@ -713,13 +683,19 @@ def windows(sk):
                     row(name, hint, index)
             else:
                 row(name, hint, index)
-        close = plate(300, 50, (92, 62, 30), (62, 42, 22), AMBER, 8)
+        close = plate(300, 50, (70, 70, 70), (44, 44, 44), TEXT, 8)
         close.alpha_composite(words("CLOSE", 20, WHITE, (300, 50), "c"))
         show(sk.place, sk.picture(f"close-{n}", sk.atlas.add("close", close), act=n), 810, top + height - 72, 300, 50)
 
 
 def build_select():
     sk = Skin(5, "Soluthm Meridian Select")
+    with Image.open(IMG / "nyc.jpg") as photo:
+        photo_w, photo_h = photo.size
+    crop_w = min(photo_w, photo_h * W // H)
+    crop_h = min(photo_h, photo_w * H // W)
+    sk.define("image", "photo", src=2, x=(photo_w - crop_w) // 2, y=(photo_h - crop_h) // 2, w=crop_w, h=crop_h)
+    sk.place("photo", 0, 0, W, H, filter=1)
     sk.define("image", "bg", src=0, x=0, y=0, w=W, h=H)
     sk.place("bg", 0, 0, W, H)
     song_title(sk)
@@ -735,11 +711,8 @@ def build_select():
 
 
 def main():
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    IMG.mkdir(parents=True)
-    make_background()
     build_select()
+    make_background()
     files = sorted(p for p in OUT.rglob("*") if p.is_file())
     print("\n".join(f"{p.relative_to(OUT)}  {p.stat().st_size // 1024} KB" for p in files))
 
