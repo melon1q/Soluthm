@@ -342,6 +342,7 @@ constexpr int ID_GAUGE_AUTO_SHIFT=1306,ID_GAUGE_SHIFT_BOTTOM=1307,ID_BGA_VIDEO_R
 constexpr int ID_BGA_VIDEO_FPS=1310,ID_SELECT_POWER_SAVING=1311,ID_SELECT_POWER_DELAY=1312,ID_SELECT_POWER_FPS=1313;
 constexpr int ID_TOP_MENU_BAR=1314;
 constexpr int ID_DISCORD_PRESENCE=1315, ID_READY_BPM_BEEP=1316, ID_RECORD_SCREENSHOT=1317, ID_CONTROLLER_POLL_RATE=1318;
+constexpr int ID_GREEN_NUMBER=1320, ID_NORMALIZE_PLAY=1321, ID_NORMALIZE_PREVIEW=1322, ID_NO_MINE=1323, ID_LEGACY_NOTE=1324;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -932,7 +933,7 @@ bool gPlayArtworkStale=true; // the play skin's stage file / BACKBMP need readin
 int gExtraNoteDepth{},gExtraLongNote{};
 std::wstring gTrainer,gArrangement,gOnlineTarget;
 bms::SongQuery gQuery;
-// Saved F7 filters ([Filters] name=query): ROOT folder rows below FAVORITE and IGNORE. gFilterFolder is
+// Saved library filters ([Filters] name=query): ROOT folder rows below FAVORITE and IGNORE. gFilterFolder is
 // the one open (-1 none); its query is parsed once on entry, not per list rebuild.
 constexpr int filterFolderBase = -6000100, filterFolderLimit = 64;
 std::vector<std::pair<std::wstring,std::wstring>> gFilterFolders;
@@ -3535,7 +3536,7 @@ void cycleSongSort(bool forward = true) {
 
 // EX score the play races against (LR2 play numbers 151 / 108, bar graphs 14 / 15).
 std::optional<int> onlineTarget(int notes);
-// Said once when a play starts: whether the F7 IR target is in use or the local target stands in for it
+// Said once when a play starts: whether the IR target is in use or the local target stands in for it
 // (offline, not signed in, no answer yet, another rule or rate).
 void announceOnlineTarget() {
     if(gIrBattleEx){setStatus(L"IR G-BATTLE "+gOnlineTarget+L" EX "+std::to_wstring(*gIrBattleEx));return;}

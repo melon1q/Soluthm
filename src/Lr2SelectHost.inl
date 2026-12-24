@@ -806,7 +806,7 @@ void captureBeatorajaSelectRecord(const PlayRecord* record,int notes) {
     }
 }
 
-// The rival is another local profile (F7 target "profile:<id>"): its name, its best on this chart (271 EX score,
+// The rival is another local profile (target "profile:<id>"): its name, its best on this chart (271 EX score,
 // 280-284 judgements, 285-289 percent, 371 lamp) and options 352-354, my best against it.
 void captureBeatorajaSelectRival(int index,int notes,soluthm::skin::BeatorajaPlayState& state) {
     auto& data=gBeatorajaSelectData;

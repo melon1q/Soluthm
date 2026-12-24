@@ -1,5 +1,5 @@
 ﻿// Value commands shared by the migrated pages. Summary entries resolve to the same canonical keys.
-struct RmlSettingBinding { const char* element; int command; enum Kind { Range, Select, Check } kind; };
+struct RmlSettingBinding { const char* element; int command; enum Kind { Range, Select, Check, Text } kind; };
 const std::vector<RmlSettingBinding>& rmlSettingBindings() {
     static const std::vector<RmlSettingBinding> bindings{
         {"master-volume",ID_VOLUME_BASE,RmlSettingBinding::Range},
@@ -31,6 +31,11 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"hidden-note",ID_HIDDEN_NOTE,RmlSettingBinding::Select},
         {"processed-note",ID_PROCESSED_NOTE,RmlSettingBinding::Select},
         {"game-speed",ID_SPEED,RmlSettingBinding::Select},
+        {"tool-green",ID_GREEN_NUMBER,RmlSettingBinding::Text},
+        {"no-mine",ID_NO_MINE,RmlSettingBinding::Check},
+        {"legacy-note",ID_LEGACY_NOTE,RmlSettingBinding::Check},
+        {"normalize-play",ID_NORMALIZE_PLAY,RmlSettingBinding::Check},
+        {"normalize-preview",ID_NORMALIZE_PREVIEW,RmlSettingBinding::Check},
         {"game-hs-fix",ID_HI_SPEED_FIX,RmlSettingBinding::Select},
         {"game-lane-option",ID_LANE_OPTION,RmlSettingBinding::Select},
         {"game-lane-option-2p",ID_LANE_OPTION_2P,RmlSettingBinding::Select},

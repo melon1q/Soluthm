@@ -8,7 +8,7 @@
 #include <string>
 
 namespace bms {
-// The integer options, in the order of the values: first the game's settings, then those of the F7 play
+// The integer options, in the order of the values: first the game's settings, then those of the play
 // tools and the LN choice.
 inline constexpr std::array<const wchar_t*, 21> chartPlayOptionNames{
     L"Gauge", L"GaugeAutoShift", L"BottomShiftableGauge", L"LaneOption", L"LaneOption2P", L"DpOption",

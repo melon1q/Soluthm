@@ -184,7 +184,7 @@ beatoraja 스킨의 `font`에 `.fnt`(AngelCode BMFont 텍스트 형식)를 지�
 
 **미지원**
 - BMZ 상세 옵션 메뉴(`bmz.get_option("bmz_detail_menu")`): BMZ 설정값이 없으므로 기본값 "0"으로 꺼진 채 둔다.
-- BMZ 배틀 문구(텍스트 86, 20207), IR 순위 이름 slider type 0: Soluthm에 해당 데이터가 없어 그리지 않는다. 라이벌(숫자 271, 텍스트 1)은 2026-12-23부터 F7에서 고른 로컬 프로필의 값을 쓴다([선곡 화면](BeatorajaSkinSupport.md#선곡-화면-type-5), 실기 확인 전).
+- BMZ 배틀 문구(텍스트 86, 20207), IR 순위 이름 slider type 0: Soluthm에 해당 데이터가 없어 그리지 않는다. 라이벌(숫자 271, 텍스트 1)은 2026-12-23부터 타깃(현재 설정(F1) → IR → 타깃)에서 고른 로컬 프로필의 값을 쓴다([선곡 화면](BeatorajaSkinSupport.md#선곡-화면-type-5), 실기 확인 전).
 - `default_info_songs`·`default_info_random`: 스킨이 가리키는 `select_skinparts/default_info/parts.png`가 스킨 폴더에 없어 그리지 않는다.
 
 ## 플레이 화면 (Rmz-skin·WMII 기준)

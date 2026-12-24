@@ -46,6 +46,8 @@
 <h3>판정 · 속도</h3>
 <div class="row"><label for="game-speed">노트 배속</label><div class="ctl stepper"><select id="game-speed"></select><button id="game-speed-dec" class="step">−</button><button id="game-speed-inc" class="step">+</button></div></div>
 <div class="row"><label for="game-hs-fix">HI-SPEED FIX</label><div class="ctl"><select id="game-hs-fix"></select></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-tool-green">녹색 숫자 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="tool-green" type="text" maxlength="4" value="" /><button id="tool-green-apply" class="apply">적용</button></div></div>
+<div class="description" id="help-text-tool-green">0은 CLASSIC, 1~2000은 BPM이 바뀌어도 노트가 보이는 시간을 맞추는 FLOATING입니다. 곡 선택 화면에서만 바꿀 수 있습니다.</div>
 <div class="row"><label for="game-timing-hint">FAST / SLOW 표시</label><div class="ctl"><select id="game-timing-hint"></select></div></div>
 <div class="row"><button class="help-toggle" id="help-toggle-game-accuracy">낮은 판정 시 재시작 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><select id="game-accuracy"></select></div></div>
 <div class="description" id="help-text-game-accuracy">선택한 판정보다 낮으면 곡을 다시 시작합니다.</div>
@@ -73,6 +75,13 @@
 <div class="description" id="help-text-game-dp-option">FLIP은 10K·14K, BATTLE은 5K·7K에서 적용됩니다.</div>
 <div class="row"><label>오토 스크래치 1P (보조)</label><div class="ctl"><select id="auto-scratch" style="display:none"></select><div class="seg"><button id="auto-scratch:0">끔</button><button id="auto-scratch:1">켬</button></div></div></div>
 <div class="row"><label>오토 스크래치 2P (10K/14K)</label><div class="ctl"><select id="auto-scratch-2p" style="display:none"></select><div class="seg"><button id="auto-scratch-2p:0">끔</button><button id="auto-scratch-2p:1">켬</button></div></div></div>
+<div class="row"><button class="help-toggle" id="help-toggle-no-mine">지뢰 제거 (NO MINE) <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="no-mine" type="checkbox" /></div></div>
+<div class="description" id="help-text-no-mine">지뢰 노트를 없앱니다. 기록은 따로 저장됩니다. 곡 선택 화면에서만 바꿀 수 있습니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-legacy-note">LN 제거 (LEGACY NOTE) <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="legacy-note" type="checkbox" /></div></div>
+<div class="description" id="help-text-legacy-note">롱노트를 일반 노트로 바꿉니다. 기록은 따로 저장됩니다. 곡 선택 화면에서만 바꿀 수 있습니다.</div>
+<div class="row"><button class="help-toggle" id="help-toggle-tool-trainer">7KEY 트레이너 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="tool-trainer" type="text" maxlength="7" value="" /><button id="tool-trainer-apply" class="apply">적용</button></div></div>
+<div class="description" id="help-text-tool-trainer">1xx4xxx처럼 고정할 레인에 1~7을, 랜덤 자리에 x를 넣습니다. 비우면 끕니다. 아래 버튼은 저장된 배치를 입력란에 채우며, 적용을 눌러야 저장됩니다. 곡 선택 화면에서만 바꿀 수 있습니다.</div>
+<div class="actions"><button id="tool-trainer-last">마지막 배치</button><button id="tool-trainer-replay">리플레이 배치</button></div>
 <h3>표시 옵션</h3>
 <div class="row"><label>숨은 노트 표시</label><div class="ctl"><select id="hidden-note" style="display:none"></select><div class="seg"><button id="hidden-note:0">끔</button><button id="hidden-note:1">켬</button></div></div></div>
 <div class="row"><label>처리된 노트 표시</label><div class="ctl"><select id="processed-note" style="display:none"></select><div class="seg"><button id="processed-note:0">끔</button><button id="processed-note:1">켬</button></div></div></div>
@@ -118,6 +127,7 @@
 <div class="row"><label for="key-volume">키음</label><div class="ctl"><input id="key-volume" type="range" min="0" max="100" step="1" value="0" /><div id="key-volume-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="sfx-volume">효과음</label><div class="ctl"><input id="sfx-volume" type="range" min="0" max="100" step="1" value="0" /><div id="sfx-volume-value" class="range-value">0%</div></div></div>
 <div class="row"><label for="select-bgm-volume">선곡 BGM</label><div class="ctl"><input id="select-bgm-volume" type="range" min="0" max="100" step="1" value="0" /><div id="select-bgm-volume-value" class="range-value">0%</div></div></div>
+<div class="row"><label for="normalize-play">플레이 음량 정규화</label><div class="ctl"><input id="normalize-play" type="checkbox" /></div></div>
 <h3>지연 보정</h3>
 <div class="row"><button class="help-toggle" id="help-toggle-audio-latency">오디오 지연 보정 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="audio-latency" type="range" min="-200" max="200" step="1" value="0" /><div id="audio-latency-value" class="range-value">0 ms</div></div></div>
 <div class="description" id="help-text-audio-latency">소리가 화면보다 늦게 들리면 + 값을 올립니다. 노트 화면, 판정, BGA가 함께 이동하며 키음 재생 시점은 바뀌지 않습니다.</div>
@@ -128,6 +138,7 @@
 <h3>곡 미리듣기</h3>
 <div class="row"><label for="song-preview">곡 미리듣기 재생</label><div class="ctl"><input id="song-preview" type="checkbox" /></div></div>
 <div class="row"><label for="preview-volume">미리듣기 음량</label><div class="ctl"><input id="preview-volume" type="range" min="0" max="100" step="1" value="0" /><div id="preview-volume-value" class="range-value">0%</div></div></div>
+<div class="row"><label for="normalize-preview">미리듣기 음량 정규화</label><div class="ctl"><input id="normalize-preview" type="checkbox" /></div></div>
 <h3><button class="help-toggle" id="help-toggle-audio-effects">이퀄라이저 · 이펙터 · 피치 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button></h3>
 <div class="description" id="help-text-audio-effects">밴드, FX 1~3, 피치의 종류와 값은 LR2 선곡 스킨의 EFFECTS 패널에서 바꿉니다. 피치로 곡 속도가 바뀐 플레이는 기록과 리플레이를 저장하지 않습니다.</div>
 <div class="row"><label for="equalizer">이퀄라이저 사용</label><div class="ctl"><input id="equalizer" type="checkbox" /></div></div>
@@ -233,6 +244,8 @@
 <h3>라이벌</h3>
 <div class="row"><label for="ir-rival">라이벌 ID</label><div class="ctl"><input id="ir-rival" type="text" value="" /></div></div>
 <div class="actions"><button id="ir-rival-add">라이벌 추가</button><button id="ir-rival-delete">라이벌 삭제</button></div>
+<div class="row"><button class="help-toggle" id="help-toggle-tool-target">타깃 <span class="help-marker help-marker-closed">▸</span><span class="help-marker help-marker-open">▾</span></button><div class="ctl"><input id="tool-target" type="text" maxlength="200" value="" /><button id="tool-target-apply" class="apply">적용</button></div></div>
+<div class="description" id="help-text-tool-target">점수를 비교할 상대입니다. IR은 #1, next, best, @별칭을, 이 PC의 다른 프로필은 profile:id를 입력합니다. 첫 프로필은 profile:default입니다. 비우면 로컬 타깃을 씁니다. 곡 선택 화면에서만 바꿀 수 있습니다.</div>
 <div class="hint">채보별 순위 확인과 기록 제출은 선곡 · 결과 화면에서 F11로 엽니다.</div>
 </div>
 
@@ -243,6 +256,13 @@
 <div class="actions"><button id="library-add">BMS 폴더 추가</button><button id="library-edit">경로 변경</button><button id="library-remove">등록 해제</button><button id="library-rescan">선택한 폴더 재검색</button><button id="library-refresh">전체 새로고침</button></div>
 <div class="row"><label for="library-navigation">폴더 탐색</label><div class="ctl"><select id="library-navigation"></select></div></div>
 <div id="library-status" class="hint"></div>
+<h3>라이브러리 필터</h3>
+<div class="row"><label for="filter-query">검색 조건</label><div class="ctl"><input id="filter-query" type="text" maxlength="200" value="" /></div></div>
+<div id="filter-query-example" class="hint"></div>
+<div class="row"><label for="filter-list">저장된 폴더</label><div class="ctl"><select id="filter-list" style="white-space: nowrap; overflow: hidden;"></select></div></div>
+<div class="row"><label for="filter-name">폴더 이름</label><div class="ctl"><input id="filter-name" type="text" maxlength="48" value="" /></div></div>
+<div class="actions"><button id="filter-save">저장</button><button id="filter-delete">삭제</button><button id="filter-apply">적용</button></div>
+<div class="hint">적용: 저장한 이름은 ROOT 폴더로 열고, 그 외에는 검색 조건으로 목록을 거릅니다. 설정창은 닫힙니다.</div>
 <h3>난이도표</h3>
 <div class="row"><label for="table-url">난이도표 URL</label><div class="ctl"><input id="table-url" type="text" value="" /></div></div>
 <div class="actions"><button id="table-add">추가</button><button id="table-remove">선택한 난이도표 제거</button><button id="table-refresh">모두 새로고침</button></div>

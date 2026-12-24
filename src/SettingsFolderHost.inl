@@ -4,7 +4,7 @@
 
 enum class SettingRowKind { Select, Range, Check, Open };
 // category: the settings window page (see customRandomSettingsCategory in Main.cpp).
-struct SettingRow { int category; const wchar_t* name; SettingRowKind kind; int command=0, low=0, high=0, step=1; const wchar_t* unit=L""; };
+struct SettingRow { int category; const wchar_t* name; SettingRowKind kind; int command=0, low=0, high=0, step=1; const wchar_t* unit=L""; const wchar_t* note=L""; }; // note: what the search says of an Open row
 struct SettingCategory { int page; const wchar_t* name; };
 constexpr std::array<SettingCategory,10> settingCategories{{{generalSettingsCategory,L"GENERAL"},{0,L"GAMEPLAY"},{6,L"INPUT"},{2,L"AUDIO"},
     {1,L"DISPLAY"},{graphicsSettingsCategory,L"GRAPHICS"},{5,L"SKIN"},{7,L"IR"},{3,L"SONG LIBRARY"},{advancedSettingsCategory,L"ADVANCED"}}};
@@ -17,6 +17,7 @@ const std::vector<SettingRow>& settingRows() {
         {generalSettingsCategory,L"Language, Theme & Updates...",K::Open},
         {0,L"Note Speed",K::Select,ID_SPEED},
         {0,L"HI-SPEED FIX",K::Select,ID_HI_SPEED_FIX},
+        {0,L"Green Number (0 = CLASSIC)",K::Range,ID_GREEN_NUMBER,0,2000,10},
         {0,L"Lane Option (1P)",K::Select,ID_LANE_OPTION},
         {0,L"Auto Scratch (1P)",K::Select,ID_AUTO_SCRATCH},
         {0,L"Auto Scratch (2P, 10K/14K)",K::Select,ID_AUTO_SCRATCH_2P},
@@ -25,6 +26,9 @@ const std::vector<SettingRow>& settingRows() {
         {0,L"Mark Processed Notes",K::Select,ID_PROCESSED_NOTE},
         {0,L"Lane Option (2P, 10K/14K)",K::Select,ID_LANE_OPTION_2P},
         {0,L"DP Option (FLIP / BATTLE)",K::Select,ID_DP_OPTION},
+        {0,L"NO MINE",K::Check,ID_NO_MINE},
+        {0,L"LEGACY NOTE",K::Check,ID_LEGACY_NOTE},
+        {0,L"7KEY Trainer...",K::Open,0,0,0,1,L"",L"플레이 · 7KEY 트레이너의 고정 배치를 정하거나 마지막·리플레이 배치를 불러옵니다."},
         {0,L"Gauge Mode",K::Select,ID_GROOVE_GAUGE},
         {0,L"Gauge Auto Shift",K::Select,ID_GAUGE_AUTO_SHIFT},
         {0,L"Bottom Shiftable Gauge",K::Select,ID_GAUGE_SHIFT_BOTTOM},
@@ -47,9 +51,11 @@ const std::vector<SettingRow>& settingRows() {
         {2,L"Music Volume",K::Range,ID_VOLUME_BASE+1,0,100,5,L"%"},
         {2,L"Key Sound Volume",K::Range,ID_VOLUME_BASE+2,0,100,5,L"%"},
         {2,L"Effect Volume",K::Range,ID_VOLUME_BASE+3,0,100,5,L"%"},
+        {2,L"Normalize Play Volume",K::Check,ID_NORMALIZE_PLAY},
         {2,L"Select BGM Volume",K::Range,ID_SELECT_BGM_VOLUME,0,100,5,L"%"},
         {2,L"Song Preview",K::Check,ID_SONG_PREVIEW},
         {2,L"Preview Volume",K::Range,ID_PREVIEW_VOLUME,0,100,5,L"%"},
+        {2,L"Normalize Preview Volume",K::Check,ID_NORMALIZE_PREVIEW},
         {2,L"Equalizer",K::Check,ID_EQUALIZER},
         {2,L"Effector (FX)",K::Check,ID_EFFECTOR},
         {2,L"Pitch",K::Check,ID_PITCH},
@@ -78,7 +84,9 @@ const std::vector<SettingRow>& settingRows() {
         {graphicsSettingsCategory,L"Note Antialiasing",K::Check,ID_NOTE_ANTIALIAS},
         {5,L"LR2 Skin Selection & Options...",K::Open},
         {7,L"Player & Internet Ranking...",K::Open},
+        {7,L"Score Target (IR / Profile)...",K::Open,0,0,0,1,L"",L"IR · 라이벌 · 점수를 비교할 타깃을 정합니다. #1, next, best, @별칭, profile:id"},
         {3,L"Song Library...",K::Open},
+        {3,L"Library Filters...",K::Open,0,0,0,1,L"",L"곡 관리 · 라이브러리 필터 · 검색 조건으로 목록을 거르거나 가상 폴더로 저장합니다."},
         {3,L"Difficulty Tables...",K::Open},
         {advancedSettingsCategory,L"GPU Usage Limit",K::Range,ID_GPU_LIMIT,10,100,5,L"%"},
         {advancedSettingsCategory,L"DirectComposition",K::Check,ID_DIRECT_COMPOSITION},
@@ -92,6 +100,7 @@ const std::vector<SettingRow>& settingRows() {
 // The same conditions under which the settings window disables a control.
 bool settingRowEnabled(int command) {
     if(command==ID_GPU_LIMIT||command==ID_DIRECT_COMPOSITION)return gCompositionEnabled;
+    if(command>=ID_GREEN_NUMBER&&command<=ID_LEGACY_NOTE)return playToolsAvailable();
     if(command==ID_LOW_LATENCY)return gReflexRequested||(gCompositionEnabled&&latency::cachedReflexCapability().supported&&
         gCompositionPresenter.lowLatency().status(latency::Mode::Reflex)!=latency::Status::SessionDisabled);
     return true;

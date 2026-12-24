@@ -115,6 +115,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     const auto snapshot = settingsController().snapshot();
     for(const auto& binding:rmlSettingBindings()) {
         const int value=snapshot.at(bms::SettingsController::canonicalId(binding.command));
+        if(binding.kind==RmlSettingBinding::Text) continue; // typed; syncPlayToolSettings
         if(binding.kind==RmlSettingBinding::Check) gRmlSettingsPage.setChecked(binding.element,value!=0);
         else gRmlSettingsPage.setValue(binding.element,std::to_string(value));
         if(binding.kind==RmlSettingBinding::Select)
@@ -159,6 +160,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     syncLr2SkinSettings();
     syncTableSettings();
     syncPlayerSettings();
+    syncPlayToolSettings();
     syncLauncherParitySettings();
     const auto folderText=[](const std::filesystem::path& folder,const char* fallback){
         if(folder.empty())return settingsText(fallback);
@@ -222,6 +224,7 @@ bool showRmlSettingsPage() {
                 if(handleLr2SkinSetting(id,value))return;
                 if(handleTableSetting(id,value))return;
                 if(handlePlayerSetting(id,value))return;
+                if(handlePlayToolSetting(id,value))return;
                 if(handleLauncherParitySetting(id,value))return;
                 if(id=="key-mode"){if(gCapturingBindings)cancelKeyBindingCapture();try{gBindingMode=std::clamp(std::stoi(value),0,bms::KeyProfiles::profileCount-1);}catch(...){}syncRmlSettingsState();return;}
                 if(id.starts_with("library-")) {
@@ -272,6 +275,7 @@ bool showRmlSettingsPage() {
                 if(!gRmlSettingsPage.setValue(binding.element,"0")) throw std::runtime_error("Missing settings control");
             }
             fillPlayerSettings();
+            fillPlayToolSettings(true);
             fillCustomRandomRmlSettings();
             fillLauncherParitySettings();
         }

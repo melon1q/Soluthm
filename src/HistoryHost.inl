@@ -289,7 +289,7 @@ void historyPlayReplay(size_t chartIndex,int nth) {
     });
 }
 
-// ---- Another local profile as the rival (F7 target "profile:<id>", "profile:default" for the first one) ----
+// ---- Another local profile as the rival (target "profile:<id>", "profile:default" for the first one) ----
 // Its best records of the same rule are read once, read-only, from its own file; records are keyed by
 // chart hash, so they match across profiles. Nothing is ever written to it.
 constexpr int rivalAheadFolderId=-6000202;

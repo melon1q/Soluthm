@@ -41,6 +41,11 @@ const wchar_t* description(const SettingRow& row){
     case ID_NOTE_DISPLAY_OFFSET:return L"노트가 보이는 시점만 조절합니다.";
     case ID_AUDIO_LATENCY:return L"오디오 출력 지연에 맞춰 플레이 기준 시각을 보정합니다.";
     case ID_AUTO_JUDGE_MODE:return L"FAST/SLOW 경향으로 판정 보정을 제안하거나 실시간으로 적용합니다.";
+    case ID_GREEN_NUMBER:return L"녹색 숫자 · 0은 CLASSIC, 1~2000은 BPM이 바뀌어도 노트가 보이는 시간을 맞추는 FLOATING입니다.";
+    case ID_NORMALIZE_PLAY:return L"플레이 음량 정규화 · 곡마다 다른 소리 크기를 비슷하게 맞춥니다.";
+    case ID_NORMALIZE_PREVIEW:return L"미리듣기 음량 정규화 · 미리듣기의 소리 크기를 비슷하게 맞춥니다.";
+    case ID_NO_MINE:return L"지뢰 제거 · 지뢰 노트를 없앱니다. 기록은 따로 저장됩니다.";
+    case ID_LEGACY_NOTE:return L"LN 제거 · 롱노트를 일반 노트로 바꿉니다. 기록은 따로 저장됩니다.";
     case ID_LANE_OPTION:case ID_LANE_OPTION_2P:return L"다음 플레이에서 노트 레인 배치를 바꿉니다.";
     case ID_BGA_DARKNESS:return L"플레이 중 배경 영상의 밝기를 조절합니다.";
     case ID_BGA_VIDEO_FPS:return L"BGA 영상 프레임만 제한합니다. 노트 표시 FPS는 유지됩니다.";
@@ -53,6 +58,7 @@ const wchar_t* description(const SettingRow& row){
     case ID_RECORD_SCREENSHOT:return L"기록 갱신 시 결과 화면을 자동으로 저장합니다.";
     case ID_SELECT_POWER_SAVING:return L"선곡 화면에서 입력이 없을 때 프레임을 줄여 절전합니다.";
     }
+    if(*row.note)return row.note;
     constexpr const wchar_t* categories[]={L"게임 플레이 · 판정 · 노트",L"화면 · 해상도 · FPS",L"오디오 · 소리 · 음량",
         L"곡 관리 · 곡 폴더 · 라이브러리 · 난이도표",L"요약",L"스킨",L"키 설정 · 입력",L"IR · 플레이어 · 인터넷 랭킹",L"랜덤",
         L"일반 · 언어 · 테마 · 업데이트",L"그래픽 · 렌더링 · BGA",L"고급 · 성능 · 실험적 기능"};

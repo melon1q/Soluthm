@@ -1,5 +1,18 @@
 ﻿// Included by Main.cpp inside its application namespace. Device operations
 // remain here; their inputs and SettingsController contain no UI handles.
+// What the play tools hold decides the record file and the song list, so it changes on song select only.
+bool playToolsAvailable() {
+    return !gStartupSplash && !gPlaying && !gLoading && !gShowingResult && !gCourse.active() && !gCourseResultShown;
+}
+// After [PlayTools] or [Filters] changed: reads them again with the records of the rules they select.
+void reloadPlayRules() {
+    gScoreSource = 0;
+    loadPlayRecords();
+    rebuildChartRecordKeys();
+    irSkinInvalidate();
+    rebuildSongRows(selectedGroupIndex());
+}
+
 int readSettingValue(int id) {
     if(id==ID_SEPARATOR_OPACITY)return gSeparatorOpacity;
     if (id >= ID_VOLUME_BASE && id < ID_VOLUME_BASE + 4) return gVolumes[id - ID_VOLUME_BASE];
@@ -78,6 +91,11 @@ int readSettingValue(int id) {
     case ID_NOTE_SUBPIXEL: return gNoteSubpixel;
     case ID_NOTE_ANTIALIAS: return gNoteAntialias;
     case ID_LOW_LATENCY: return gReflexRequested;
+    case ID_GREEN_NUMBER: return gGreenTarget;
+    case ID_NORMALIZE_PLAY: return gNormalizePlay;
+    case ID_NORMALIZE_PREVIEW: return gNormalizePreview;
+    case ID_NO_MINE: return gNoMine;
+    case ID_LEGACY_NOTE: return gLegacy;
     case ID_RESOLUTION:
         if (!gResolutionConfigured) return 0;
         for (size_t i = 0; i < gResolutionOptions.size(); ++i)
@@ -259,6 +277,23 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         gJudgeLineOffset = std::clamp(gJudgeLineOffset, 40 - nominal, std::max(40, gWindowHeight - 112) - nominal);
         break;
     }
+    case ID_GREEN_NUMBER: case ID_NORMALIZE_PLAY: case ID_NORMALIZE_PREVIEW: case ID_NO_MINE: case ID_LEGACY_NOTE: {
+        if (!playToolsAvailable()) { error = L"곡 선택 화면에서 변경하세요."; return false; }
+        const wchar_t* key = id == ID_GREEN_NUMBER ? L"Green" : id == ID_NORMALIZE_PLAY ? L"Normalize" :
+            id == ID_NORMALIZE_PREVIEW ? L"Preview" : id == ID_NO_MINE ? L"NoMine" : L"Legacy";
+        if (gSettingsFile.empty() || !WritePrivateProfileStringW(L"PlayTools", key, std::to_wstring(value).c_str(), gSettingsFile.c_str())) {
+            error = L"설정 저장 실패";
+            return false;
+        }
+        if (id == ID_GREEN_NUMBER) gGreenTarget = value;
+        else if (id == ID_NORMALIZE_PLAY) gNormalizePlay = value != 0;
+        else if (id == ID_NORMALIZE_PREVIEW) {
+            gNormalizePreview = value != 0;
+            gSongPreview.setNormalization(gNormalizePreview ? gSettingsFile.parent_path() : std::filesystem::path{});
+            gBrowseAudioKey.clear(); // plays the preview again
+        } else reloadPlayRules();
+        break;
+    }
     default: error = L"지원하지 않는 설정입니다."; return false;
     }
     return true;
@@ -280,6 +315,7 @@ HWND settingControl(int id) {
     case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
     case ID_SELECT_POWER_SAVING: case ID_SELECT_POWER_DELAY: case ID_SELECT_POWER_FPS:
     case ID_TOP_MENU_BAR: case ID_DISCORD_PRESENCE:
+    case ID_NORMALIZE_PLAY: case ID_NORMALIZE_PREVIEW: case ID_NO_MINE: case ID_LEGACY_NOTE:
         return GetDlgItem(gSettingsBody, id);
     case ID_BGA_DARKNESS: return gBgaDarknessChoice; case ID_LANE_COVER: return gLaneCoverSlider;
     case ID_SCREEN_MODE: return gScreenModeChoice; case ID_GEAR_POSITION: return gGearChoice;
@@ -307,9 +343,11 @@ HWND settingControl(int id) {
     default: return nullptr;
     }
 }
+void syncPlayToolSettings();
 void refreshSettingControls(int id) {
     if (gRmlSettingsPageActive) return;
     if (!gSettingsWindow || !IsWindow(gSettingsWindow)) return;
+    if (id == ID_GREEN_NUMBER) { syncPlayToolSettings(); return; } // a typed field
     const int value = readSettingValue(id); HWND control = settingControl(id);
     if (id == ID_COMPOSITION) {
         if (gGpuLimitSlider) EnableWindow(gGpuLimitSlider, gCompositionEnabled);

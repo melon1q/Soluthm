@@ -14,6 +14,8 @@
 
 ## F7 플레이 도구
 
+> 이후 F7 창은 없어지고 항목은 설정창(F1)으로 옮겼다. 현재 위치는 [PlayOptions.md](PlayOptions.md)의 "플레이 도구 항목"을 본다.
+
 ### 녹색 숫자 (FLOATING HI-SPEED)
 - 0이면 CLASSIC(기존 배속), 1~2000이면 FLOATING이다. 노트가 보이는 시간은 `녹색 숫자 ÷ 600`초로 유지된다.
 - 보이는 길이는 SUDDEN+·HIDDEN으로 가려진 부분을 뺀 레인 길이다. REVERSE는 커버를 그리지 않으므로 레인 전체를 쓴다.

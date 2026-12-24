@@ -44,7 +44,7 @@ void scrollSettings(HWND window, int position) {
     const int viewportHeight = std::max(1, static_cast<int>(client.bottom) - 174);
     MoveWindow(gSettingsBody, 0, 96, client.right, viewportHeight, TRUE);
     const int pageHeight = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-        gSettingsCategory == 1 ? 730 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530;
+        gSettingsCategory == 1 ? 730 : gSettingsCategory == 2 ? 832 : gSettingsCategory == 3 ? 820 : 530;
     const int contentHeight = pageHeight - 96;
     gSettingsScroll = std::clamp(position, 0, std::max(0, contentHeight - viewportHeight));
     SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
@@ -147,6 +147,7 @@ std::wstring hudTextYOffsetLabel(int offset) {
 #include "Lr2SkinSettings.inl"
 #include "DifficultyTableSettings.inl"
 #include "PlayerSettings.inl"
+#include "PlayToolsSettings.inl"
 #include "LauncherParitySettings.inl"
 #include "SkinSelectScreen.inl"
 #include "KeyConfigScreen.inl"
@@ -188,6 +189,11 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if(wParam==ID_SETTINGS_SEARCH){
             if(!gCapturingBindings)searchSettings();
+            return 0;
+        }
+        if (wParam >= RML_ACTION_PLAY_TOOL && wParam < RML_ACTION_PLAY_TOOL + PlayToolActionCount) {
+            if (gCapturingBindings) cancelKeyBindingCapture();
+            runPlayToolAction(static_cast<int>(wParam - RML_ACTION_PLAY_TOOL));
             return 0;
         }
         if (wParam == ID_SHOW_WELCOME) {
@@ -246,6 +252,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_RML_SETTINGS_FALLBACK: {
         const auto error = gRmlSettingsPage.error();
         gRmlSettingsPageFailed = true; hideRmlSettingsPage(); gRmlSettingsPage.close();
+        fillPlayToolSettings(false); // the native fields date from when the window opened
         selectSettingsCategory(gSettingsCategory);
         if (IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         setBindingStatus(wParam ? L"기존 설정창을 사용합니다." : L"새 설정 화면에 오류가 있어 기존 설정으로 돌아왔습니다. " + error);
@@ -275,7 +282,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         case SB_THUMBTRACK: case SB_THUMBPOSITION: position = info.nTrackPos; break;
         case SB_TOP: position = 0; break;
         case SB_BOTTOM: position = gSettingsCategory == 0 ? SETTINGS_CONTENT_HEIGHT :
-            gSettingsCategory == 1 ? 730 : gSettingsCategory == 2 ? 760 : gSettingsCategory == 3 ? 820 : 530; break;
+            gSettingsCategory == 1 ? 730 : gSettingsCategory == 2 ? 832 : gSettingsCategory == 3 ? 820 : 530; break;
         }
         scrollSettings(window, position); return 0;
     }
@@ -584,7 +591,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         gSummaryScreenMode = summaryChoice(L"화면 모드", ID_SUMMARY_SCREEN_MODE, 24, 346, 300, static_cast<int>(screenModeLabels.size()), 2 - gScreenMode, screenModeLabels.data());
         gSummaryGauge = summaryChoice(L"게이지 모드", ID_SUMMARY_GAUGE, 400, 346, 330, static_cast<int>(gaugeLabels.size()), static_cast<int>(gGrooveGaugeMode), gaugeLabels.data());
         gSummaryAccuracyLimit=summaryChoice(L"정확도 제한",ID_SUMMARY_ACCURACY_LIMIT,24,446,300,int(accuracyLimitLabels.size()),static_cast<int>(gAccuracyLimit),accuracyLimitLabels.data());
-        gCreatingSettingsCategory = -1;
+        createPlayToolNativeSettings(window);
         selectSettingsCategory(4);
         if (!gMemoryLimitError.empty()) setText(gSettingsStatus, gMemoryLimitError);
         return 0;
@@ -661,6 +668,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             PostMessageW(window,WM_RML_SETTINGS_ACTION,ID_WINDOW_THEME,SendMessageW(reinterpret_cast<HWND>(lParam),CB_GETCURSEL,0,0));
             return 0;
         }
+        if (handlePlayToolNativeCommand(id, HIWORD(wParam))) return 0;
         if (id == customRandomTabId) {
             selectSettingsCategory(customRandomSettingsCategory);
             return 0;
@@ -686,6 +694,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         }
         if (id == ID_SONG_PREVIEW || id == ID_EQUALIZER || id == ID_EFFECTOR || id == ID_PITCH || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
             id == ID_COMPOSITION || id == ID_DISCORD_PRESENCE || id == ID_RESOURCE_USAGE || id == ID_CPU_PERFORMANCE ||
+            (id >= ID_NORMALIZE_PLAY && id <= ID_LEGACY_NOTE) ||
             (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7)) {
             const int value = SendMessageW(settingControl(id), BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (id == ID_COMPOSITION || id == ID_DIRECT_COMPOSITION) postSetting(id, value);

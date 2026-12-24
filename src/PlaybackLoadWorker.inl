@@ -13,7 +13,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     const auto pitch=gPlayPitch;
     const auto dp=gPlayDpOption;
     const int lnChoice = gCourse.running() ? (gCourse.constraints().lnOverride ? gCourse.constraints().lnOverride + 2 : 0) : gLnChoice;
-    // A replay plays with the assists and trainer it was recorded with, not the current F7 settings.
+    // A replay plays with the assists and trainer it was recorded with, not the current settings.
     const bool noMine=replay?(replay->assists&1)!=0:gNoMine&&!gCourse.running();
     const bool legacy=replay?(replay->assists&2)!=0:gLegacy&&!gCourse.running();
     const bool expand=replay?(replay->assists&4)!=0:gExpandJudge&&!gCourse.running();
@@ -51,7 +51,7 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
             parsed.extraAssist=movedSounds>0||longNotes.removed>0||longNotes.addedCharge>0;
             parsed.extraChanged=parsed.extraAssist||longNotes.addedLn>0;
             if(trainer&&(parsed.mode!=bms::ChartMode::SevenKey||dp!=bms::DpOption::Off))
-                gPlaybackJob.error=L"TRAINER는 DP 옵션을 끈 7KEY만 지원합니다. F7에서 해제하세요.";
+                gPlaybackJob.error=L"TRAINER는 DP 옵션을 끈 7KEY만 지원합니다. 설정(F1)의 플레이 페이지에서 해제하세요.";
             else if(!bms::gameplayModeAllowed(parsed))gPlaybackJob.error=bms::gameplayModeBlockReason(parsed);
             else if(!parsed.playable)gPlaybackJob.error=parsed.blockReason;
             else if(!gLoadCancelled){

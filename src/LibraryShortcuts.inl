@@ -79,8 +79,8 @@ bool libraryShortcut(const MSG& m) {
         if(!repeated&&index>=0)historyPlayReplay(size_t(index),int(k-'0'));
         return true;
     }
-    if(!gShowingResult&&!ctrl&&(k==VK_F7||k==VK_F10)){
-        if(!repeated){if(k==VK_F7)openPlayTools();else startFolderAuto();}
+    if(!gShowingResult&&!ctrl&&k==VK_F10){
+        if(!repeated)startFolderAuto();
         return true;
     }
     if(!gShowingResult&&ctrl&&(k=='I'||k=='J')){

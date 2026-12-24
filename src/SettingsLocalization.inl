@@ -423,6 +423,46 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"난이도표를 내려받는 중입니다...", "Downloading difficulty tables…", "難易度表をダウンロード中…"},
     {"난이도표 주소(bmstable 페이지 또는 header.json)를 넣고 추가를 누르세요.", "Enter a bmstable page or header.json URL, then select Add.", "bmstableページまたはheader.jsonのURLを入力して「追加」を押してください。"},
     {"새로고침을 눌러야 인터넷에서 최신 표를 받습니다. 곡 선택 화면의 맨 위 폴더에 표가 나타납니다.", "Refresh to download the latest tables. They appear at the top of song select.", "「更新」で最新の表を取得します。表は選曲画面の先頭に表示されます。"},
+    {"녹색 숫자", "Green Number", "緑数字"},
+    {"0은 CLASSIC, 1~2000은 BPM이 바뀌어도 노트가 보이는 시간을 맞추는 FLOATING입니다. 곡 선택 화면에서만 바꿀 수 있습니다.", "0 is CLASSIC; 1 to 2000 is FLOATING, which keeps the time notes stay visible through BPM changes. Changes only on song select.", "0はCLASSIC、1～2000はBPMが変わってもノーツの表示時間を保つFLOATINGです。選曲画面でのみ変更できます。"},
+    {"지뢰 제거 (NO MINE)", "NO MINE", "地雷なし (NO MINE)"},
+    {"지뢰 노트를 없앱니다. 기록은 따로 저장됩니다. 곡 선택 화면에서만 바꿀 수 있습니다.", "Removes mine notes. Records are kept separately. Changes only on song select.", "地雷ノーツをなくします。記録は別に保存されます。選曲画面でのみ変更できます。"},
+    {"LN 제거 (LEGACY NOTE)", "LEGACY NOTE", "LN解除 (LEGACY NOTE)"},
+    {"롱노트를 일반 노트로 바꿉니다. 기록은 따로 저장됩니다. 곡 선택 화면에서만 바꿀 수 있습니다.", "Turns long notes into plain notes. Records are kept separately. Changes only on song select.", "ロングノーツを通常ノーツにします。記録は別に保存されます。選曲画面でのみ変更できます。"},
+    {"7KEY 트레이너", "7KEY Trainer", "7KEYトレーナー"},
+    {"1xx4xxx처럼 고정할 레인에 1~7을, 랜덤 자리에 x를 넣습니다. 비우면 끕니다. 아래 버튼은 저장된 배치를 입력란에 채우며, 적용을 눌러야 저장됩니다. 곡 선택 화면에서만 바꿀 수 있습니다.", "Enter 1-7 for fixed lanes and x for random ones, such as 1xx4xxx. Blank turns it off. The buttons below fill in a saved arrangement; Apply saves it. Changes only on song select.", "1xx4xxxのように、固定するレーンに1～7、ランダムの位置にxを入力します。空欄でオフになります。下のボタンは保存された配置を入力欄に入れ、「適用」で保存します。選曲画面でのみ変更できます。"},
+    {"마지막 배치", "Last Arrangement", "前回の配置"},
+    {"리플레이 배치", "Replay Arrangement", "リプレイの配置"},
+    {"플레이 음량 정규화", "Normalize Play Volume", "プレイ音量を正規化"},
+    {"미리듣기 음량 정규화", "Normalize Preview Volume", "プレビュー音量を正規化"},
+    {"타깃", "Target", "ターゲット"},
+    {"점수를 비교할 상대입니다. IR은 #1, next, best, @별칭을, 이 PC의 다른 프로필은 profile:id를 입력합니다. 첫 프로필은 profile:default입니다. 비우면 로컬 타깃을 씁니다. 곡 선택 화면에서만 바꿀 수 있습니다.", "Whose score to compare with. Enter #1, next, best or @alias for IR, or profile:id for another profile on this PC (profile:default is the first one). Blank uses the local target. Changes only on song select.", "スコアを比べる相手です。IRは#1、next、best、@別名、このPCの別プロフィールはprofile:idを入力します。最初のプロフィールはprofile:defaultです。空欄ならローカルのターゲットを使います。選曲画面でのみ変更できます。"},
+    {"라이브러리 필터", "Library Filters", "ライブラリフィルター"},
+    {"검색 조건", "Query", "検索条件"},
+    {"저장된 폴더", "Saved Folders", "保存したフォルダー"},
+    {"(새 폴더)", "(New Folder)", "(新しいフォルダー)"},
+    {"폴더 이름", "Folder Name", "フォルダー名"},
+    {"저장", "Save", "保存"},
+    {"삭제", "Delete", "削除"},
+    {"적용", "Apply", "適用"},
+    {"적용: 저장한 이름은 ROOT 폴더로 열고, 그 외에는 검색 조건으로 목록을 거릅니다. 설정창은 닫힙니다.", "Apply opens a saved name as its ROOT folder; otherwise the query filters the list. Settings closes.", "適用：保存名はROOTフォルダーで開き、それ以外は検索条件で絞り込みます。設定画面は閉じます。"},
+    {"녹색 숫자는 0~2000 사이로 입력하세요.", "Enter a green number from 0 to 2000.", "緑数字は0～2000で入力してください。"},
+    {"녹색 숫자를 저장했습니다.", "Green number saved.", "緑数字を保存しました。"},
+    {"저장된 7KEY 배치가 없습니다.", "No saved 7KEY arrangement.", "保存された7KEY配置がありません。"},
+    {"1~7을 중복 없이 입력하고 랜덤 자리는 x로 채우세요.", "Use each of 1-7 at most once and fill random lanes with x.", "1～7を重複なく入力し、ランダムの位置はxにしてください。"},
+    {"7KEY 트레이너를 저장했습니다.", "7KEY trainer saved.", "7KEYトレーナーを保存しました。"},
+    {"7KEY 트레이너를 껐습니다.", "7KEY trainer turned off.", "7KEYトレーナーをオフにしました。"},
+    {"타깃을 확인하세요.", "Check the target.", "ターゲットを確認してください。"},
+    {"타깃을 저장했습니다.", "Target saved.", "ターゲットを保存しました。"},
+    {"타깃을 해제했습니다.", "Target cleared.", "ターゲットを解除しました。"},
+    {"잘못된 검색 조건:", "Invalid query:", "検索条件が正しくありません："},
+    {"폴더 이름을 확인하세요.", "Check the folder name.", "フォルダー名を確認してください。"},
+    {"검색 조건을 입력하세요.", "Enter a query.", "検索条件を入力してください。"},
+    {"최대 64개까지 저장할 수 있습니다.", "You can save up to 64 filters.", "保存できるのは64件までです。"},
+    {"폴더 저장 실패", "Could not save the folder.", "フォルダーを保存できませんでした。"},
+    {"폴더를 저장했습니다.", "Folder saved.", "フォルダーを保存しました。"},
+    {"폴더를 삭제했습니다.", "Folder deleted.", "フォルダーを削除しました。"},
+    {"설정 저장 실패", "Could not save the settings.", "設定を保存できませんでした。"},
 };
 
 enum class SettingsLanguage : unsigned { System, English, Japanese, Korean };
@@ -458,7 +498,7 @@ std::string settingsStatusText(std::string_view source) {
             std::string(source.substr(capture.size(), source.size() - capture.size() - prompt.size())) +
             settingsText(prompt);
     }
-    for (const std::string_view prefix : {"라이브러리 확인 중...", "음악 폴더 적용:", "효과음 폴더 적용:", "적용 중:",
+    for (const std::string_view prefix : {"라이브러리 확인 중...", "음악 폴더 적용:", "효과음 폴더 적용:", "적용 중:", "잘못된 검색 조건:",
              "스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다."}) {
         if (source.starts_with(prefix))
             return settingsText(prefix) + std::string(source.substr(prefix.size()));

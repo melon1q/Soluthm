@@ -47,6 +47,11 @@ int main() {
         for (int hz : {125, 250, 500, 1000})
             require(controller.set(1318, hz).applied && controller.snapshot().at(1318) == hz, "controller polling rate did not apply");
         require(!controller.set(1318, 0).applied && !controller.set(1318, 2000).applied, "invalid controller polling rate accepted");
+        require(controller.set(1320, 300).value == 300 && controller.snapshot().at(1320) == 300, "green number did not apply");
+        require(controller.set(1320, -1).value == 0 && controller.set(1320, 2001).value == 2000, "green number left 0 to 2000");
+        for (int id = 1321; id <= 1324; ++id)
+            require(controller.set(id, 1).applied && controller.snapshot().at(id) == 1 && controller.set(id, 0).applied &&
+                !controller.set(id, 2).applied, "play tool toggle failed");
         for(int option=0;option<=4;++option)require(controller.set(1305,option).applied&&controller.snapshot().at(1305)==option,"DP option failed");
         require(!controller.set(1305,-1).applied&&!controller.set(1305,5).applied,"invalid DP option accepted");
         for(int mode=0;mode<=4;++mode)require(controller.set(1306,mode).applied&&controller.snapshot().at(1306)==mode,"gauge auto shift failed");
