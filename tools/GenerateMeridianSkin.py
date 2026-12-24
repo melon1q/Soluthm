@@ -848,78 +848,108 @@ def build_play7():
     sk.d["destination"].append({"id": "notes"})
 
     sk.fill(field_x, judge_y, field_w, 4, RED)
-    # Restrained key beams and a small geometric hit flash.
+    # Key beams and layered square hit/hold flashes.
     beam = Image.new("RGBA", (8, 192))
     for y in range(192):
         ImageDraw.Draw(beam).line((0, y, 7, y), fill=WHITE + (round(150 * (y / 191) ** 2),))
     beam_id = picture("beam", beam)
-    flash = Image.new("RGBA", (80, 80))
-    ImageDraw.Draw(flash).polygon(((40, 3), (77, 40), (40, 77), (3, 40)),
-                                  outline=WHITE + (255,), width=3)
+    flash = Image.new("RGBA", (120, 120))
+    flash_draw = ImageDraw.Draw(flash)
+    for inset, alpha, line_width in ((4, 160, 2), (16, 255, 4), (29, 210, 3), (42, 255, 2)):
+        flash_draw.rectangle((inset, inset, 119 - inset, 119 - inset),
+                             outline=WHITE + (alpha,), width=line_width)
+    for x1, y1, dx, dy in ((4, 4, 1, 1), (115, 4, -1, 1), (4, 115, 1, -1), (115, 115, -1, -1)):
+        flash_draw.line((x1 + dx * 17, y1, x1, y1, x1, y1 + dy * 17),
+                        fill=WHITE + (255,), width=4)
     flash_id = picture("hit-flash", flash)
     key_top, key_h = judge_y + 9, 104
-    disc_size = 98
+    disc_size, disc_art_size = 120, 98
     scale = 3
-    disc = Image.new("RGBA", (disc_size * scale, disc_size * scale))
+    disc = Image.new("RGBA", (disc_art_size * scale, disc_art_size * scale))
     draw = ImageDraw.Draw(disc)
     for inset, fill, edge in ((1, (25, 25, 25), DIM),
                               (5, (12, 12, 12), EDGE),
                               (16, (25, 25, 25), EDGE),
                               (34, (55, 55, 55), DIM)):
-        draw.ellipse((inset * scale, inset * scale, (disc_size - 1 - inset) * scale,
-                      (disc_size - 1 - inset) * scale), fill=fill + (255,), outline=edge + (255,), width=scale)
+        draw.ellipse((inset * scale, inset * scale, (disc_art_size - 1 - inset) * scale,
+                      (disc_art_size - 1 - inset) * scale), fill=fill + (255,), outline=edge + (255,), width=scale)
     for inset in (9, 12, 19, 23, 27, 30):
-        draw.ellipse((inset * scale, inset * scale, (disc_size - 1 - inset) * scale,
-                      (disc_size - 1 - inset) * scale), outline=(48, 48, 48, 255), width=scale)
+        draw.ellipse((inset * scale, inset * scale, (disc_art_size - 1 - inset) * scale,
+                      (disc_art_size - 1 - inset) * scale), outline=(48, 48, 48, 255), width=scale)
     draw.ellipse((44 * scale, 44 * scale, 53 * scale, 53 * scale), fill=DIM + (255,))
     draw.polygon([(46 * scale, 4 * scale), (51 * scale, 4 * scale),
                   (51 * scale, 16 * scale), (46 * scale, 16 * scale)], fill=RED + (255,))
     disc_id = picture("scratch-turntable", disc.resize((disc_size, disc_size), Image.LANCZOS))
     ring = Image.new("RGBA", disc.size)
-    ImageDraw.Draw(ring).ellipse((2 * scale, 2 * scale, (disc_size - 3) * scale,
-                                (disc_size - 3) * scale), outline=RED + (255,), width=3 * scale)
+    ImageDraw.Draw(ring).ellipse((2 * scale, 2 * scale, (disc_art_size - 3) * scale,
+                                (disc_art_size - 3) * scale), outline=RED + (255,), width=3 * scale)
     ring_id = picture("scratch-active-ring", ring.resize((disc_size, disc_size), Image.LANCZOS))
     for number, lx, width, kind in ordered:
         color = colors[kind]
         key_color = PLATE if kind == "scratch" else mix(INK, color, .73 if kind == "white" else .4)
         key = picture(f"key-{number}", plate(width - 4, key_h, key_color,
-                                             mix(key_color, INK, .42), EDGE, 6))
+                                             key_color, EDGE if kind == "scratch" else key_color, 6))
         sk.place(key, lx + 2, key_top, width - 4, key_h)
         if kind == "scratch":
-            disc_x, disc_y = lx + (width - disc_size) // 2, key_top + (key_h - disc_size) // 2
+            disc_x, disc_y = lx + width - 2 - disc_size, judge_y + 5
             sk.place(disc_id, disc_x, disc_y, disc_size, disc_size, offset=1, center=0, filter=1)
             sk.place(ring_id, disc_x, disc_y, disc_size, disc_size, timer=100)
         else:
-            press = picture(f"key-active-{number}", plate(width - 4, key_h, color,
-                                                          mix(color, INK, .25), WHITE, 6))
+            press = picture(f"key-active-{number}", plate(width - 4, key_h, color, color, color, 6))
             sk.place(press, lx + 2, key_top, width - 4, key_h, timer=100 + number)
-            sk.words(str(number), lx + width / 2, key_top + key_h - 29, 14,
-                     INK if kind == "white" else TEXT, align="c")
         sk.place(beam_id, lx, judge_y - 192, width, 192, color, timer=100 + number)
-        sk.place(flash_id, lx + width / 2 - 40, judge_y - 40, 80, 80, color,
-                 timer=50 + number, frames=[{"time": 180, "a": 0}])
-        sk.place(flash_id, lx + width / 2 - 30, judge_y - 30, 60, 60, color,
+        hit_x = lx + width / 2
+        sk.place(flash_id, hit_x - 34, judge_y - 34, 68, 68, color,
+                 timer=50 + number, frames=[{"time": 80, "x": hit_x - 48, "y": H - judge_y - 48,
+                                             "w": 96, "h": 96, "a": 255},
+                                            {"time": 200, "x": hit_x - 60, "y": H - judge_y - 60,
+                                             "w": 120, "h": 120, "a": 0}])
+        sk.place(flash_id, hit_x - 32, judge_y - 32, 64, 64, color,
                  timer=70 + number)
 
-    # Standard beatoraja judgement and combo objects, with original Meridian lettering.
+    # Matching outlined glyphs and frame sequences for both halves of the judgement.
     cx = field_x + field_w / 2
-    judge_w, judge_h = 280, 54
+    judge_font, judge_h = font(48), 68
+    digit_w = math.ceil(max(judge_font.getlength(str(d)) for d in range(10))) + 10
+
+    def glyph_strip(labels, cell_w, phases):
+        sheet = Image.new("RGBA", (cell_w * len(labels), judge_h * len(phases)))
+        for phase, (color, alpha) in enumerate(phases):
+            for column, label in enumerate(labels):
+                tile = Image.new("RGBA", (cell_w, judge_h))
+                ImageDraw.Draw(tile).text((cell_w / 2, judge_h / 2), label, font=judge_font,
+                    anchor="mm", fill=color + (255,), stroke_width=4, stroke_fill=INK + (255,))
+                if alpha != 255:
+                    tile.putalpha(tile.getchannel("A").point(lambda a: a * alpha // 255))
+                sheet.paste(tile, (column * cell_w, phase * judge_h))
+        return sheet
+
     images, numbers = [], []
     for i, (name, color) in enumerate(JUDGES + [("MISS", DIM)]):
-        art = plate(judge_w, judge_h, INK, PLATE, EDGE, 8, alpha=235)
-        art.alpha_composite(words(name, 37, color, art.size, "c", "Michroma-Regular"))
-        ident = picture(f"judge-{i}", art)
+        if i == 0:
+            phases = [(hue, 255) for hue in (WHITE, BLUE, GREEN, YELLOW, RED, PURPLE)]
+            cycle = 288
+        elif i == 1:
+            phases = [(YELLOW, 255), (YELLOW, 76)]
+            cycle = 160
+        else:
+            phases, cycle = [(color, 255)], 0
+        judge_w = math.ceil(judge_font.getlength(name)) + 16
+        art = glyph_strip([name], judge_w, phases)
+        box = sk.atlas.add(f"judge-{i}", art)
+        ident = sk.picture(f"judge-{i}", box, divy=len(phases), cycle=cycle, timer=46)
         images.append({"id": ident, "dst": [{"time": 0, "x": cx - judge_w / 2,
                       "y": H - 565 - judge_h, "w": judge_w, "h": judge_h},
                       {"time": 600, "a": 255}, {"time": 760, "a": 0}]})
         if i < 3:
-            digit = sk.atlas.add(("digits", XL, 10), digit_strip(*XL, 10))
+            digit = sk.atlas.add(("judge-digits", i), glyph_strip("0123456789", digit_w, phases))
             ident = sk.define("value", f"combo-{i}", src=1, x=digit[0], y=digit[1],
-                              w=digit[2], h=digit[3], divx=10, digit=4, align=0, ref=104)
-            numbers.append({"id": ident, "dst": [{"time": 0, "x": judge_w / 2,
-                            "y": -XL[1] - 6, "w": XL[0], "h": XL[1]},
+                              w=digit[2], h=digit[3], divx=10, divy=len(phases), cycle=cycle,
+                              timer=46, digit=4, align=0, ref=104, space=-5)
+            numbers.append({"id": ident, "dst": [{"time": 0, "x": judge_w + 5,
+                            "y": 0, "w": digit_w, "h": judge_h},
                             {"time": 600, "a": 255}, {"time": 760, "a": 0}]})
-    sk.d["judge"] = [{"id": "judge", "index": 0, "images": images, "numbers": numbers}]
+    sk.d["judge"] = [{"id": "judge", "index": 0, "shift": True, "images": images, "numbers": numbers}]
     sk.d["destination"].append({"id": "judge"})
 
     # Gauge tiles follow the standard six-node ordering for each gauge type.
@@ -929,7 +959,7 @@ def build_play7():
     for gauge_type in range(6):
         nodes.extend(tiles[i] for i in ((0, 1, 2, 3, 4, 1) if gauge_type < 3 else (2, 3, 2, 3, 2, 3)))
     sk.d["gauge"] = {"id": "gauge", "nodes": nodes, "parts": 50, "range": 3, "cycle": 33, "type": 3}
-    sk.words("GAUGE", field_x, 988, 14)
+    sk.words("GAUGE", field_x + 126, 988, 14)
     sk.place("gauge", field_x, 1012, 490, 28)
     sk.number(107, field_x + 500, 1006, LG, 3, WHITE)
     sk.words("%", field_x + 580, 1014, 16, DIM)
