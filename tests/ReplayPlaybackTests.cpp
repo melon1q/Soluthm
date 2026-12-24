@@ -11,15 +11,7 @@ unsigned checks=0;
 // moment. The messages are counted so such a pause can be told from any other.
 unsigned focusLosses=0;
 LRESULT CALLBACK ownerProc(HWND window,UINT message,WPARAM wParam,LPARAM lParam) {
-    if(message==WM_KILLFOCUS){
-        ++focusLosses;
-        // This hidden fixture samples the result after finishPlayback returns. A desktop
-        // focus change must not dismiss it between SetFocus and the assertions.
-        if(gShowingResult){
-            std::cout<<"Result focus loss at "<<gPlayhead<<std::endl;
-            return DefWindowProcW(window,message,wParam,lParam);
-        }
-    }
+    if(message==WM_KILLFOCUS)++focusLosses;
     return windowProc(window,message,wParam,lParam);
 }
 // Only a pause that came from losing focus is lifted; any other one fails the test by never finishing.
@@ -161,6 +153,9 @@ Outcome play(const std::filesystem::path& path,double pauseAt,double quitAt) {
     }
     require(gShowingResult,"play ended without a result");
     const auto result=outcome();
+    SendMessageW(gWindow,WM_KILLFOCUS,0,0);
+    require(gShowingResult,"losing the focus closed the result");
+    same(result,outcome(),"losing the focus changed the result");
     end();
     return result;
 }

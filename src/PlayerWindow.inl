@@ -479,13 +479,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         releaseControls();
         gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();
         for(int lane=0;lane<bms::maxLanes;++lane)releaseLaneInput(lane,false,false); // not a release the player made
-        if (gShowingResult && !gSettingsWindow && !gIrDialogOpen && GetFocus() != gResultNext) {
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-            if(!gLr2ResultScene)
-#endif
-                showBrowseView();
-        }
-        break;
+        break; // a result stays until the player leaves it
     case WM_ACTIVATEAPP:
         if (!wParam) {
             releaseControls(); // no key-up will arrive
