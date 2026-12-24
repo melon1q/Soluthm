@@ -5,7 +5,7 @@ The background photos are supplied in Assets/Skins/Meridian/img/. Run from the r
 
     python -I tools/GenerateMeridianSkin.py
 
-It regenerates select.json, play7.json, decide.json and their generated images.
+It regenerates select.json, play7.json, decide.json, result.json and their generated images.
 
 Beyond plain beatoraja the skin uses
   - BMZ extensions (docs/BMZ-Skin-Extensions.md): arrange 344/345, key filter 19250, today's statistics
@@ -1049,11 +1049,200 @@ def build_decide():
     sk.save(OUT / "decide.json", "decide-parts.png")
 
 
+def build_result():
+    """Meridian layout using the default beatoraja result bindings and extended statistics."""
+    sk = Skin(7, "Soluthm Meridian Result")
+    sk.atlas = Atlas(width=W)
+    sk.d.update(fadeout=500)
+    sk.d["source"] = [{"id": 0, "path": "img/play7-bg.png"},
+                      {"id": 1, "path": "img/result-parts.png"}]
+    sk.define("image", "result-background", src=0, x=0, y=0, w=W, h=H)
+    sk.place("result-background", 0, 0, W, H)
+
+    def panel(ident, x, y, w, h):
+        art = plate(w, h, (28, 28, 28), (15, 15, 15), EDGE, 14)
+        sk.place(sk.picture(ident, sk.atlas.add(ident, art)), x, y, w, h)
+
+    def heading(text, x, y):
+        sk.words(text, x, y, 19, TEXT, face="Michroma-Regular")
+
+    def decimal(whole, fraction, right, y, cell=MD, color=TEXT, suffix=None):
+        cw, ch = cell
+        sk.number(whole, right - 5 * cw - 8, y, cell, 3, color)
+        sk.words(".", right - 2 * cw - 8, y + ch // 2 - 7, 17, color)
+        sk.number(fraction, right - 2 * cw, y, cell, 2, color, extra_def={"zeropadding": 1})
+        if suffix:
+            sk.words(suffix, right + 5, y + ch // 4, 15, DIM)
+
+    def enum(ident, ref, labels, width, act=None):
+        cells = [sk.picture(f"{ident}-{i}", sk.atlas.add((ident, i),
+                 words(label, 17, box=(width, 26), align="r"))) for i, label in enumerate(labels)]
+        return sk.define("imageset", ident, ref=ref, images=cells, **({"act": act} if act else {}))
+
+    # Header and chart metadata. Play options are read from the finished play.
+    sk.fill(0, 0, W, 67, INK)
+    sk.fill(0, 67, W, 1, EDGE)
+    sk.words("MERIDIAN", 40, 15, 26, TEXT, face="Michroma-Regular")
+    sk.words("RESULT", 280, 24, 18, DIM)
+    sk.words("TOTAL RESULT", 1880, 23, 18, TEXT, align="r")
+    panel("chart-meta", 40, 82, 1840, 90)
+    sk.text(60, 90, 1000, 43, TEXT, ref=12)
+    sk.text(60, 137, 1000, 25, DIM, ref=14)
+    for i, (label, ref, labels) in enumerate((
+            ("GAUGE", 40, OPTIONS["gauge"][3]), ("ARRANGE 1P", 42, ARRANGE),
+            ("ARRANGE 2P", 43, ARRANGE), ("DP", 54, OPTIONS["dp"][3]))):
+        x, y = 1100 + (i % 2) * 380, 92 + (i // 2) * 35
+        sk.words(label, x, y + 3, 14, DIM)
+        sk.place(enum(f"result-option-{i}", ref, labels, 194), x + 150, y, 194, 26, TEXT)
+
+    # Rank and clear lamps are shared with Meridian select.
+    panel("rank-panel", 40, 186, 340, 382)
+    heading("RANK", 60, 201)
+    for i, (rank, color) in enumerate(RANKS):
+        art = words(rank, 148, color, (300, 170), "c", "Michroma-Regular")
+        sk.place(sk.picture(f"result-rank-{i}", sk.atlas.add(("result-rank", i), art)),
+                 60, 226, 300, 170, op=[300 + i])
+    sk.words("CLEAR", 210, 396, 22, GREEN, align="c", op=[90])
+    sk.words("FAILED", 210, 396, 22, RED, align="c", op=[91])
+    lamps = []
+    for i, (name, color) in enumerate(LAMPS):
+        art = plate(260, 34, mix(PLATE, color, .4), mix(PLATE, color, .2), color, 6)
+        art.alpha_composite(words(name, 19, mix(color, WHITE, .55), art.size, "c"))
+        lamps.append(sk.picture(f"result-lamp-{i}", sk.atlas.add(("result-lamp", i), art)))
+    for ident, ref, top in (("result-lamp", 370, 433), ("result-best-lamp", 371, 516)):
+        sk.define("imageset", ident, ref=ref, images=lamps)
+        sk.place(ident, 80, top, 260, 34)
+    sk.words("PREVIOUS CLEAR", 210, 487, 14, DIM, align="c")
+
+    # Current score, target and previous best comparisons.
+    panel("score-panel", 394, 186, 720, 382)
+    heading("EX SCORE", 414, 201)
+    sk.number(71, 414, 227, (44, 64), 6, WHITE, align=1)
+    sk.words("RATE", 842, 207, 15, DIM)
+    decimal(102, 103, 1068, 237, LG, WHITE, "%")
+    sk.fill(414, 302, 680, 1, EDGE)
+    for label, x in (("METRIC", 414), ("THIS PLAY", 642), ("BEST / TARGET", 802), ("DIFF", 973)):
+        sk.words(label, x, 313, 14, DIM)
+    for i, (label, ref, best, diff, updated) in enumerate((
+            ("EX SCORE", 71, 150, 152, 330), ("MAX COMBO", 75, 173, 175, 331),
+            ("MISS COUNT", 76, 176, 178, 332), ("TARGET EX", 71, 271, 153, 336))):
+        y = 343 + i * 38
+        sk.words(label, 414, y + 5, 17, TEXT)
+        sk.words("BEAT" if ref == 71 and best == 271 else "NEW", 583, y + 7, 13, YELLOW, op=[updated])
+        sk.number(ref, 638, y, MD, 6, WHITE)
+        sk.number(best, 798, y, MD, 6, DIM)
+        sk.number(diff, 958, y, MD, 7, TEXT, cells=24)
+        sk.fill(414, y + 34, 680, 1, (38, 38, 38))
+    for label, ref, x, signed in (("TOTAL NOTES", 106, 414, False), ("POINT", 100, 630, False),
+                                 ("NEXT RANK", 154, 850, True)):
+        sk.words(label, x, 508, 14, DIM)
+        sk.number(ref, x, 529, MD, 6, WHITE, align=1, cells=24 if signed else 10)
+
+    # Full judgement table, including empty POOR and FAST/SLOW for each grade.
+    panel("judge-panel", 1128, 186, 752, 382)
+    heading("JUDGEMENT", 1148, 201)
+    for label, x, color in (("COUNT", 1400, DIM), ("FAST", 1560, BLUE), ("SLOW", 1720, RED)):
+        sk.words(label, x, 218, 17, color)
+    for i, ((name, color), ref, fast, slow) in enumerate(zip(
+            JUDGES + [("EMPTY POOR", DIM)], (110, 111, 112, 113, 114, 420),
+            (410, 412, 414, 416, 418, 421), (411, 413, 415, 417, 419, 422))):
+        y = 249 + i * 40
+        sk.words(name, 1148, y + 5, 19, color)
+        sk.number(ref, 1382, y, MD, 6, WHITE)
+        sk.number(fast, 1542, y, MD, 6, BLUE)
+        sk.number(slow, 1702, y, MD, 6, RED)
+        sk.fill(1148, y + 35, 712, 1, (38, 38, 38))
+    sk.words("COMBO BREAK", 1148, 503, 17, DIM)
+    sk.number(425, 1382, 499, MD, 6, WHITE)
+    sk.words("TOTAL", 1148, 535, 17, TEXT)
+    sk.number(423, 1542, 529, MD, 6, BLUE)
+    sk.number(424, 1702, 529, MD, 6, RED)
+
+    # Timing histogram and signed/absolute timing statistics.
+    panel("timing-panel", 40, 582, 910, 394)
+    heading("TIMING DISTRIBUTION", 60, 598)
+    sk.words("SLOW", 64, 642, 16, RED)
+    sk.words("-150 ms", 64, 663, 13, DIM)
+    sk.words("0", 495, 658, 15, TEXT, align="c")
+    sk.words("FAST", 926, 642, 16, BLUE, align="r")
+    sk.words("+150 ms", 926, 663, 13, DIM, align="r")
+    sk.d["timingdistributiongraph"] = [{"id": "timing-distribution", "width": 301, "lineWidth": 1,
+        "drawAverage": 1, "drawDev": 1, "graphColor": "F0F0F0FF", "averageColor": "5587D1FF",
+        "devColor": "B0B0B0BB", "PGColor": "254467FF", "GRColor": "554623FF",
+        "GDColor": "263E2AFF", "BDColor": "392A45FF", "PRColor": "321C1CFF"}]
+    sk.place("timing-distribution", 60, 687, 870, 207)
+    sk.fill(60, 906, 870, 1, EDGE)
+    sk.words("MEAN (+FAST)", 60, 918, 15, DIM)
+    sk.number(374, 60, 941, MD, 6, WHITE, align=1, cells=24)
+    sk.words("ms", 172, 948, 14, DIM)
+    sk.words("MEAN ABS ERROR", 340, 918, 15, DIM)
+    decimal(372, 373, 490, 940, MD, WHITE, "ms")
+    sk.words("STD DEVIATION", 650, 918, 15, DIM)
+    decimal(376, 377, 800, 940, MD, WHITE, "ms")
+
+    # Separate timelines preserve the default gauge and judgement graphs, and add FAST/SLOW.
+    panel("timeline-panel", 964, 582, 916, 394)
+    gauge_colors = []
+    for above in (PURPLE, GREEN, BLUE, RED, YELLOW, WHITE):
+        below = RED if above in (PURPLE, GREEN, BLUE) else above
+        for color in (above, mix(INK, above, .24), below, mix(INK, below, .24)):
+            gauge_colors.append("".join(f"{c:02X}" for c in color))
+    sk.d["gaugegraph"] = [{"id": "gauge-history", "delay": 600, "color": gauge_colors}]
+    sk.d["judgegraph"] = [{"id": "judge-timeline", "type": 1, "backTexOff": 1, "delay": 500},
+                        {"id": "timing-timeline", "type": 2, "backTexOff": 1, "delay": 500}]
+    for i, (title, ident) in enumerate((("GAUGE HISTORY", "gauge-history"),
+                                      ("JUDGEMENT TIMELINE", "judge-timeline"),
+                                      ("FAST / SLOW TIMELINE", "timing-timeline"))):
+        y = 598 + i * 125
+        heading(title, 984, y)
+        if i == 0:
+            sk.number(107, 1760, y - 2, SM, 3, TEXT)
+            sk.words(".", 1800, y + 1, 15, TEXT)
+            sk.number(407, 1808, y - 2, SM, 1, TEXT)
+            sk.words("%", 1825, y + 1, 15, DIM)
+        sk.fill(984, y + 32, 876, 83, INK)
+        sk.place(ident, 984, y + 32, 876, 83)
+
+    # Supported result actions: replay slots, favourite and the IR entry point.
+    sk.fill(0, 988, W, 92, INK)
+    sk.fill(0, 988, W, 1, EDGE)
+    sk.words("SAVE REPLAY", 40, 1021, 18, TEXT)
+    for i, (act, saved) in enumerate(((19, 198), (316, 1198), (317, 1201), (318, 1204))):
+        x = 226 + i * 170
+        for active, condition in ((False, -saved), (True, saved)):
+            art = plate(154, 54, (40, 40, 40), PLATE, BLUE if active else EDGE, 7)
+            art.alpha_composite(words(f"SLOT {i + 1}" + (" SAVED" if active else ""),
+                                      16, TEXT, art.size, "c"))
+            ident = sk.picture(f"replay-save-{i}-{active}",
+                               sk.atlas.add(("replay-save", i, active), art), act=act)
+            sk.place(ident, x, 1006, 154, 54, op=[condition])
+    sk.words("IR RANK", 944, 1011, 14, DIM, op=[51])
+    sk.number(179, 944, 1030, MD, 5, TEXT, align=1, op=[51])
+    sk.words("BEST RANK", 1114, 1011, 14, DIM, op=[51])
+    sk.number(182, 1114, 1030, MD, 5, DIM, align=1, op=[51])
+    art = plate(222, 54, (40, 40, 40), PLATE, EDGE, 7)
+    art.alpha_composite(words("IR", 21, TEXT, art.size, "c"))
+    sk.place(sk.picture("result-ir-button", sk.atlas.add("result-ir-button", art), act=210),
+             1658, 1006, 222, 54)
+    fav_cells = []
+    for i, label in enumerate(("FAVORITE", "FAVORITED", "EXCLUDED")):
+        art = plate(222, 54, (40, 40, 40), PLATE, EDGE, 7)
+        art.alpha_composite(words(label, 19, TEXT if i == 0 else YELLOW, art.size, "c"))
+        fav_cells.append(sk.picture(f"result-fav-{i}", sk.atlas.add(("result-fav", i), art)))
+    sk.define("imageset", "result-favorite", ref=90, act=90, images=fav_cells)
+    sk.place("result-favorite", 1418, 1006, 222, 54)
+
+    sk.fill(0, 0, W, H, INK, frames=[{"time": 350, "a": 0}])
+    sk.fill(0, 0, W, H, INK, a=0, timer=2, frames=[{"time": 500, "a": 255}])
+    sk.save(OUT / "result.json", "result-parts.png")
+
+
 def main():
     build_select()
     make_background()
     build_play7()
     build_decide()
+    build_result()
     files = sorted(p for p in OUT.rglob("*") if p.is_file())
     print("\n".join(f"{p.relative_to(OUT)}  {p.stat().st_size // 1024} KB" for p in files))
 
