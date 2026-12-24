@@ -55,7 +55,7 @@ bool selectSceneAnimating() {
         ;
 }
 
-// Wakes the loop for the next select frame. A message wait counts whole milliseconds, so without this timer the
+// Wakes the loop for the next frame of a SelectFrameClock. A message wait counts whole milliseconds, so without this timer the
 // loop polls through the last one. Null where Windows has no high-resolution timer.
 class SelectFrameTimer {
 public:
@@ -72,11 +72,22 @@ private:
     HANDLE timer_{};
 };
 
-// ID_SKIN_ANIMATION redraws this screen: a result, or a select screen that only the play skin animates.
+// A result skin that moves is drawn on the transition clock, which follows the monitor.
+bool resultSceneAnimating() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (!gShowingResult) return false;
+    if (gLr2ResultScene) return true;
+    const auto& skin = gCourseResultShown ? gBeatorajaCourseResultSkin : gBeatorajaResultSkin;
+    return gCompositionEnabled && !gGpuUnavailable && skin.active() && skin.animating();
+#else
+    return false;
+#endif
+}
+
+// ID_SKIN_ANIMATION redraws this screen: a select screen that only the play skin animates.
 bool skinTimerAnimating() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    return gSkinApplication.animating() ||
-        (gShowingResult && (gBeatorajaResultSkin.animating() || gBeatorajaCourseResultSkin.animating()));
+    return gSkinApplication.animating();
 #else
     return false;
 #endif
@@ -103,7 +114,11 @@ void advanceSetup(){
 }
 int runPlayerLoop(bool welcomePending) {
     const auto endpointWatcher=AudioEngine::watchDefaultEndpoint();
-    SelectFrameTimer selectTimer;
+    SelectFrameTimer clockTimer;
+    const auto waitForTransitionFrame = [&clockTimer] {
+        const HANDLE timer = clockTimer.arm(gTransitionFrameClock.remaining(SelectFrameClock::Clock::now()));
+        waitForPlaybackWork(timer, timer ? INFINITE : transitionWaitMilliseconds());
+    };
     MSG message{};
     bool running = true;
     std::optional<POINT> lastPointerPosition;
@@ -366,14 +381,12 @@ int runPlayerLoop(bool welcomePending) {
             { FRAME_STAGE(Prepare); pollPreparingPlayback(); }
             tickTransitionFrame();
             frameprof::loopWait.begin(frameprof::Wait::Limiter);
-            waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
-#ifdef BMS_ENABLE_SKIN_BINDINGS
-        } else if (gShowingResult && gLr2ResultScene) {
+            waitForTransitionFrame();
+        } else if (resultSceneAnimating()) {
             // The LR2 result's timer keeps handling its exit; its frames follow the monitor here.
             tickTransitionFrame();
             frameprof::loopWait.begin(frameprof::Wait::Limiter);
-            waitForPlaybackWork(nullptr, transitionWaitMilliseconds());
-#endif
+            waitForTransitionFrame();
         } else {
             const bool hasFrameDrivenBrowseWork = browsing && (selectSceneAnimating() || listMoving);
             const bool browseWorkerPending = !gLoading && !gShowingResult &&
@@ -382,7 +395,7 @@ int runPlayerLoop(bool welcomePending) {
             const bool previewPolling = browsing && gSongPreviewEnabled;
             const bool hasPeriodicBrowseWork = hasFrameDrivenBrowseWork || browseWorkerPending || previewPolling;
             const auto waitFrom = SelectFrameClock::Clock::now();
-            const HANDLE frameTimer = hasFrameDrivenBrowseWork ? selectTimer.arm(gSelectFrameClock.remaining(waitFrom)) : nullptr;
+            const HANDLE frameTimer = hasFrameDrivenBrowseWork ? clockTimer.arm(gSelectFrameClock.remaining(waitFrom)) : nullptr;
             DWORD waitMs = frameTimer ? INFINITE : hasFrameDrivenBrowseWork ? gSelectFrameClock.waitMilliseconds(waitFrom) :
                 gShowResourceUsage ? 500 : INFINITE;
             if (idleFps && !waitMs && !gSelectFrameClock.due(SelectFrameClock::Clock::now())) waitMs = 1;

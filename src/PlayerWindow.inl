@@ -559,10 +559,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(wParam==ID_SKIN_RETRY){retrySkinSelection();return 0;}
         if (wParam == ID_SKIN_ANIMATION) {
-            // While the select clock redraws the select screen, this timer would add frames beyond the select FPS.
-            // Other screens, and the select screen behind a modal window, keep it.
-            const bool clocked = !gLoading && !gShowingResult && selectSceneAnimating() &&
-                gSelectFrameClock.running(SelectFrameClock::Clock::now());
+            // While a frame clock redraws the screen, this timer would add frames beyond its rate.
+            // Screens without one, and any screen behind a modal window, keep it.
+            const auto now = SelectFrameClock::Clock::now();
+            const bool clocked = gTransitionFrameClock.running(now) ||
+                (!gLoading && !gShowingResult && selectSceneAnimating() && gSelectFrameClock.running(now));
             if (!gPlaying && !clocked) InvalidateRect(window, nullptr, FALSE);
             return 0;
         }
@@ -591,7 +592,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
                           now-gLr2ResultStart>=milliseconds(gLr2ResultScene->sceneMilliseconds())) {
                     beginLr2ResultExit(now);
                 }
-                if(gShowingResult)InvalidateRect(window,nullptr,FALSE);
+                if(gShowingResult&&!gTransitionFrameClock.running(now))InvalidateRect(window,nullptr,FALSE);
             }
             return 0;
         }

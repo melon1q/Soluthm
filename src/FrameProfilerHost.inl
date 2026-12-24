@@ -783,8 +783,8 @@ void noteProfiledScreen() {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if (gLr2ResultScene) skin = SkinFormat::Lr2;
         else if (beatorajaResultSkinActive()) skin = SkinFormat::Beatoraja;
-        if (gLr2ResultScene) target = gTransitionFrameClock.fps();
 #endif
+        if (resultSceneAnimating()) target = gTransitionFrameClock.fps();
     } else if (gLoading && gLoadResult.playback) {
         scene = Scene::Loading;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
