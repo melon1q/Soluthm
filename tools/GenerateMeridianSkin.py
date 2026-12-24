@@ -1,11 +1,11 @@
 """Generates "Soluthm Meridian", an arcade-style beatoraja JSON skin (1920x1080).
 
 The UI graphics are drawn here; the baked Latin labels use the bundled Oxanium and Michroma fonts (OFL).
-The background photo is supplied separately as Assets/Skins/Meridian/img/nyc.jpg. Run from the repository root:
+The background photos are supplied in Assets/Skins/Meridian/img/. Run from the repository root:
 
     python -I tools/GenerateMeridianSkin.py
 
-It regenerates select.json, play7.json and their generated images.
+It regenerates select.json, play7.json, decide.json and their generated images.
 
 Beyond plain beatoraja the skin uses
   - BMZ extensions (docs/BMZ-Skin-Extensions.md): arrange 344/345, key filter 19250, today's statistics
@@ -909,8 +909,8 @@ def build_play7():
 
     # Matching outlined glyphs and frame sequences for both halves of the judgement.
     cx = field_x + field_w / 2
-    judge_font, judge_h = font(48), 68
-    digit_w = math.ceil(max(judge_font.getlength(str(d)) for d in range(10))) + 10
+    judge_font, judge_h = font(64), 88
+    digit_w = math.ceil(max(judge_font.getlength(str(d)) for d in range(10))) + 12
 
     def glyph_strip(labels, cell_w, phases):
         sheet = Image.new("RGBA", (cell_w * len(labels), judge_h * len(phases)))
@@ -918,7 +918,7 @@ def build_play7():
             for column, label in enumerate(labels):
                 tile = Image.new("RGBA", (cell_w, judge_h))
                 ImageDraw.Draw(tile).text((cell_w / 2, judge_h / 2), label, font=judge_font,
-                    anchor="mm", fill=color + (255,), stroke_width=4, stroke_fill=INK + (255,))
+                    anchor="mm", fill=color + (255,), stroke_width=5, stroke_fill=INK + (255,))
                 if alpha != 255:
                     tile.putalpha(tile.getchannel("A").point(lambda a: a * alpha // 255))
                 sheet.paste(tile, (column * cell_w, phase * judge_h))
@@ -934,12 +934,12 @@ def build_play7():
             cycle = 160
         else:
             phases, cycle = [(color, 255)], 0
-        judge_w = math.ceil(judge_font.getlength(name)) + 16
+        judge_w = math.ceil(judge_font.getlength(name)) + 20
         art = glyph_strip([name], judge_w, phases)
         box = sk.atlas.add(f"judge-{i}", art)
         ident = sk.picture(f"judge-{i}", box, divy=len(phases), cycle=cycle, timer=46)
         images.append({"id": ident, "dst": [{"time": 0, "x": cx - judge_w / 2,
-                      "y": H - 565 - judge_h, "w": judge_w, "h": judge_h},
+                      "y": H - 555 - judge_h, "w": judge_w, "h": judge_h},
                       {"time": 600, "a": 255}, {"time": 760, "a": 0}]})
         if i < 3:
             digit = sk.atlas.add(("judge-digits", i), glyph_strip("0123456789", digit_w, phases))
@@ -1009,10 +1009,51 @@ def build_play7():
     sk.save(OUT / "play7.json", "play7-parts.png")
 
 
+def build_decide():
+    sk = Skin(6, "Soluthm Meridian Decide")
+    sk.d.update(scene=3300, input=500, fadeout=600)
+    sk.d["source"] = [{"id": 0, "path": "img/decide-nyc.jpg"},
+                      {"id": 1, "path": "img/decide-parts.png"}]
+    with Image.open(IMG / "decide-nyc.jpg") as photo:
+        photo_w, photo_h = photo.size
+    crop_w = min(photo_w, photo_h * W // H)
+    crop_h = min(photo_h, photo_w * H // W)
+    sk.define("image", "decide-photo", src=0, x=(photo_w - crop_w) // 2, y=(photo_h - crop_h) // 2,
+              w=crop_w, h=crop_h)
+    # A 120% cover image translates rightward without exposing an edge.
+    zoom_w, zoom_h = W * 6 // 5, H * 6 // 5
+    sk.place("decide-photo", W - zoom_w, (H - zoom_h) // 2, zoom_w, zoom_h,
+             frames=[{"time": 6000, "x": 0}], filter=1)
+    sk.fill(0, 0, W, H, INK, a=70)
+
+    # A broad transparent scrim keeps white text readable across the moving photo.
+    scrim = Image.new("RGBA", (1, H))
+    for y in range(H):
+        alpha = round(150 * max(0, 1 - abs(y - 355) / 300))
+        scrim.putpixel((0, y), INK + (alpha,))
+    sk.place(sk.picture("decide-scrim", sk.atlas.add("decide-scrim", scrim)),
+             0, 0, W, H, filter=1)
+    sk.text(180, 242, 1560, 38, TEXT, ref=13, align=1)
+    sk.text(100, 294, 1720, 108, WHITE, ref=12, align=1)
+    sk.text(180, 446, 1560, 42, TEXT, ref=14, align=1)
+
+    # Preserve the simple central stage-image slot with a Meridian border.
+    stage_w, stage_h = 656, 492
+    sx, sy = (W - stage_w) // 2, 530
+    rim = plate(stage_w + 12, stage_h + 12, INK, INK, DIM, 8)
+    sk.place(sk.picture("decide-stage-frame", sk.atlas.add("decide-stage-frame", rim)),
+             sx - 6, sy - 6, stage_w + 12, stage_h + 12)
+    sk.place(-100, sx, sy, stage_w, stage_h)
+    sk.fill(0, 0, W, H, INK, frames=[{"time": 400, "a": 0}])
+    sk.fill(0, 0, W, H, INK, a=0, timer=2, frames=[{"time": 600, "a": 255}])
+    sk.save(OUT / "decide.json", "decide-parts.png")
+
+
 def main():
     build_select()
     make_background()
     build_play7()
+    build_decide()
     files = sorted(p for p in OUT.rglob("*") if p.is_file())
     print("\n".join(f"{p.relative_to(OUT)}  {p.stat().st_size // 1024} KB" for p in files))
 
