@@ -78,14 +78,17 @@ OPTIONS = {
     "sort": ("SORT", 12, 12, ["TITLE", "ARTIST", "BPM", "LENGTH", "LEVEL", "LAMP", "SCORE", "MISS"]),
 }
 LIMIT = ["OFF", "PGREAT", "GREAT", "GOOD", "BAD"]  # src/AccuracyLimit.h: restart on a judgement below this
-# Windows the host opens: 1 on START, 2 on SELECT, 3 on both. The digit is the key that changes the row while held.
+# Two rows above the controller and one below. The digits are the host's shortcuts while the panel key is held.
 WINDOWS = {
-    1: ("PLAY OPTION", "START", [("arr1", ""), ("arr2", ""), ("dp", ""), ("gauge", ""), ("hsfix", ""), ("bga", ""),
-                                 ("cover", ""), ("lift", ""), ("hidden", ""), ("target", "")]),
-    2: ("ASSIST OPTION", "SELECT", [("expand", "1"), ("regul", "2"), ("area", "3"), ("legacy", "4"), ("mark", "5"),
-                                    ("guide", "6"), ("nomine", "7"), ("exnote", ""), ("exln", ""), ("limit", "")]),
-    3: ("DETAIL OPTION", "START + SELECT", [("bga", "1"), ("shift", "2"), ("autojudge", "3"), ("green", "4 / 6"),
-                                            ("timing", "5 / 7"), ("floor", ""), ("ln", ""), ("limit", "")]),
+    1: ("PLAY OPTION", "START", ((("arr1", ""), ("arr2", ""), ("dp", "")),
+                                 (("gauge", ""), ("hsfix", ""), ("bga", "")),
+                                 (("cover", ""), ("lift", ""), ("hidden", ""), ("target", "")))),
+    2: ("ASSIST OPTION", "SELECT", ((("exnote", ""), ("exln", ""), ("limit", "")),
+                                    (("regul", "2"), ("legacy", "4"), ("guide", "6")),
+                                    (("expand", "1"), ("area", "3"), ("mark", "5"), ("nomine", "7")))),
+    3: ("DETAIL OPTION", "START + SELECT", ((("floor", ""), ("ln", ""), ("limit", "")),
+                                            (("bga", "1"), ("shift", "2"), ("autojudge", "3")),
+                                            (("green", "4 / 6"), ("timing", "5 / 7")))),
 }
 
 
@@ -553,6 +556,8 @@ def song_list(sk):
         if mark:
             img.alpha_composite(words(mark, 14, edge, (62, bh), "c"), (14, 0))
         d.line([80, 12, 80, bh - 13], fill=mix(bottom, edge, 0.7) + (255,))
+        if chart_bar:
+            img.putalpha(img.getchannel("A").point(lambda a: a * 226 // 255))
         images.append(sk.picture(f"bar-{i}", sk.atlas.add(("bar", i), img)))
     sk.define("imageset", "bar", ref=-1, images=images)
     # The bars follow a meridian: furthest left at the cursor, curving away above and below it.
@@ -638,17 +643,34 @@ def footer(sk):
         sk.place(sk.picture(f"act-{i}", sk.atlas.add(("act", i), img), act=act), 40 + i * 205.4, 1039, 197, 34)
 
 
+def controller_keys():
+    """Seven-key layout with the three black keys between the four white keys."""
+    w, h, step, gap = 72, 66, 48, 10
+    img = Image.new("RGBA", (w + 6 * step, 2 * h + gap))
+    for i in range(7):
+        dark = i % 2 == 1
+        frame = plate(w, h, (52, 52, 52), INK, EDGE, 4)
+        top, bottom = ((58, 58, 58), PLATE) if dark else (WHITE, (182, 182, 182))
+        cap = plate(w - 14, h - 14, top, bottom, FAINT, 3)
+        cap.alpha_composite(words(str(i + 1), 20, WHITE if dark else INK, cap.size, "c"))
+        frame.alpha_composite(cap, (7, 7))
+        img.alpha_composite(frame, (i * step, 0 if dark else h + gap))
+    return img
+
+
 def windows(sk):
     """The option windows. Every element shows on op 20+n and fades in on timer 20+n, which the host restarts."""
-    pw, ph, columns = 480, 60, 3
+    pw, ph, gap = 352, 60, 22
     pill = sk.atlas.add("pill", plate(pw, ph, (36, 36, 36), PLATE, EDGE, 9))
+    keys = controller_keys()
+    controller = sk.picture("option-controller", sk.atlas.add("option-controller", keys))
+    height = 626
+    top = (984 - height) // 2
 
     for n, (title, key, rows) in WINDOWS.items():
         def show(put, *args, a=255, **extra):
             put(*args, a=0, frames=[{"time": 120, "a": a}], op=[20 + n], timer=20 + n, **extra)
 
-        height = 230 + math.ceil((len(rows) + 1) / columns) * 76
-        top = (984 - height) // 2 + 30
         # The veil is a button: a click beside the rows closes the window instead of reaching the list below.
         show(sk.place, sk.panel(f"veil-{n}", "000000", act=n), 0, 0, W, H, a=214)
         show(sk.place, sk.panel(f"window-{n}", "141414"), 180, top, 1560, height, a=250)
@@ -657,8 +679,9 @@ def windows(sk):
         show(sk.words, f"HOLD {key}", 1700, top + 44, 18, TEXT, align="r")
         show(sk.fill, 220, top + 100, 1480, 1, EDGE)
 
-        def row(name, hint, index):
-            x, t = 220 + (index % columns) * 500, top + 128 + (index // columns) * 76
+        show(sk.place, controller, (W - keys.width) // 2, top + 269, keys.width, keys.height)
+
+        def row(name, hint, x, t):
             own = {"limit": ("LIMIT BELOW", "accuracyLimit"), "target": ("TARGET", 77), "timing": ("JUDGE TIMING", 74),
                    "green": ("GREEN NUMBER", 0)}
             label, act = own[name] if name in own else (OPTIONS[name][0], OPTIONS[name][2])
@@ -669,20 +692,24 @@ def windows(sk):
                 left += int(font(17).getlength(hint)) + 14
             show(sk.words, label, left, t + 18, 18)
             if name == "target":
-                show(sk.text, x + 200, t + 15, 262, 30, TEXT, ref=3, align=2)
+                show(sk.text, x + 175, t + 15, pw - 193, 30, TEXT, ref=3, align=2)
             elif name == "timing":
                 show(sk.number, 12, x + pw - 18 - 4 * MD[0], t + 16, MD, 4, TEXT, cells=24)
             elif name == "green":
                 show(sk.number, 313, x + pw - 18 - 4 * MD[0], t + 16, MD, 4, TEXT)
             else:
-                show(sk.place, sk.values(name, 24, (230, 36)), x + pw - 18 - 230, t + 12, 230, 36, TEXT)
+                value_w = 146
+                show(sk.place, sk.values(name, 22, (value_w, 36)), x + pw - 18 - value_w, t + 12, value_w, 36, TEXT)
 
-        for index, (name, hint) in enumerate(rows):
-            if name == "limit":
-                with sk.soluthm():  # on top, over the window
-                    row(name, hint, index)
-            else:
-                row(name, hint, index)
+        for options, offset in zip(rows, (122, 194, 438)):
+            width = len(options) * (pw + gap) - gap
+            for index, (name, hint) in enumerate(options):
+                x = (W - width) // 2 + index * (pw + gap)
+                if name == "limit":
+                    with sk.soluthm():  # on top, over the window
+                        row(name, hint, x, top + offset)
+                else:
+                    row(name, hint, x, top + offset)
         close = plate(300, 50, (70, 70, 70), (44, 44, 44), TEXT, 8)
         close.alpha_composite(words("CLOSE", 20, WHITE, (300, 50), "c"))
         show(sk.place, sk.picture(f"close-{n}", sk.atlas.add("close", close), act=n), 810, top + height - 72, 300, 50)
