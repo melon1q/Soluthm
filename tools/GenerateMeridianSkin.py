@@ -620,12 +620,11 @@ def song_list(sk):
     outline = sk.picture("selection-outline", sheet, divy=frames, cycle=1440)
     sk.d["songlist"] = {"id": "songlist", "center": center, "clickable": list(range(slots)), "listoff": entries, "liston": entries,
                         "text": texts, "lamp": lamps, "level": levels, "label": labels,
-                        # Bar graph destinations follow the row and only draw for populated slots.
-                        "graph": [{"id": "bar-lamps", "dst": [{"x": 94, "y": 5, "w": 676, "h": 4, **white}]},
-                                  {"id": outline, "dst": [{"x": 0, "y": 0, "w": bw, "h": bh}]}]}
+                        "graph": {"id": "bar-lamps", "dst": [{"x": 94, "y": 5, "w": 676, "h": 4, **white}]}}
 
     sk.place("songlist", 0, 0, 1, 1)
-    sk.fill(1850, first + center * step + 12, 4, bh - 24, TEXT)
+    selected = entries[center]["dst"][0]
+    sk.place(outline, selected["x"], H - selected["y"] - bh, bw, bh)
 
     # Speed, FLOATING (BMZ 1901/1902) and search above the list; the gutter hides the bars' right ends.
     sk.panel("gutter", "000000FF")
