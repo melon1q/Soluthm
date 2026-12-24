@@ -211,7 +211,7 @@ BUTTONS = {}  # name -> (x, y) in buttons.png
 STATE_BUTTONS = {
     "mode": ("MODE", ["ALL", "5K", "7K", "10K", "14K", "PMS"]),
     "diff": ("DIFF", ["ALL", "BEGINNER", "NORMAL", "HYPER", "ANOTHER", "INSANE"]),
-    "sort": ("SORT", ["TITLE", "ARTIST", "BPM", "LENGTH", "LEVEL", "LAMP", "SCORE"]),
+    "sort": ("SORT", ["TITLE", "ARTIST", "BPM", "LENGTH", "LEVEL", "LAMP", "SCORE", "MISS"]),
     "gauge": ("GAUGE", ["ASSIST", "EASY", "NORMAL", "HARD", "EX-HARD", "HAZARD"]),
     "random": ("RAN", ["OFF", "MIRROR", "RANDOM", "R-RANDOM", "S-RANDOM", "SPIRAL", "H-RANDOM", "ALL-SCR", "RAND-EX", "S-RAND-EX"]),
 }
@@ -226,14 +226,14 @@ PANELS = {
         ("dp", "DP OPTION", 54, ["OFF", "FLIP", "BATTLE", "L-ASSIST"]),
         ("gauge", "GAUGE", 40, STATE_BUTTONS["gauge"][1]),
         ("hsfix", "HS FIX", 55, ["OFF", "START", "MAX", "MAIN", "MIN", "CONSTANT"]),
-        ("bga", "BGA", 72, ["OFF", "ON", "AUTOPLAY"]),
+        ("bga", "BGA", 72, ["ON", "AUTOPLAY", "OFF"]),
         ("cover", "LANE COVER", 330, ON_OFF),
         ("lift", "LIFT", 331, ON_OFF),
         ("hidden", "HIDDEN", 332, ON_OFF)]),
     2: ("GAUGE ASSIST", "SELECT", "ASSIST", [
         ("shift", "GAUGE SHIFT", 78, ["OFF", "CONTINUE", "TO GROOVE", "BEST CLEAR", "SELECT UNDER"]),
         ("floor", "SHIFT FLOOR", 341, ["ASSIST", "EASY", "NORMAL"]),
-        ("judge", "AUTO JUDGE", 75, ["OFF", "SUGGEST", "REALTIME"])]),
+        ("judge", "AUTO JUDGE", 75, ON_OFF)]),
 }
 # The four replay slots stay on the select screen: (label, button, op when empty, op when saved, op when chosen).
 REPLAYS = [("BEST SCORE", 19, 196, 197, 1205), ("LATEST", 316, 1196, 1197, 1206), ("MIN MISS", 317, 1199, 1200, 1207),

@@ -36,6 +36,14 @@ START(키보드 Q), SELECT(W)를 누르고 있는 동안, 또는 둘을 함께 �
 
 값 버튼은 왼쪽 클릭이 다음 값, 오른쪽 클릭이 이전 값이다.
 
+호스트가 주는 값과 칸 순서가 맞아야 하는 버튼(2026-12-24, 기준 커밋 6511f44, 근거 `src/Lr2SelectHost.inl`의 `captureBeatorajaSelectOptions`. 소스로 확인했고 게임 화면에서는 확인하지 않았다):
+
+| 버튼 | ref | 칸 |
+|---|---|---|
+| 정렬 | 12 | 0 TITLE(폴더순도 이 칸), 1 ARTIST, 2 BPM, 3 LENGTH, 4 LEVEL, 5 LAMP, 6 SCORE, 7 MISS |
+| BGA | 72 | 0 ON, 1 AUTOPLAY, 2 OFF. LR2 스킨의 순서(OFF, ON, AUTOPLAY ONLY)와 다르다 |
+| AUTO JUDGE | 75 | 0 OFF, 1 ON. 제안(SUGGEST)과 실시간(REALTIME)은 모두 ON이다. 다시 켜면 이번 실행에서 마지막으로 쓴 방식으로 돌아가고, 없으면 실시간이다 |
+
 정확도 제한 버튼과 플레이 화면의 `ACCURACY LIMIT` 표시(제한이 걸리는 플레이에서만)는 `soluthm` 블록에 있다([SoluthmSkinExtension-v1-draft.md](SoluthmSkinExtension-v1-draft.md)). 원본 beatoraja에는 나타나지 않는다.
 
 ## 적용 방식
