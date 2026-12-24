@@ -472,6 +472,14 @@ add_custom_target(BmsPlayerLr2DefaultSkin
  DEPENDS "${bundled_lr2_skin}/Play/play_7.lr2skin"
  VERBATIM)
 add_dependencies(BmsPlayer BmsPlayerLr2DefaultSkin)
+# The arcade-style beatoraja skin (tools/GenerateMeridianSkin.py), music select only so far. Local builds get it;
+# first-run setup does not assign it and tools/Package.ps1 does not ship it.
+add_custom_target(BmsPlayerMeridianSkin
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Skins/Meridian"
+ COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/Assets/Skins/Meridian" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Skins/Meridian"
+ DEPENDS "${CMAKE_SOURCE_DIR}/Assets/Skins/Meridian/select.json"
+ VERBATIM)
+add_dependencies(BmsPlayer BmsPlayerMeridianSkin)
 # The bundled test songs (tools/GenerateTestSongs.py), registered in the song library on the first start.
 set(bundled_test_songs "${CMAKE_SOURCE_DIR}/Assets/Songs/Soluthm Test")
 add_custom_target(BmsPlayerTestSongs

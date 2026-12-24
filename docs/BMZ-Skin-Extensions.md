@@ -40,7 +40,7 @@ BMZ Player는 별도의 스킨 형식 없이 beatoraja JSON/Lua 스킨에 BMZ �
 
 스킨은 Lua 전역 `bmz` 테이블이 있는지로 BMZ를 감지하고 BMZ 전용 분기로 들어간다. Soluthm은 beatoraja 스킨을 받는 모든 화면에 이 테이블을 둔다(사운드셋 10·테마 11은 화면이 없어 제외). 테이블이 있다고 BMZ 전용 값이 모두 있는 것은 아니다. 선곡 화면의 값은 아래 "선곡 화면"에 적은 것만 있고, 결정·키 설정·스킨 선택 화면용 BMZ 값은 새로 연결하지 않았다. 따라서 BMZ 분기로 들어간 스킨의 해당 요소는 비거나 0으로 나올 수 있다.
 - `bmz.option(name, default)`와 `bmz.get_option(name, default)`는 항상 `default`를 돌려준다. Soluthm에는 BMZ 플레이어 설정이 없기 때문이다.
-- 저장소가 동봉하는 스킨(`Assets/Skins`, `skins`) 중 `bmz`를 참조하는 것은 없다(2026-12-20 확인). 사용자가 따로 설치한 BMZ 대응 스킨은 BMZ 분기로 동작한다.
+- 저장소가 동봉하는 스킨(`Assets/Skins`, `skins`) 중 Lua 전역 `bmz`를 참조하는 것은 없다(2026-12-20 확인). `Assets/Skins/Meridian`(2026-12-24)은 JSON 스킨이라 이 테이블 없이 BMZ 번호와 `panel`만 쓴다([MeridianSkin.md](MeridianSkin.md)). 사용자가 따로 설치한 BMZ 대응 스킨은 BMZ 분기로 동작한다.
 - `bmz`와 관계없이 모든 beatoraja Lua 스킨에 적용되는 변경이 세 가지 있다. 기본 설치 스킨 중 해당하는 것은 없다.
   - **문자열 `draw`**: 이전에는 무시되어 항상 표시했다. 이제 조건식으로 평가하고, 오류가 나면 숨긴다.
   - **이벤트 42/43**: 플레이·결과 화면에서도 레인 옵션 값을 보고한다.

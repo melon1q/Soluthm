@@ -155,7 +155,7 @@ ctest --test-dir Build-Release -C Release -R <테스트이름> --output-on-failu
 - **기존 동작 불변:** 확장을 추가해도 확장을 쓰지 않는 기존 beatoraja·LR2 스킨의 동작은 바뀌지 않아야 한다.
 - **독자 확장은 beatoraja 형식의 `soluthm` 블록으로만 한다**(`docs/SoluthmSkinExtension-v1-draft.md`). 새 `ref`·`op`·`act` **번호**를 만들지 않고 **이름**으로 참조하며, 이름은 블록 안에서만 해석한다. 구버전 구동기가 블록을 무시해 전용 요소를 그리지 않게 하기 위함이다. 원본 beatoraja에서 열리는지는 요구 사항이 아니다. LR2 문법 상위집합 방향(`docs/SoluthmSkin-V2-Roadmap.md`)은 이 방향으로 대체 중이다.
 - **샌드박스:** 스킨 Lua는 제한된 표준 라이브러리만 쓰며 OS·파일 쓰기·네트워크·네이티브 모듈·게임 상태 변경 API를 열지 않는다. VM 메모리·명령 수 한도와 오류 시 콜백 중단 후 정적 레이어 유지 동작을 유지한다. 파일 읽기는 스킨 폴더 범위로 제한한다.
-- **동봉 스킨:** 기본 스킨과 `Lr2Default`는 `tools/GenerateBeatorajaDefaultSkin.py`, `tools/GenerateLr2DefaultSkin.py`로 생성하며 다른 스킨의 파일을 복사하지 않는다. 생성 결과를 고칠 때는 생성기도 함께 고친다.
+- **동봉 스킨:** 기본 스킨과 `Lr2Default`는 `tools/GenerateBeatorajaDefaultSkin.py`, `tools/GenerateLr2DefaultSkin.py`로, `Meridian`(선곡 화면만, 배포본 제외)은 `tools/GenerateMeridianSkin.py`로 생성하며 다른 스킨의 파일을 복사하지 않는다. 생성 결과를 고칠 때는 생성기도 함께 고친다.
 
 ## 6. 성능 및 메모리 관리 정책
 
