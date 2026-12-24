@@ -27,6 +27,9 @@ class SongPreview {
     };
     std::deque<WarmupEntry> warmup_;
     std::unordered_map<std::wstring, Prepared> cache_;
+    // Freeing decoded audio takes up to tens of milliseconds, and the UI thread takes mutex_ on every loop turn.
+    // What leaves the cache waits here until the worker frees it without the lock.
+    std::vector<Prepared> discarded_;
     std::shared_ptr<std::atomic_bool> warmCancelled_ = std::make_shared<std::atomic_bool>(false);
     std::wstring desiredKey_, activeKey_, inFlightKey_;
     uint64_t age_{};
@@ -45,10 +48,13 @@ class SongPreview {
     void stopActive() {
         if (!active_) return;
         active_->audio->stop();
-        std::lock_guard lock(mutex_);
-        store(activeKey_, std::move(*active_));
-        active_.reset();
-        activeKey_.clear();
+        {
+            std::lock_guard lock(mutex_);
+            store(activeKey_, std::move(*active_));
+            active_.reset();
+            activeKey_.clear();
+        }
+        changed_.notify_one();
     }
     template<class Work> static std::future<DeviceResult> onDeviceThread(Prepared&& prepared, Work work) {
         auto item = std::make_shared<Prepared>(std::move(prepared)); // std::async needs a copyable task
@@ -81,14 +87,20 @@ class SongPreview {
         auto result = device_.get();
         restarting_ = false;
         if (result.opened) { active_ = std::move(*result.item); return; }
-        std::lock_guard lock(mutex_);
-        if (result.closed) store(activeKey_, std::move(*result.item));
-        else if (activeKey_ == desiredKey_) error_ = result.error.empty() ? L"재생할 미리보기 음원이 없습니다." : result.error;
-        activeKey_.clear();
+        {
+            std::lock_guard lock(mutex_);
+            if (result.closed) store(activeKey_, std::move(*result.item));
+            else if (activeKey_ == desiredKey_) error_ = result.error.empty() ? L"재생할 미리보기 음원이 없습니다." : result.error;
+            activeKey_.clear();
+        }
+        changed_.notify_one();
     }
-    void store(const std::wstring& key, Prepared result) {
+    // Lock held. True when older entries had to leave for it.
+    bool store(const std::wstring& key, Prepared result) {
         result.age = ++age_;
-        cache_.insert_or_assign(key, std::move(result));
+        if (const auto same = cache_.find(key); same != cache_.end()) discarded_.push_back(std::exchange(same->second, std::move(result)));
+        else cache_.emplace(key, std::move(result));
+        bool evicted = false;
         size_t bytes = 0;
         for (const auto& [name, item] : cache_) bytes += item.audio->decodedBytes();
         while (!cache_.empty() && (cache_.size() > 64 || bytes > 256ull * 1024 * 1024)) {
@@ -98,8 +110,11 @@ class SongPreview {
                 if (oldest == cache_.end() || it->second.age < oldest->second.age) oldest = it;
             }
             if (oldest == cache_.end()) break;
-            bytes -= oldest->second.audio->decodedBytes(); cache_.erase(oldest);
+            bytes -= oldest->second.audio->decodedBytes();
+            discarded_.push_back(std::move(oldest->second)); cache_.erase(oldest);
+            evicted = true;
         }
+        return evicted;
     }
     void workerLoop() {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -108,10 +123,12 @@ class SongPreview {
             bms::Chart chart;
             std::optional<std::pair<double, double>> warmupRange;
             std::shared_ptr<std::atomic_bool> cancellation;
+            std::vector<Prepared> discarded;
             {
                 std::unique_lock lock(mutex_);
-                changed_.wait(lock, [&] { return stopping_ || requested_.has_value() || (!warmupPaused_ && !warmup_.empty()); });
+                changed_.wait(lock, [&] { return stopping_ || !discarded_.empty() || requested_.has_value() || (!warmupPaused_ && !warmup_.empty()); });
                 if (stopping_) break;
+                if (!discarded_.empty()) { discarded.swap(discarded_); continue; } // freed after the lock
                 if (requested_) { chart = std::move(*requested_); requested_.reset(); cancellation = cancelled_; }
                 else {
                     chart.path = std::move(warmup_.front().path);
@@ -173,7 +190,9 @@ class SongPreview {
                     if (result.start >= result.audio->durationSeconds()) result.start = 0;
                     result.length = std::min(result.length, result.audio->durationSeconds() - result.start);
                     std::lock_guard lock(mutex_);
-                    if (!stopping_ && !cancellation->load()) store(chart.path.wstring(), std::move(result));
+                    // Once the cache is full, warming on would only push out what was warmed before.
+                    if (!stopping_ && !cancellation->load() && store(chart.path.wstring(), std::move(result)) && cancellation == warmCancelled_)
+                        warmup_.clear();
                 }
             } catch (...) { error = L"미리보기 음원을 준비하지 못했습니다."; }
             { std::lock_guard lock(mutex_);
@@ -279,5 +298,6 @@ public:
         { std::lock_guard lock(mutex_); stopping_ = true; *warmCancelled_ = true; cache_.clear(); warmup_.clear(); }
         changed_.notify_all();
         if (worker_.joinable()) worker_.join();
+        discarded_.clear();
     }
 };
