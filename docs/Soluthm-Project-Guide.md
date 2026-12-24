@@ -173,7 +173,7 @@ flowchart LR
 - **DirectComposition 설정과 `BMS_HYBRID_RENDERER`:** 서로 다른 개념이다. DirectComposition 토글이 컴파일된 배경 보존·부분 업로드 경로를 자동으로 켠다고 가정하지 않는다.
 - **G-SYNC:** 모니터/드라이버 기능이며, 앱의 자체 FPS 통계나 DirectComposition 토글만으로 활성화를 입증할 수 없다.
 
-렌더링 성능 개요는 [Hybrid Renderer](Hybrid-Renderer.md), [Output Cadence](Output-Cadence.md), [Rendering Performance](RenderingPerformance.md)를 참고한다.
+렌더링 성능 개요는 [Hybrid Renderer](Hybrid-Renderer.md), [Output Cadence](Output-Cadence.md), [Rendering Performance](RenderingPerformance.md)를 참고한다. 게임 안에서 직접 재려면 [성능 프로파일러](FrameProfiler.md)를 쓴다.
 
 ## 8. 프레임 안정성과 병목 해소 기록
 
@@ -193,6 +193,7 @@ flowchart LR
 | 2026-11-02: Reflex/FramePacer 조사 | OFF/ON 및 수치 제한·무제한 경로를 비교. FPS 격자 대기와 SDK 대기를 구분 | 고속 수치 제한의 일부 페이싱은 개선됐지만 무제한/Reflex ON의 평균 또는 1% Low가 충분히 개선되지 않았고 CPU 처리 구간이 느린 1%에 큰 비중을 차지했다. 입력-물리 표시 지연 전체를 측정한 것은 아니다. ([Reflex Frame Pacing](ReflexFramePacing-2026-11-02.md), [Latency Stage 5–6](Latency-Stage56.md)) |
 | 2026-11-02: 영상 프레임 재사용 | `uploadHybrid`에서 이전 `AsyncVideoBga::Frame`과 큰 픽셀 벡터의 실제 해제가 UI 렌더 스레드에 생기는 것을 측정하고, decoder worker에서 최대 3개 프레임 버퍼를 재사용하는 독립 실험 | 같은 진단 바이너리 일부 20초 비교에서 CPU P99 1.4517→1.2605ms 및 1% Low 620.1→698.2FPS (r1), 1.5522→1.2699ms / 572.8→694.2FPS (r2). 프레임 할당은 각 522→3, 525→3회로 감소. 정지 이미지 단독 조건은 개선되지 않았고 풀은 최대 15.82MiB 추가 픽셀 메모리를 유지했다. 최악 프레임·장시간 메모리 위험을 제거한 것은 아니다. ([상세 측정](HybridUploadOptimization-2026-11-02.md)) |
 | 2026-11-02: GPU 사용량 계측 | GPU 자원 사용량 폴링이 UI 경로에 영향을 주는지 비동기 폴링 대조 등 | 소수 표본에서 일부 CPU 구간이 좋아졌다는 대화 기록이 있으나, 이를 모든 게임 장면에 통용되는 FPS 개선으로 일반화하지 않는다. 원시 절차와 결과가 있는 측정보고서를 우선한다. |
+| 2026-12-24: 게임 안 프로파일러 | F5 창과 GPU 타임스탬프를 추가하고 선곡·플레이·결과 화면을 잼 | 선곡 화면이 제한보다 많이 그리던 문제, 미리듣기 잠금으로 생긴 멈칫, 끝나지 않던 사전 디코딩, beatoraja 결과 화면의 39 FPS를 고쳤다. 한 PC의 값이며 남은 문제는 [FrameProfiler.md](FrameProfiler.md)에 있다. |
 
 ### 현재 가장 중요한 교훈
 
@@ -260,6 +261,7 @@ ctest --test-dir Build-Release -C Release --output-on-failure
 - [Reflex CPU 기여도](ReflexCpuAttribution-2026-11-02.md), [Reflex 프레임 페이싱](ReflexFramePacing-2026-11-02.md)
 - [하이브리드 영상 버퍼 재사용 결과](HybridUploadOptimization-2026-11-02.md), [ETW 수집 절차](HybridUpload-ETW-Collection.md)
 - [메모리 전환 반복 검사](MemoryTransitionReport-2026-10-31.md)
+- [성능 프로파일러](FrameProfiler.md): 게임 안 측정 창(F5), CSV, 비교 절차, 2026-12-24 측정 기록
 - [Rendering Performance](RenderingPerformance.md), [FPS regression](FPS-Regression-2026-10-23.md)
 
 ### 파서·곡 라이브러리·재생

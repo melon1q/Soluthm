@@ -37,6 +37,7 @@ Soluthm uses beatoraja-style controls. **Q** is START and **W** is SELECT. Song 
 | F1 | Open settings |
 | F2 | Rescan the library |
 | F3 | Toggle resource usage on song select, or undo edits on the LR2 key configuration screen |
+| F5 | Open or close the performance profiler (any screen) |
 | F11 | Open Internet Ranking for the selected chart |
 | F12 | Open skin selection |
 

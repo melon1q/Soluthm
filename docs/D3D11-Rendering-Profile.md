@@ -20,6 +20,8 @@ Direct2D 경로에서 물리 D3D11 Draw·바인딩 호출과 버퍼 소유권은
 
 ## 측정 절차
 
+게임 안에서 바로 확인하려면 [성능 프로파일러](FrameProfiler.md)(F5)를 쓴다. 아래는 외부 도구와 플레이 진단 CSV를 쓰는 절차다.
+
 1. 동일한 PC, GPU, 해상도·주사율, 스킨, 차트, 창 모드 및 리플레이 구간을 사용한다. baseline과 candidate에서 VSync를 끄고 60/120/240 FPS와 BGA 켬/끔의 여섯 조합을 각각 실행한다. BGA 끔 조건은 게임의 BGA 밝기 0으로 설정하고, BGA 켬 조건은 실제 영상이 재생되는 동일 차트와 같은 밝기를 사용한다. 각 측정의 `target_fps`, `bga_brightness`, 해상도 및 실제 제출률을 확인한다.
 2. 후보 빌드는 `tools/Start-PresentVariant.ps1 -Variant candidate -ProfileRendering`으로 실행한다. 같은 차트를 자동 반복할 때는 `-NoInputBenchmark -BenchRepeat 2`를 추가한다. 기록 위치는 활성 설정 폴더의 `presentation-diagnostics.csv`다. 첫 기록에서 기존 CSV 헤더가 다르면 이전 파일이 `.old.csv`로 이동한다.
 3. `avg_submit_fps`는 일시정지·GDI 전환 경계의 공백을 뺀 정상 GPU 제출 간격 평균의 역수다. `one_percent_low_submit_fps`는 저장된 간격 중 가장 느린 1%의 평균을 사용한다. 처음 최대 65,536개 간격을 보관하므로 긴 실행에서는 `interval_samples`와 `intervals_observed`를 함께 본다. `cpu_mean_ms`는 기록된 그리기 시도의 WM_PAINT 준비 및 제출 호출 경과 시간이다.
