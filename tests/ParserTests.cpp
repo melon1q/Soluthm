@@ -3,6 +3,7 @@
 #include "ChartOrdering.h"
 #include "PreviewTiming.h"
 #include "ScrollTimeline.h"
+#include "FloatingSpeed.h"
 #include "HiSpeedFix.h"
 #include "IidxSpeedNumbers.h"
 #include "SelectFrameClock.h"
@@ -448,6 +449,32 @@ int main(int argc, char** argv) {
                 "HI-SPEED FIX against #BASEBPM");
             bms::Chart flat;flat.initialBpm=120;
             require(closeTo(bms::mainBpm(flat),120)&&closeTo(bms::hiSpeedFixScale(flat,bms::HiSpeedFix::Main),1),"HI-SPEED FIX without tempo events");
+        }
+        {   // FLOATING: 1 s at rate 1, then a tenth of it, a STOP at 2 s, and the old rate again from 3 s.
+            bms::Chart drop;drop.scroll={{0,0,1},{1,1,.1},{2,1.1,0},{3,1.1,1}};
+            constexpr double laneRate=1.5;
+            bms::FloatingScrollRate floating;
+            // Distance to a note in lanes: 1 is the far end.
+            const auto distance=[&](double note,double now,double held){return (note-bms::scrollPositionSeconds(drop,now))*laneRate/held;};
+            double held=0,previous=0;
+            for(int frame=0;frame<=2900;++frame){
+                const double now=frame/1000.0;
+                held=floating.next(bms::scrollRateAt(drop,now),now,bms::scrollPositionSeconds(drop,now),laneRate);
+                if(now<1){require(held==1,"FLOATING at a steady rate");previous=distance(1.6,now,held);continue;}
+                const double current=distance(1.6,now,held); // on screen when the rate drops
+                require(current<=1&&current<=previous+1e-9,"FLOATING moved a visible note away after a slowdown");
+                previous=current;
+            }
+            require(held<1,"FLOATING did not start to follow the slowdown");
+            require(floating.next(1,3,1.1,laneRate)==1,"FLOATING did not follow a rise at once");
+            // A warp too short to read returns to the spacing before it; a stop at the start has none to keep.
+            bms::FloatingScrollRate warp;
+            require(warp.next(0,0,0,laneRate)==0&&warp.next(1,1,0,laneRate)==1&&warp.next(1000,1.5,.5,laneRate)==1000&&
+                warp.next(1,1.51,.5,laneRate)==1,"FLOATING kept the spacing of a warp");
+            bms::FloatingScrollRate warpStop;
+            require(warpStop.next(1,1,1,laneRate)==1&&warpStop.next(1000,1.5,1.5,laneRate)==1000&&
+                warpStop.next(0,1.51,11.5,laneRate)==1,"FLOATING held the spacing of a warp through a STOP");
+            require(warp.next(.5,.2,.2,laneRate)==.5,"FLOATING kept its rate over a restart");
         }
         {
             bms::Chart chart;

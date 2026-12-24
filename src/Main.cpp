@@ -66,6 +66,7 @@ constexpr bool gLr2CommandLine = false;
 #include "SkinHitEffectFiles.h"
 #include "SkinRasterImage.h"
 #include "ScrollTimeline.h"
+#include "FloatingSpeed.h"
 #include "BgaTimeline.h"
 #include "ChartOrdering.h"
 #include "CustomRandom.h"
@@ -1178,6 +1179,10 @@ double playHiSpeedScale(const bms::Chart& chart) {
     }
     return scale;
 }
+// FLOATING's scroll rate for the play on screen; it restarts with another chart or HI-SPEED FIX.
+bms::FloatingScrollRate gFloatingRate;
+const bms::Chart* gFloatingRateChart{};
+bms::HiSpeedFix gFloatingRateFix{};
 double playScrollPosition(const bms::Chart& chart,double seconds){return bms::fixedScrollPosition(chart,seconds,gHiSpeedFix);}
 double playScrollPixelsPerSecond(const bms::Chart& chart, int height) {
     // Scale the FHD rate by window height so the transit time also matches on 4:3 and 5:4 displays.

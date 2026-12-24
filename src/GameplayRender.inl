@@ -124,9 +124,18 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     // FLOATING: hold the green number (visible time = green/600 s) over the lane left open by SUDDEN+ and
     // HIDDEN. It follows the scroll rate at this moment (current BPM and SCROLL, or 1 under CONSTANT), like
     // IIDX floating. REVERSE draws no cover, so its whole lane counts. A manual chart HI-SPEED wins.
+    // A sudden drop of that rate is followed gradually, so notes on screen stay there (FloatingSpeed.h).
     if(gGreenTarget && gChartOptions.hiSpeed<=0){
         const double visible=reverse?canvasHeight-judgeY:(judgeY-top)*std::max(0,100-coverSetting-gLaneHiddenPercent)/100.0;
-        const double speed=speedNumberScrollRate(chart,pixelsPerSecond,drawNow);
+        const double lane=reverse?canvasHeight-judgeY:(judgeY-top)*std::max(0,100-coverSetting)/100.0;
+        const double timing=playbackTimingScale();
+        const double rate=speedNumberScrollRate(chart,1.0,drawNow)/timing;
+        // Lanes crossed per unit of scroll position when the spacing is sized for a scroll rate of 1.
+        const double laneRate=lane>0?visible*600.0/(timing*gGreenTarget*lane):0;
+        if(gFloatingRateChart!=&chart||gFloatingRateFix!=gHiSpeedFix){
+            gFloatingRateChart=&chart;gFloatingRateFix=gHiSpeedFix;gFloatingRate.reset();
+        }
+        const double speed=pixelsPerSecond*timing*gFloatingRate.next(rate,drawNow,playScrollPosition(chart,drawNow),laneRate);
         if(speed>0 && visible>0){
             const double factor=visible*600.0/(speed*gGreenTarget);
             pixelsPerSecond*=factor;
