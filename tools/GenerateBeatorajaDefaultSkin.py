@@ -233,7 +233,7 @@ PANELS = {
     2: ("GAUGE ASSIST", "SELECT", "ASSIST", [
         ("shift", "GAUGE SHIFT", 78, ["OFF", "CONTINUE", "TO GROOVE", "BEST CLEAR", "SELECT UNDER"]),
         ("floor", "SHIFT FLOOR", 341, ["ASSIST", "EASY", "NORMAL"]),
-        ("judge", "AUTO JUDGE", 75, ON_OFF)]),
+        ("autojudge", "AUTO JUDGE", 75, ON_OFF)]),
 }
 # The four replay slots stay on the select screen: (label, button, op when empty, op when saved, op when chosen).
 REPLAYS = [("BEST SCORE", 19, 196, 197, 1205), ("LATEST", 316, 1196, 1197, 1206), ("MIN MISS", 317, 1199, 1200, 1207),

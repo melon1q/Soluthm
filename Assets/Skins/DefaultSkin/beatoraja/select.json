@@ -1022,7 +1022,7 @@
    "h": 64
   },
   {
-   "id": "o-judge-0",
+   "id": "o-autojudge-0",
    "src": 5,
    "x": 0,
    "y": 3392,
@@ -1030,7 +1030,7 @@
    "h": 64
   },
   {
-   "id": "o-judge-1",
+   "id": "o-autojudge-1",
    "src": 5,
    "x": 0,
    "y": 3456,
@@ -1321,11 +1321,11 @@
    "act": 341
   },
   {
-   "id": "o-judge",
+   "id": "o-autojudge",
    "ref": 75,
    "images": [
-    "o-judge-0",
-    "o-judge-1"
+    "o-autojudge-0",
+    "o-autojudge-1"
    ],
    "act": 75
   }
@@ -2856,7 +2856,7 @@
    "loop": 120
   },
   {
-   "id": "o-judge",
+   "id": "o-autojudge",
    "dst": [
     {
      "time": 0,
@@ -3214,7 +3214,7 @@
    "loop": 120
   },
   {
-   "id": "o-judge",
+   "id": "o-autojudge",
    "dst": [
     {
      "time": 0,
