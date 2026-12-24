@@ -103,8 +103,8 @@ void advanceSetup(){
         L"2 / 3   곡 폴더\n\nBMS 또는 bmson 파일이 있는 폴더를 라이브러리에 등록할까요?",
         L"3 / 3   스킨 선택\n\n선곡, 플레이, 결과 화면에 사용할 스킨을 선택할까요?"};
     const int step=gSetupStep;
-    const int answer=MessageBoxW(gWindow,(std::wstring(prompts[step])+L"\n\n아니요는 이 단계 건너뛰기, 취소는 마법사 종료입니다.").c_str(),
-        L"Soluthm 초기 설정",MB_YESNOCANCEL|MB_ICONQUESTION);
+    const int answer=MessageBoxW(gWindow,(chartUiText(prompts[step])+L"\n\n"+chartUiText(L"아니요는 이 단계 건너뛰기, 취소는 마법사 종료입니다.")).c_str(),
+        chartUiText(L"Soluthm 초기 설정").c_str(),MB_YESNOCANCEL|MB_ICONQUESTION);
     gSetupStep=step==3||answer==IDCANCEL?0:step+1;
     if(answer==IDYES){
         if(step==1)openKeyConfigScreen();

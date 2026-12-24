@@ -220,9 +220,9 @@ void syncPlayerSettings() {
     auto state = busy ? settingsText("IR 요청 처리 중…") :
         !gIrSessionToken.empty() ? settingsText("로그인되어 있습니다.") :
         gIrLogin.valid() ? settingsText("저장한 계정으로 로그인하는 중입니다.") :
-        !gIrLoginError.empty() ? settingsText("자동 로그인 실패:") + " " + playerUtf8(gIrLoginError) :
+        !gIrLoginError.empty() ? settingsText("자동 로그인 실패:") + " " + settingsStatusText(playerUtf8(gIrLoginError)) :
         settingsText("서버 주소를 입력하고 로그인하세요.");
-    if (!busy && !gPlayerIrMessage.empty()) state += "\n" + settingsText(playerUtf8(gPlayerIrMessage));
+    if (!busy && !gPlayerIrMessage.empty()) state += "\n" + settingsStatusText(playerUtf8(gPlayerIrMessage));
     gRmlSettingsPage.setText("ir-state", state);
     for (const char* id : {"ir-server", "ir-alias", "ir-password", "ir-login", "ir-register"})
         gRmlSettingsPage.setEnabled(id, !busy);

@@ -1,4 +1,5 @@
 // Owned Welcome window available at startup and from system settings.
+std::wstring chartUiText(std::wstring_view korean); // ChartUiText.inl
 int gSetupStep{};
 constexpr int welcomeWidth = 688, welcomeHeight = 492;
 
@@ -45,11 +46,11 @@ void paintWelcomeWindow(HWND window, HDC dc) {
         SelectObject(dc, labelFont);
         SetTextColor(dc, uiForeground());
         RECT label{42, y, welcomeWidth - 42, y + 24};
-        DrawTextW(dc, section.label, -1, &label, DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(dc, chartUiText(section.label).c_str(), -1, &label, DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(dc, bodyFont);
         SetTextColor(dc, uiForeground());
         RECT text{42, y + 25, welcomeWidth - 42, y + 74};
-        DrawTextW(dc, section.text, -1, &text, DT_WORDBREAK | DT_NOPREFIX);
+        DrawTextW(dc, chartUiText(section.text).c_str(), -1, &text, DT_WORDBREAK | DT_NOPREFIX);
         y += 80;
     }
     RestoreDC(dc, saved);
@@ -63,10 +64,10 @@ LRESULT CALLBACK welcomeWindowProc(HWND window, UINT message, WPARAM wParam, LPA
     case WM_CREATE: {
         RECT client{};
         GetClientRect(window, &client);
-        auto setup=CreateWindowW(L"BUTTON",L"초기 설정 시작  →",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,
+        auto setup=CreateWindowW(L"BUTTON",chartUiText(L"초기 설정 시작  →").c_str(),WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_DEFPUSHBUTTON,
             (client.right-232)/2,client.bottom-56,232,38,window,reinterpret_cast<HMENU>(INT_PTR(IDOK)),GetModuleHandleW(nullptr),nullptr);
         SendMessageW(setup,WM_SETFONT,reinterpret_cast<WPARAM>(gFont),TRUE);
-        const auto created = CreateWindowW(L"BUTTON", L"닫기", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        const auto created = CreateWindowW(L"BUTTON", chartUiText(L"닫기").c_str(), WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
             client.right - 44, 8, 36, 36, window, reinterpret_cast<HMENU>(INT_PTR(IDCANCEL)), GetModuleHandleW(nullptr), nullptr);
         return created ? 0 : -1;
     }

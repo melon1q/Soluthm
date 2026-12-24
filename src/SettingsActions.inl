@@ -163,7 +163,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_NOTE_HEIGHT: gNoteHeight = ui(kFixedNoteHeight); break;   // fixed (FHD size, scaled), not a setting
     case ID_GEAR_POSITION:
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-        if((gGearPosition==0&&value==2)||(gGearPosition==2&&value==0)){const int choice=MessageBoxW(gSettingsWindow,L"주변 UI 사물의 위치를 좌우 반전해 배치할까요?",L"기어 배치 전환",MB_YESNOCANCEL|MB_ICONQUESTION);if(choice==IDCANCEL)return false;gSkinMirrorUi=choice==IDYES;}
+        if((gGearPosition==0&&value==2)||(gGearPosition==2&&value==0)){const int choice=MessageBoxW(gSettingsWindow,skinWide(settingsText("주변 UI 사물의 위치를 좌우 반전해 배치할까요?")).c_str(),skinWide(settingsText("기어 배치 전환")).c_str(),MB_YESNOCANCEL|MB_ICONQUESTION);if(choice==IDCANCEL)return false;gSkinMirrorUi=choice==IDYES;}
         else gSkinMirrorUi=false;
 #endif
         gGearPosition = value; gBgaBackplateDirty = true; break;

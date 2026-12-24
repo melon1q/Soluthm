@@ -1,4 +1,4 @@
-// Text of the top menu bar and the chart windows in the settings window's language. Kept apart from
+// Text of the top menu bar, the chart windows and the first setup in the settings window's language. Kept apart from
 // settingsTranslations, where some of the same Korean words already stand for something else.
 struct ChartUiTranslation { std::wstring_view korean, english, japanese; };
 constexpr ChartUiTranslation chartUiTranslations[]{
@@ -239,6 +239,33 @@ constexpr ChartUiTranslation chartUiTranslations[]{
     {L"CSV를 저장하고 있습니다...", L"Saving CSV...", L"CSVを保存しています..."},
     {L"CSV를 저장하지 못했습니다.", L"Could not save the CSV.", L"CSVを保存できませんでした。"},
     {L"프로파일러 메모리를 확보하지 못했습니다.", L"Not enough memory for the profiler.", L"プロファイラーのメモリを確保できませんでした。"},
+    // Skin select screen labels and menu entries
+    {L"스킨", L"Skin", L"スキン"},
+    {L"테마", L"Theme", L"テーマ"},
+    {L"판정 · 리플레이 자동 저장", L"Judgment and Replay Auto-Save", L"判定・リプレイ自動保存"},
+    {L"커스텀 코스 제작", L"Custom Course Editor", L"カスタムコース作成"},
+    // Welcome window and first setup
+    {L"BMS 파일 추가", L"Add BMS Files", L"BMSファイルの追加"},
+    {L"채보(.bms, .bmson)가 들어 있는 폴더를 선곡 화면에 끌어 놓으세요.\n원래 위치에서 사용하려면 F1 → 곡 관리 → 곡 라이브러리에서 폴더를 등록하세요.", L"Drop a folder with charts (.bms, .bmson) onto song select.\nTo keep songs where they are, register the folder in F1 → Songs → Song Library.",
+     L"譜面（.bms、.bmson）のフォルダーを選曲画面にドロップしてください。\n元の場所のまま使うには、F1 → 曲管理 → 曲ライブラリで登録してください。"},
+    {L"스킨 추가", L"Add Skins", L"スキンの追加"},
+    {L"LR2나 beatoraja 스킨 폴더를 선곡 화면에 끌어 놓으세요.\nF12를 누르면 선곡·플레이·결과 화면별로 스킨을 고를 수 있습니다.", L"Drop an LR2 or beatoraja skin folder onto song select.\nPress F12 to choose a skin for each screen: song select, play and results.",
+     L"LR2またはbeatorajaのスキンフォルダーを選曲画面にドロップしてください。\nF12で選曲・プレイ・リザルト画面ごとにスキンを選べます。"},
+    {L"Soluthm 기능", L"Soluthm Features", L"Soluthmの機能"},
+    {L"랜덤 조건을 직접 지정하거나 구간을 골라 연습할 수 있습니다.\nF6으로 화면을 저장하고, 설정에서 기록 갱신 시 자동 저장을 켜거나 끌 수 있습니다.", L"Set your own rules for random select, or pick a section to practice.\nF6 saves a screenshot. Settings can also save one on every new record.",
+     L"ランダム選曲の条件を指定したり、区間を選んで練習したりできます。\nF6で画面を保存します。記録更新時の自動保存は設定で切り替えられます。"},
+    {L"기본 조작", L"Basic Controls", L"基本操作"},
+    {L"선곡은 ↑ / ↓, 시작은 Enter, 플레이 종료는 Esc입니다.\n기본 7키는 Z S X D C F V, 스크래치는 왼쪽 Shift / Ctrl입니다. F1에서 키를 바꿀 수 있습니다.", L"↑ / ↓ selects a song, Enter starts it, Esc ends the play.\n7 keys: Z S X D C F V. Scratch: left Shift / Ctrl. Change them in F1.",
+     L"↑ / ↓で選曲、Enterで開始、Escでプレイ終了です。\n7鍵はZ S X D C F V、スクラッチは左Shift / Ctrlです。F1で変更できます。"},
+    {L"초기 설정 시작  →", L"Start Setup  →", L"初期設定を開始  →"},
+    {L"Soluthm 초기 설정", L"Soluthm Setup", L"Soluthm 初期設定"},
+    {L"1 / 3   키 설정\n\n플레이 키를 지정할까요? 키 설정을 마치고 창을 닫으면 다음 단계로 넘어갑니다.", L"1 / 3   Key Config\n\nAssign your play keys now? The next step starts when you close the key config screen.",
+     L"1 / 3   キー設定\n\nプレイに使うキーを割り当てますか？ キー設定の画面を閉じると次のステップに進みます。"},
+    {L"2 / 3   곡 폴더\n\nBMS 또는 bmson 파일이 있는 폴더를 라이브러리에 등록할까요?", L"2 / 3   Song Folders\n\nRegister a folder with BMS or bmson files in the library?",
+     L"2 / 3   曲フォルダー\n\nBMSまたはbmsonファイルのあるフォルダーをライブラリに登録しますか？"},
+    {L"3 / 3   스킨 선택\n\n선곡, 플레이, 결과 화면에 사용할 스킨을 선택할까요?", L"3 / 3   Skin Select\n\nChoose the skins for song select, play and results?",
+     L"3 / 3   スキン選択\n\n選曲、プレイ、リザルト画面で使うスキンを選びますか？"},
+    {L"아니요는 이 단계 건너뛰기, 취소는 마법사 종료입니다.", L"No skips this step. Cancel ends the setup.", L"「いいえ」でこのステップを飛ばし、「キャンセル」で初期設定を終了します。"},
 };
 
 std::wstring chartUiText(std::wstring_view korean) {

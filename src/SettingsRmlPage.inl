@@ -95,7 +95,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     }
     else if (id == ID_GEAR_POSITION) { add(0,L"왼쪽");add(1,L"가운데");add(2,L"오른쪽"); }
     else if (id == ID_SOUND_BUFFER) for(int frames:SOUND_BUFFER_OPTIONS) add(frames,frames?std::to_wstring(frames)+L" frames":L"자동 (장치 권장값)");
-    else if (id == ID_AUDIO_OUTPUT_MODE) { int value=0; for(const auto& choice:outputChoices())add(value++,choice.label); }
+    else if (id == ID_AUDIO_OUTPUT_MODE) { int value=0; for(const auto& choice:outputChoices())options.emplace_back(std::to_string(value++),settingsStatusText(settingsUtf8(choice.label))); }
     else if (id == ID_LOW_LATENCY) { add(0,L"끔");add(1,L"NVIDIA Reflex"); }
     else if (id>=ID_COLOR_BASE && id<ID_COLOR_BASE+8) for(int color : noteColors(id-ID_COLOR_BASE)) add(color,gPalette[color].name);
     return options;

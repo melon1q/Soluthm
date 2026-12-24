@@ -9,7 +9,7 @@ void syncTableSettings(const std::wstring& status) {
         const auto& loaded = gTables[i];
         std::string label = bms::table::utf8(tableDisplayName(loaded));
         if (!loaded.table.name.empty()) label += "  · " + std::to_string(loaded.table.entries.size()) + settingsText("개");
-        if (!loaded.status.empty()) label += "  · " + settingsText(bms::table::utf8(loaded.status));
+        if (!loaded.status.empty()) label += "  · " + settingsStatusText(bms::table::utf8(loaded.status));
         options.emplace_back(std::to_string(i), std::move(label));
     }
     if (options.empty()) options.emplace_back("none", settingsText("(등록된 난이도표 없음)"));
@@ -21,7 +21,7 @@ void syncTableSettings(const std::wstring& status) {
     const std::wstring state = !status.empty() ? status : gTableRefresh.running() ? L"난이도표를 내려받는 중입니다..." :
         gTables.empty() ? L"난이도표 주소(bmstable 페이지 또는 header.json)를 넣고 추가를 누르세요." :
         L"새로고침을 눌러야 인터넷에서 최신 표를 받습니다. 곡 선택 화면의 맨 위 폴더에 표가 나타납니다.";
-    gRmlSettingsPage.setText("table-status", settingsText(bms::table::utf8(state)));
+    gRmlSettingsPage.setText("table-status", settingsStatusText(bms::table::utf8(state)));
 }
 
 // True when the element belongs to this section.

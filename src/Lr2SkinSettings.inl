@@ -482,9 +482,9 @@ void showLr2SkinStatus(const std::wstring& status=L"") {
     std::string failures;
     for(std::size_t index=0;index<slots.size();++index) {
         const auto label = settingsText(lr2Utf8(slots[index].label));
-        if(!gLr2SlotError[index].empty()) failures+="  ["+label+" "+settingsText("사전 검사")+"] "+lr2Utf8(gLr2SlotError[index]);
+        if(!gLr2SlotError[index].empty()) failures+="  ["+label+" "+settingsText("사전 검사")+"] "+settingsFailureText(lr2Utf8(gLr2SlotError[index]));
         if(const auto& runtime=gLr2RuntimeErrors[static_cast<std::size_t>(slots[index].type)];!runtime.empty())
-            failures+="  ["+label+" "+settingsText("실행 중")+"] "+lr2Utf8(runtime);
+            failures+="  ["+label+" "+settingsText("실행 중")+"] "+settingsFailureText(lr2Utf8(runtime));
     }
     const auto count = std::to_string(gLr2Skins.size());
     const std::string state=!status.empty()?settingsText(lr2Utf8(status)):

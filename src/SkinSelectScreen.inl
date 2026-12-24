@@ -98,7 +98,7 @@ SkinPicture skinPicture(const std::filesystem::path& skin, soluthm::skin::lr2::S
 void showSkinPreview(const std::filesystem::path& skin, soluthm::skin::lr2::ScreenType type) {
     const auto picture = skinPicture(skin, type, gSkinSelectWindow);
     gSkinSelectPage.setImage("preview", picture.shown.empty() ? std::string() : skinSelectUtf8(picture.shown.wstring()) + "#preview");
-    gSkinSelectPage.setText("preview-note", picture.note);
+    gSkinSelectPage.setText("preview-note", settingsText(picture.note));
 }
 
 // ---- the chosen skin and its rows -------------------------------------------------------------------
@@ -188,7 +188,7 @@ std::vector<SkinSelectRow> skinSelectRows(const std::filesystem::path& file) {
     for (std::size_t i = 0; i < header.files.size(); ++i) {
         const auto& entry = header.files[i];
         const auto stems = soluthm::skin::lr2::listWildcardChoices(document->root, file, entry.pattern);
-        std::string value = stems.empty() ? std::string("(파일 없음)") : stems.front();
+        std::string value = stems.empty() ? settingsText("(파일 없음)") : stems.front();
         for (const auto& stem : stems) if (stem == entry.selected) { value = stem; break; }
         if (entry.selected.empty()) for (const auto& stem : stems) if (stem == entry.defaultName) { value = stem; break; }
         rows.push_back({'f', i, 0, entry.name, value});
@@ -247,18 +247,18 @@ SkinThemeView skinThemeView() {
 void syncSkinTheme() {
     const auto view = skinThemeView();
     const auto slots = lr2ScreenSlots();
-    std::wstring screens;
+    std::string screens;
     std::size_t preview = slots.size();
     bool applied = true;
     for (std::size_t i = 0; i < slots.size(); ++i) {
         if (view.files[i].empty()) continue;
         if (preview == slots.size()) preview = i; // slot order starts with the select screen
-        screens += (screens.empty() ? L"" : L", ") + std::wstring(slots[i].label);
+        screens += (screens.empty() ? "" : ", ") + settingsText(skinSelectUtf8(slots[i].label));
         if (slots[i].file->empty() || !sameLr2SkinFile(view.files[i], *slots[i].file)) applied = false;
     }
     if (preview == slots.size()) {
         gSkinSelectPage.setImage("preview", "");
-        gSkinSelectPage.setText("preview-note", "적용할 테마 폴더가 없습니다");
+        gSkinSelectPage.setText("preview-note", settingsText("적용할 테마 폴더가 없습니다"));
         for (const char* id : {"skin-name", "skin-author", "skin-value"}) gSkinSelectPage.setText(id, "");
         gSkinSelectPage.setVisible("theme-apply", false);
         return;
@@ -266,14 +266,14 @@ void syncSkinTheme() {
     const auto name = skinSelectUtf8(view.names[static_cast<std::size_t>(gSkinSelectTheme)]);
     showSkinPreview(view.files[preview], slots[preview].type);
     gSkinSelectPage.setText("skin-name", name);
-    gSkinSelectPage.setText("skin-author", skinSelectUtf8(L"바뀌는 화면: " + screens));
+    gSkinSelectPage.setText("skin-author", settingsText("바뀌는 화면:") + " " + screens);
     gSkinSelectPage.setText("skin-value", name + "  (" + std::to_string(gSkinSelectTheme + 1) + "/" + std::to_string(view.names.size()) + ")");
-    gSkinSelectPage.setText("theme-apply", applied ? "적용됨" : "이 테마 적용 (Enter)");
+    gSkinSelectPage.setText("theme-apply", settingsText(applied ? "적용됨" : "이 테마 적용 (Enter)"));
 }
 
 // What a screen without a chosen file uses.
 std::string noSkinName(const Lr2ScreenSlot& slot) {
-    return slot.type == soluthm::skin::lr2::ScreenType::SoundSet ? "기본 소리" : "Soluthm 내장 스킨";
+    return settingsText(slot.type == soluthm::skin::lr2::ScreenType::SoundSet ? "기본 소리" : "Soluthm 내장 스킨");
 }
 // One screen's page: its skin, the preview, and that skin's option rows.
 void syncSkinScreen(const Lr2ScreenSlot& slot) {
@@ -306,7 +306,7 @@ void syncSkinSelect() {
     const bool themePage = gSkinSelectSlot == skinSelectThemeSlot;
     for (std::size_t i = 0; i < slots.size(); ++i) gSkinSelectPage.setClass("screen-" + std::to_string(i), "selected", static_cast<int>(i) == gSkinSelectSlot);
     gSkinSelectPage.setClass("screen-theme", "selected", themePage);
-    gSkinSelectPage.setText("skin-label", themePage ? "테마" : "스킨");
+    gSkinSelectPage.setText("skin-label", skinSelectUtf8(chartUiText(themePage ? L"테마" : L"스킨")));
     gSkinSelectPage.setVisible("theme-apply", themePage);
     if (themePage) {
         gSkinSelectRow = -1;
@@ -328,9 +328,9 @@ void syncSkinSelect() {
     if (gSkinSelectRow >= 0) gSkinSelectPage.scrollIntoView("option-" + std::to_string(gSkinSelectRow));
     else gSkinSelectPage.scrollTop("options");
     const bool locked = gLr2CommandLine || gPlaying || gLoading || gShowingResult;
-    gSkinSelectPage.setText("status", skinSelectUtf8(!gSkinSelectStatus.empty() ? gSkinSelectStatus :
+    gSkinSelectPage.setText("status", settingsStatusText(skinSelectUtf8(!gSkinSelectStatus.empty() ? gSkinSelectStatus :
         gLr2CommandLine ? L"명령줄로 지정한 스킨을 쓰는 중이라 바꿀 수 없습니다." : locked ? L"곡 선택 화면에서 바꿀 수 있습니다." :
-        gLr2Skins.empty() ? L"Theme 폴더에서 스킨을 찾지 못했습니다." : L""));
+        gLr2Skins.empty() ? L"Theme 폴더에서 스킨을 찾지 못했습니다." : L"")));
 }
 
 // The screen's skin, one step along its candidates, saved. soluthm: the Soluthm skin (no file) is one.
@@ -516,9 +516,10 @@ void openSkinSelectPopup() {
     if (!gSkinSelectPage.openEmbedded(gSkinSelectWindow, document, skinSelectChanged, {}, true)) {
         const auto error = gSkinSelectPage.error();
         DestroyWindow(gSkinSelectWindow);
-        MessageBoxW(gWindow, (L"스킨 선택 화면을 열지 못했습니다.\n" + error).c_str(), L"Soluthm", MB_ICONWARNING);
+        MessageBoxW(gWindow, (skinWide(settingsText("스킨 선택 화면을 열지 못했습니다.")) + L"\n" + error).c_str(), L"Soluthm", MB_ICONWARNING);
         return;
     }
+    gSkinSelectPage.translateDocument(settingsText);
     gSkinSelectPage.setClass("shell","light",gLightUi);
     gSkinSelectPage.forwardKeys({VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_PRIOR, VK_NEXT});
     // Open on the screen the player is looking at: the select skin.
@@ -562,7 +563,7 @@ void fillLr2SkinSelector(soluthm::skin::lr2::SelectFrame& frame, int visibleRows
     const auto& file = *slots[static_cast<std::size_t>(lr2PanelSlot(gLr2PanelTab))].file;
     if (!gLr2PanelCache || gLr2PanelCache->file != file) {
         // Only this skin's own header is read: scanning the skin folders here would stall the paint.
-        Lr2PanelCache cache{file, L"Soluthm 내장 스킨", L"", skinSelectRows(file)};
+        Lr2PanelCache cache{file, lr2PanelText(settingsText("Soluthm 내장 스킨")), L"", skinSelectRows(file)};
         if (!file.empty()) {
             const auto document = lr2SkinHeader(file);
             const auto* entry = skinSelectEntry(file); // the name as the skin lists write it, once they were read

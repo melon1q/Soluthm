@@ -28,6 +28,9 @@ std::string keyConfigUtf8(const std::wstring& text) {
     return out;
 }
 
+// The screen's own text, and a message with a lane name in it, in the settings window's language.
+std::wstring keyConfigText(const std::wstring& korean) { return playerWide(settingsStatusText(keyConfigUtf8(korean))); }
+
 // The controller slot (DP numbering: 0 1P scratch, 1-7 1P keys, 8 2P scratch, 9-15 2P keys) a profile slot
 // uses; see controllerSlotLane. -1 when the mode has none there.
 int keyConfigControllerSlot(int mode, int slot) {
@@ -70,8 +73,8 @@ UINT& keyConfigRowKey(int mode, int row) {
 std::wstring keyConfigRowName(int mode, int row) {
     if (const int system = keyConfigSystemRow(mode, row); system >= 0) return system ? L"SELECT" : L"START";
     const int side = keyConfigScratchSide(mode, row);
-    if (side < 0) return bms::keyProfileSlotName(mode, bms::keyProfileCaptureSlot(mode, row));
-    return bms::keyProfileSlotName(mode, bms::KeyProfiles::scratchSlot(mode, side)) + L" B";
+    if (side < 0) return keyConfigText(bms::keyProfileSlotName(mode, bms::keyProfileCaptureSlot(mode, row)));
+    return keyConfigText(bms::keyProfileSlotName(mode, bms::KeyProfiles::scratchSlot(mode, side))) + L" B";
 }
 // The controller field a row maps. A scratch's two rows are its two turning directions.
 int* keyConfigRowControllerField(bms::controller::Config& config, int mode, int row) {
@@ -93,6 +96,12 @@ std::wstring keyConfigControllerText(int mode, int row) {
     return text.empty() ? L"---" : text;
 }
 
+std::wstring keyConfigDeviceText() {
+    auto text = keyConfigText(gKeyConfigConnected ? L"컨트롤러: 연결됨" : L"컨트롤러: 연결된 장치 없음 (키보드만 지정할 수 있습니다)");
+    if (gKeyConfigConnected && !gController.config.enabled) text += L" · " + keyConfigText(L"버튼을 지정하면 컨트롤러 입력이 켜집니다");
+    return text;
+}
+
 void syncKeyConfig() {
     if (!gKeyConfigPage.window()) return;
     for (int mode = 0; mode < bms::KeyProfiles::profileCount; ++mode) gKeyConfigPage.setClass("mode-" + std::to_string(mode), "selected", mode == gKeyConfigMode);
@@ -107,7 +116,7 @@ void syncKeyConfig() {
         const UINT key = keyConfigRowKey(gKeyConfigMode, row);
         const auto pad = keyConfigControllerText(gKeyConfigMode, row);
         gKeyConfigPage.setText(id + "-label", keyConfigUtf8(keyConfigRowName(gKeyConfigMode, row)));
-        gKeyConfigPage.setText(id + "-key", keyConfigUtf8(listening ? L"입력 대기" : key ? keyName(key) : std::wstring(L"---")));
+        gKeyConfigPage.setText(id + "-key", keyConfigUtf8(listening ? keyConfigText(L"입력 대기") : key ? keyName(key) : std::wstring(L"---")));
         gKeyConfigPage.setText(id + "-pad", keyConfigUtf8(listening ? L"..." : pad));
         gKeyConfigPage.setClass(id + "-key", "listening", listening);
         gKeyConfigPage.setClass(id + "-pad", "listening", listening);
@@ -115,10 +124,8 @@ void syncKeyConfig() {
         gKeyConfigPage.setClass(id, "focused", row == gKeyConfigRow);
     }
     gKeyConfigPage.scrollIntoView("slot-" + std::to_string(gKeyConfigRow));
-    std::wstring device = gKeyConfigConnected ? L"컨트롤러: 연결됨" : L"컨트롤러: 연결된 장치 없음 (키보드만 지정할 수 있습니다)";
-    if (gKeyConfigConnected && !gController.config.enabled) device += L" · 버튼을 지정하면 컨트롤러 입력이 켜집니다";
-    gKeyConfigPage.setText("device", keyConfigUtf8(device));
-    gKeyConfigPage.setText("status", keyConfigUtf8(gKeyConfigStatus));
+    gKeyConfigPage.setText("device", keyConfigUtf8(keyConfigDeviceText()));
+    gKeyConfigPage.setText("status", keyConfigUtf8(keyConfigText(gKeyConfigStatus)));
 }
 
 // Keys go to the popup itself while listening, so the page never turns them into navigation.
@@ -349,6 +356,7 @@ void openKeyConfigPopup() {
         openSettings();
         return;
     }
+    gKeyConfigPage.translateDocument(settingsText);
     gKeyConfigPage.setClass("shell","light",gLightUi);
     gKeyConfigPage.forwardKeys({VK_UP, VK_DOWN, VK_RETURN, VK_PRIOR, VK_NEXT});
     // The controller is read here (the game's own polling pauses), owned by this window while it is in front.
@@ -669,14 +677,12 @@ void drawBeatorajaKeyConfig(ID2D1RenderTarget* target, D2D1_SIZE_F size) {
         const UINT key = keyConfigRowKey(gKeyConfigMode, row);
         const auto pad = keyConfigControllerText(gKeyConfigMode, row);
         text(keyConfigRowName(gKeyConfigMode, row), {232, line.top, 620, line.bottom}, 0xFFFFFF, DWRITE_TEXT_ALIGNMENT_LEADING);
-        text(listening ? L"입력 대기" : key ? keyName(key) : std::wstring(L"---"), keyConfigCellRect(row, 0), 0xFF5A5A);
+        text(listening ? keyConfigText(L"입력 대기") : key ? keyName(key) : std::wstring(L"---"), keyConfigCellRect(row, 0), 0xFF5A5A);
         text(listening ? L"..." : pad, keyConfigCellRect(row, 1), pad == L"---" || pad == L"-" ? 0x808080 : 0xFF5A5A);
     }
-    std::wstring device = gKeyConfigConnected ? L"컨트롤러: 연결됨" : L"컨트롤러: 연결된 장치 없음 (키보드만 지정할 수 있습니다)";
-    if (gKeyConfigConnected && !gController.config.enabled) device += L" · 버튼을 지정하면 컨트롤러 입력이 켜집니다";
-    text(device, {220, 632, 1060, 654}, 0x909090);
-    text(gKeyConfigStatus, {220, 654, 1060, 676}, 0xFFD060);
-    text(L"클릭 후 키·버튼 · ↑↓←→ Enter · Del 비우기 · PgUp/Dn 모드 · F2 기본값 · F3 되돌리기 · F12 기본 화면 · Esc 닫기",
+    text(keyConfigDeviceText(), {220, 632, 1060, 654}, 0x909090);
+    text(keyConfigText(gKeyConfigStatus), {220, 654, 1060, 676}, 0xFFD060);
+    text(keyConfigText(L"클릭 후 키·버튼 · ↑↓←→ Enter · Del 비우기 · PgUp/Dn 모드 · F2 기본값 · F3 되돌리기 · F12 기본 화면 · Esc 닫기"),
         {204, 678, 1076, 700}, 0xB0B0B0);
     target->SetTransform(old);
 }

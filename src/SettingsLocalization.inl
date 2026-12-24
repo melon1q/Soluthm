@@ -1,4 +1,5 @@
-﻿// Settings UI only. The source column also matches the Korean RML text.
+﻿// The settings window, the key config screen and the skin select screen. The source column also matches
+// the Korean RML text.
 struct SettingsTranslation {
     std::string_view korean, english, japanese;
 };
@@ -464,6 +465,131 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"폴더를 저장했습니다.", "Folder saved.", "フォルダーを保存しました。"},
     {"폴더를 삭제했습니다.", "Folder deleted.", "フォルダーを削除しました。"},
     {"설정 저장 실패", "Could not save the settings.", "設定を保存できませんでした。"},
+    {"검색 · 기본값 복원 (Ctrl+F)", "Search and Restore Defaults (Ctrl+F)", "検索・既定値に戻す (Ctrl+F)"},
+    {"출력 장치 · 방식", "Output Device and Mode", "出力デバイス・方式"},
+    {"자동 버퍼는 장치 주기 또는 ASIO 권장값을 사용합니다. 독점 모드와 ASIO는 게임 중 지연 감소를 시도합니다. 다른 앱 소리가 중단될 수 있으며, 열 수 없으면 WASAPI 공유 모드로 전환합니다. ASIO는 플레이 중의 소리에만 적용되고, 버퍼 크기는 드라이버가 허용하는 값을 사용합니다.", "Automatic uses the device period or the size the ASIO driver recommends. Exclusive mode and ASIO try to lower latency during play. They may silence other apps, and WASAPI shared mode is used if they cannot be opened. ASIO applies only to sound during play, with a buffer size the driver allows.", "自動ではデバイスの周期またはASIOの推奨値を使います。排他モードとASIOはプレイ中の遅延を減らします。ほかのアプリの音が止まることがあり、開けない場合はWASAPI共有モードに切り替わります。ASIOはプレイ中の音にのみ適用され、バッファーサイズはドライバーが許可する値になります。"},
+    {"자동 (장치 권장값)", "Automatic (Device Default)", "自動（デバイスの推奨値）"},
+    {"WASAPI 공유 · Windows 기본", "WASAPI Shared · Windows Default", "WASAPI共有 · Windowsの既定"},
+    {"WASAPI 독점 · Windows 기본", "WASAPI Exclusive · Windows Default", "WASAPI排他 · Windowsの既定"},
+    {"출력 장치를 다시 선택하세요.", "Select the output device again.", "出力デバイスを選び直してください。"},
+    {"이 출력 장치는 WASAPI 독점 모드를 열 수 없어 공유 모드로 재생합니다. Windows 소리 설정의 '앱이 이 장치를 단독으로 제어' 허용 여부를 확인하세요.", "This device cannot open WASAPI exclusive mode, so shared mode is used. In Windows sound settings, check that apps may take exclusive control of the device.", "このデバイスではWASAPI排他モードを開けないため、共有モードで再生します。Windowsのサウンド設定で、アプリによるデバイスの排他制御が許可されているか確認してください。"},
+    {"WASAPI 독점 모드를 열지 못해 공유 모드로 재생했습니다.", "WASAPI exclusive mode could not be opened, so shared mode was used.", "WASAPI排他モードを開けなかったため、共有モードで再生しました。"},
+    {"ASIO를 열지 못해 WASAPI 공유 모드로 재생했습니다.", "ASIO could not be opened, so WASAPI shared mode was used.", "ASIOを開けなかったため、WASAPI共有モードで再生しました。"},
+    {"선택한 장치가 없어 Windows 기본 출력으로 전환했습니다.", "The selected device is missing. Switched to the Windows default output.", "選択したデバイスが見つからないため、Windowsの既定の出力に切り替えました。"},
+    {"ASIO 오류로 이번 플레이는 WASAPI 공유 모드를 사용합니다.", "Because of an ASIO error, this play uses WASAPI shared mode.", "ASIOエラーのため、今回のプレイはWASAPI共有モードを使います。"},
+    {"ASIO 드라이버가 재생을 시작하지 않았습니다.", "The ASIO driver did not start playback.", "ASIOドライバーが再生を開始しませんでした。"},
+    {"ASIO 출력이 이미 사용 중입니다.", "The ASIO output is already in use.", "ASIO出力はすでに使用中です。"},
+    {"ASIO 출력 채널이나 버퍼 크기를 읽지 못했습니다.", "Could not read the ASIO output channels or buffer size.", "ASIOの出力チャンネルまたはバッファーサイズを読み取れませんでした。"},
+    {"ASIO 출력 샘플 형식을 지원하지 않습니다.", "The ASIO output sample format is not supported.", "ASIOの出力サンプル形式に対応していません。"},
+    {"ASIO 버퍼를 만들지 못했습니다.", "Could not create the ASIO buffers.", "ASIOバッファーを作成できませんでした。"},
+    {"드라이버의 재설정 요청", "The driver asked for a reset", "ドライバーのリセット要求"},
+    {"버퍼 크기 변경", "The buffer size changed", "バッファーサイズの変更"},
+    {"샘플 레이트 변경", "The sample rate changed", "サンプルレートの変更"},
+    {"버퍼 요청 중단", "The driver stopped asking for buffers", "バッファー要求の停止"},
+    {"시스템 메모리 정보를 읽을 수 없습니다.", "Could not read the system memory information.", "システムのメモリ情報を読み取れません。"},
+    {"현재 사용 중인 메모리보다 낮은 상한은 적용할 수 없습니다.", "The limit cannot be lower than the memory in use.", "使用中のメモリより低い上限は適用できません。"},
+    {"메모리 사용 상한을 만들지 못했습니다.", "Could not create the memory limit.", "メモリ使用量の上限を作成できませんでした。"},
+    {"메모리 사용 상한을 적용하지 못했습니다.", "Could not apply the memory limit.", "メモリ使用量の上限を適用できませんでした。"},
+    {"현재 실행 환경에서 메모리 사용 상한을 적용할 수 없습니다.", "The memory limit cannot be applied in this environment.", "現在の実行環境ではメモリ使用量の上限を適用できません。"},
+    {"라이브러리 확인에 실패했습니다. 이전 곡 목록을 유지합니다.", "The library check failed. The previous song list is kept.", "ライブラリの確認に失敗しました。以前の曲リストを維持します。"},
+    {"주변 UI 사물의 위치를 좌우 반전해 배치할까요?", "Mirror the surrounding UI elements left to right as well?", "周囲のUIの位置も左右反転して配置しますか？"},
+    {"기어 배치 전환", "Change Gear Position", "ギアの配置変更"},
+    {"내려받는 중...", "Downloading…", "ダウンロード中…"},
+    {"새로고침을 마쳤습니다.", "Refresh finished.", "更新が完了しました。"},
+    {"주소 형식이 올바르지 않습니다 (http:// 또는 https://)", "Invalid URL (http:// or https://)", "URLの形式が正しくありません（http://またはhttps://）"},
+    {"인터넷 연결을 준비하지 못했습니다", "Could not prepare the internet connection", "インターネット接続を準備できませんでした"},
+    {"서버에 연결하지 못했습니다", "Could not connect to the server", "サーバーに接続できませんでした"},
+    {"요청을 만들지 못했습니다", "Could not create the request", "リクエストを作成できませんでした"},
+    {"취소했습니다", "Canceled", "キャンセルしました"},
+    {"내려받는 중 연결이 끊겼습니다", "The connection was lost while downloading", "ダウンロード中に接続が切れました"},
+    {"파일이 너무 큽니다", "The file is too large", "ファイルが大きすぎます"},
+    {"난이도표 페이지가 아닙니다 (bmstable 메타 태그 없음)", "Not a difficulty table page (no bmstable meta tag)", "難易度表のページではありません（bmstableメタタグなし）"},
+    {"헤더 JSON을 읽지 못했습니다", "Could not read the header JSON", "ヘッダーJSONを読み取れませんでした"},
+    {"데이터 JSON을 읽지 못했습니다", "Could not read the data JSON", "データJSONを読み取れませんでした"},
+    {"서버가 유효한 세션을 발급하지 않았습니다.", "The server did not issue a valid session.", "サーバーが有効なセッションを発行しませんでした。"},
+    {"로그인 정보 또는 세션 만료를 확인하세요.", "Check your login details, or log in again if the session expired.", "ログイン情報、またはセッションの期限切れを確認してください。"},
+    {"서버 주소와 Soluthm IR 서버 버전을 확인하세요.", "Check the server address and the Soluthm IR server version.", "サーバーアドレスとSoluthm IRサーバーのバージョンを確認してください。"},
+    {"서버에서 채보 또는 점수 형식을 거부했습니다.", "The server rejected the chart or score format.", "サーバーが譜面またはスコアの形式を拒否しました。"},
+    {"운영자가 이 채보를 IR에 등록해야 합니다.", "An operator has to register this chart with the IR.", "運営者がこの譜面をIRに登録する必要があります。"},
+    {"요청 횟수 제한에 도달했습니다. 잠시 후 다시 시도하세요.", "Too many requests. Try again later.", "リクエスト回数の上限に達しました。しばらくしてからやり直してください。"},
+    {"이미 사용 중인 이름이거나 등록 제한에 도달했습니다.", "The name is taken, or the registration limit was reached.", "使用済みの名前か、登録数の上限に達しています。"},
+    {"IR 서버에 연결하지 못했습니다.", "Could not connect to the IR server.", "IRサーバーに接続できませんでした。"},
+    {"IR 서버 응답을 읽지 못했습니다.", "Could not read the IR server's response.", "IRサーバーの応答を読み取れませんでした。"},
+    {"스킨을 읽을 수 없습니다", "The skin could not be read", "スキンを読み込めません"},
+    {"스킨을 읽는 중 오류가 발생했습니다", "An error occurred while reading the skin", "スキンの読み込み中にエラーが発生しました"},
+    {"스킨 파싱 실패", "Could not parse the skin", "スキンの解析に失敗"},
+    {"화면 구성 실패", "Could not build the screen", "画面の構成に失敗"},
+    {"스킨 로드 예외", "Error while loading the skin", "スキンの読み込みエラー"},
+    {"불러오기 실패", "Could not load", "読み込みに失敗"},
+    {"GPU 준비 실패", "GPU setup failed", "GPUの準備に失敗"},
+    {"GPU 출력 실패", "GPU output failed", "GPU出力に失敗"},
+    {"GPU 렌더링을 사용할 수 없습니다", "GPU rendering is unavailable", "GPUレンダリングを使用できません"},
+    {"결과 애니메이션 타이머 시작 실패", "Could not start the result animation timer", "リザルトのアニメーションタイマーを開始できませんでした"},
+    {"스크래치", "Scratch", "スクラッチ"},
+    {"휠 위", "Wheel Up", "ホイール上"},
+    {"휠 아래", "Wheel Down", "ホイール下"},
+    {"입력 대기", "Waiting", "入力待ち"},
+    {"빨간 글자 클릭 후 키·버튼 입력 · ↑↓ Enter · PgUp/PgDn 모드 · Esc 닫기", "Click red text, press a key/button · ↑↓ Enter · PgUp/PgDn Mode · Esc Close", "赤い文字をクリックして入力 · ↑↓ Enter · PgUp/PgDn モード · Esc 閉じる"},
+    {"클릭 후 키·버튼 · ↑↓←→ Enter · Del 비우기 · PgUp/Dn 모드 · F2 기본값 · F3 되돌리기 · F12 기본 화면 · Esc 닫기", "Click + key · ↑↓←→ Enter · Del Clear · PgUp/Dn Mode · F2 Reset · F3 Undo · F12 Basic · Esc Close", "クリック+キー · ↑↓←→ Enter · Del 消去 · PgUp/Dn モード · F2 既定値 · F3 戻す · F12 標準 · Esc 閉じる"},
+    {"컨트롤러: 연결됨", "Controller: connected", "コントローラー：接続済み"},
+    {"컨트롤러: 연결된 장치 없음 (키보드만 지정할 수 있습니다)", "Controller: none connected (only keyboard keys can be assigned)", "コントローラー：未接続（キーボードのみ割り当てできます）"},
+    {"버튼을 지정하면 컨트롤러 입력이 켜집니다", "Assigning a button turns controller input on", "ボタンを割り当てるとコントローラー入力がオンになります"},
+    {"START는 Q, SELECT는 W 키로 고정입니다. 컨트롤러 버튼만 지정할 수 있습니다.", "START is always Q and SELECT is always W. Assign a controller button.", "STARTはQ、SELECTはWで固定です。ボタンのみ割り当てできます。"},
+    {"Enter, Esc, 방향키, F1~F12, 숫자, Q, W, Alt, Windows 키는 지정할 수 없습니다.", "Reserved: Enter, Esc, arrows, F1–F12, numbers, Q, W, Alt, Windows.", "Enter、Esc、方向キー、F1〜F12、数字、Q、W、Alt、Windowsは使えません。"},
+    {"이미 다른 레인에 지정한 키입니다.", "That key is assigned to another lane.", "別のレーンに割り当て済みのキーです。"},
+    {"키 배치를 저장하지 못했습니다.", "Could not save the key bindings.", "キー割り当てを保存できませんでした。"},
+    {"이 레인에는 컨트롤러 버튼을 지정할 수 없습니다.", "This lane cannot use a controller button.", "このレーンにはボタンを割り当てられません。"},
+    {"컨트롤러 설정을 저장하지 못했습니다.", "Could not save the controller settings.", "コントローラー設定を保存できませんでした。"},
+    {"취소했습니다.", "Canceled.", "キャンセルしました。"},
+    {"Alt 키와 Alt 조합은 지정할 수 없습니다.", "Alt and Alt shortcuts cannot be assigned.", "AltキーとAltの組み合わせは割り当てられません。"},
+    {"이 레인의 키보드 키는 비울 수 없습니다.", "This lane's keyboard key cannot be cleared.", "このレーンのキーボードキーは消去できません。"},
+    {"키보드 키를 기본값으로 되돌렸습니다.", "Keyboard keys restored to the defaults.", "キーボードのキーを既定値に戻しました。"},
+    {"화면을 열었을 때의 설정으로 되돌렸습니다.", "Restored the settings from when this screen opened.", "画面を開いたときの設定に戻しました。"},
+    {"설정을 저장하지 못했습니다.", "Could not save the settings.", "設定を保存できませんでした。"},
+    {"기본 소리 (설정의 사운드 폴더)", "Default sounds (sound folders in Settings)", "標準の音（設定のサウンドフォルダー）"},
+    {"미리보기를 만들지 못했습니다", "Could not create the preview", "プレビューを作成できませんでした"},
+    {"미리보기 만드는 중...", "Creating preview…", "プレビューを作成中…"},
+    {"(파일 없음)", "(no files)", "（ファイルなし）"},
+    {"적용할 테마 폴더가 없습니다", "No theme folder to apply", "適用できるテーマフォルダーがありません"},
+    {"바뀌는 화면:", "Screens changed:", "変更される画面："},
+    {"적용됨", "Applied", "適用済み"},
+    {"이 테마 적용 (Enter)", "Apply This Theme (Enter)", "このテーマを適用 (Enter)"},
+    {"↑↓ 항목 · ←→ 바꾸기 · PageUp/PageDown 화면 · Esc 닫기", "↑↓ Item · ←→ Change · PageUp/PageDown Screen · Esc Close", "↑↓ 項目 · ←→ 変更 · PageUp/PageDown 画面 · Esc 閉じる"},
+    {"명령줄로 지정한 스킨을 쓰는 중이라 바꿀 수 없습니다.", "Skins were set on the command line and cannot be changed.", "コマンドラインで指定したスキンを使用中のため変更できません。"},
+    {"곡 선택 화면에서 바꿀 수 있습니다.", "Skins can be changed on song select.", "選曲画面で変更できます。"},
+    {"Theme 폴더에서 스킨을 찾지 못했습니다.", "No skins found in the Theme folder.", "Themeフォルダーにスキンが見つかりませんでした。"},
+    {"스킨 선택 화면을 열지 못했습니다.", "Could not open the skin select screen.", "スキン選択画面を開けませんでした。"},
+};
+
+// Messages around a value; the value itself is translated too. The first match wins, so endings that
+// follow another message come first.
+constexpr SettingsTranslation settingsPatterns[] = {
+    {"{} (설정을 저장하지 못했습니다.)", "{} (could not save the settings)", "{}（設定を保存できませんでした）"},
+    {"{} (리소스 경고: skin-render.log 확인)", "{} (resource warnings: see skin-render.log)", "{}（リソースの警告：skin-render.logを確認）"},
+    {"{} (저장 실패)", "{} (could not save)", "{}（保存失敗）"},
+    {"{}에는 beatoraja 스킨만 쓸 수 있습니다", "{} supports beatoraja skins only", "{}で使えるのはbeatorajaスキンだけです"},
+    {"찾지 못한 파일: {}", "Missing file: {}", "見つからないファイル：{}"},
+    {"공유 · {}", "Shared · {}", "共有 · {}"},
+    {"독점 · {}", "Exclusive · {}", "排他 · {}"},
+    {"ASIO 드라이버가 시작을 거부했습니다: {}", "The ASIO driver refused to start: {}", "ASIOドライバーが開始を拒否しました：{}"},
+    {"ASIO 드라이버를 찾을 수 없습니다: {}", "ASIO driver not found: {}", "ASIOドライバーが見つかりません：{}"},
+    {"ASIO 드라이버를 불러오지 못했습니다: {}", "Could not load the ASIO driver: {}", "ASIOドライバーを読み込めませんでした：{}"},
+    {"ASIO 드라이버를 초기화하지 못했습니다: {}", "Could not initialize the ASIO driver: {}", "ASIOドライバーを初期化できませんでした：{}"},
+    {"ASIO 드라이버가 {}Hz를 지원하지 않습니다.", "The ASIO driver does not support {} Hz.", "ASIOドライバーは{} Hzに対応していません。"},
+    {"차트 {}개", "{} charts", "{}譜面"},
+    {"실패: {}", "Failed: {}", "失敗：{}"},
+    {"헤더: {}", "Header: {}", "ヘッダー：{}"},
+    {"데이터: {}", "Data: {}", "データ：{}"},
+    {"응답을 받지 못했습니다 (오류 {})", "No response (error {})", "応答がありません（エラー {}）"},
+    {"서버가 {} 상태로 응답했습니다", "The server replied with status {}", "サーバーがステータス{}を返しました"},
+    {"IR 서버 응답 오류 (HTTP {}).", "IR server error (HTTP {}).", "IRサーバーの応答エラー（HTTP {}）。"},
+    {"연결되지 않은 라이브러리: {}", "Library not connected: {}", "接続されていないライブラリ：{}"},
+    {"읽지 못한 폴더: {}", "Could not read folder: {}", "読み取れなかったフォルダー：{}"},
+    {"테마를 {}개 화면에 적용했습니다. 나머지 화면은 그대로입니다.", "Theme applied to {} screens. The others are unchanged.", "テーマを{}画面に適用しました。ほかの画面はそのままです。"},
+    {"1P {}", "1P {}", "1P {}"},
+    {"2P {}", "2P {}", "2P {}"},
+    {"{}번 건반", "Key {}", "{}鍵"},
+    {"{}번 버튼", "Button {}", "ボタン{}"},
 };
 
 enum class SettingsLanguage : unsigned { System, English, Japanese, Korean };
@@ -491,20 +617,50 @@ std::string settingsText(std::string_view source) {
     return std::string(source);
 }
 
+// A message with a value, a name or another message in it, as the game composes it in Korean.
 std::string settingsStatusText(std::string_view source) {
+    const auto language = effectiveSettingsLanguage();
+    if (language == SettingsLanguage::Korean) return std::string(source);
+    if (auto whole = settingsText(source); whole != source) return whole;
     constexpr std::string_view capture = "키 배치 설정:";
     constexpr std::string_view prompt = "키를 누르세요 (Esc 취소)";
     if (source.starts_with(capture) && source.ends_with(prompt)) {
-        return settingsText(capture) +
-            std::string(source.substr(capture.size(), source.size() - capture.size() - prompt.size())) +
-            settingsText(prompt);
+        const auto lane = source.substr(capture.size(), source.size() - capture.size() - prompt.size()); // " name (1/8) "
+        const auto count = std::min(lane.rfind(" ("), lane.size());
+        const auto name = lane.substr(0, count), trimmed = name.substr(std::min(name.find_first_not_of(' '), name.size()));
+        return settingsText(capture) + " " + settingsStatusText(trimmed) + std::string(lane.substr(count)) + settingsText(prompt);
     }
     for (const std::string_view prefix : {"라이브러리 확인 중...", "음악 폴더 적용:", "효과음 폴더 적용:", "적용 중:", "잘못된 검색 조건:",
+             "바뀌는 화면:", "ASIO를 열지 못해 WASAPI 공유 모드로 재생했습니다.", "플레이 스킨을 불러오지 못해 메인 스킨을 표시합니다.",
              "스킨을 불러오지 못했습니다. 빈 화면에서 1초 간격으로 재시도합니다."}) {
-        if (source.starts_with(prefix))
-            return settingsText(prefix) + std::string(source.substr(prefix.size()));
+        if (!source.starts_with(prefix)) continue;
+        const auto rest = source.substr(prefix.size());
+        const auto start = std::min(rest.find_first_not_of(" \n"), rest.size());
+        return settingsText(prefix) + std::string(rest.substr(0, start)) + settingsStatusText(rest.substr(start));
     }
-    return settingsText(source);
+    constexpr std::string_view slot = "{}";
+    for (const auto& row : settingsPatterns) {
+        const auto at = row.korean.find(slot);
+        const auto before = row.korean.substr(0, at), after = row.korean.substr(at + slot.size());
+        if (source.size() <= before.size() + after.size() || !source.starts_with(before) || !source.ends_with(after)) continue;
+        std::string text(language == SettingsLanguage::Japanese ? row.japanese : row.english);
+        return text.replace(text.find(slot), slot.size(),
+            settingsStatusText(source.substr(before.size(), source.size() - before.size() - after.size())));
+    }
+    return std::string(source);
+}
+
+// The parts of a skin failure ("file · reason · detail") one by one; a part without a translation stays.
+std::string settingsFailureText(std::string_view source) {
+    constexpr std::string_view separator = " · ";
+    std::string text;
+    for (;;) {
+        const auto end = source.find(separator);
+        text += settingsStatusText(source.substr(0, end));
+        if (end == std::string_view::npos) return text;
+        text += separator;
+        source.remove_prefix(end + separator.size());
+    }
 }
 
 void loadSettingsLanguage() {
