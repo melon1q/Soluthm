@@ -535,9 +535,28 @@ def today(sk):
         sk.text(530, 897 + i * 24, 298, 20, TEXT if i == 0 else DIM, ref=1950 + i)
 
 
+def selection_outline(w, h, corner, frames):
+    """A blue outline with a bright band that sweeps across it from left to right."""
+    scale = 3
+    mask = Image.new("L", (w * scale, h * scale))
+    points = [(x * scale, y * scale) for x, y in cut(w - 4, h - 4, corner, 2, 2)]
+    ImageDraw.Draw(mask).line(points + points[:1], fill=255, width=4 * scale, joint="curve")
+    mask = mask.resize((w, h), Image.LANCZOS)
+    strip = Image.new("RGBA", (w, h * frames))
+    reach = w * 0.23
+    for frame in range(frames):
+        center = -reach + (w - 1 + 2 * reach) * frame / (frames - 1)
+        opacity = Image.new("L", (w, 1))
+        opacity.putdata([round(80 + 175 * max(0, 1 - ((x - center) / reach) ** 2) ** 2) for x in range(w)])
+        outline = Image.new("RGBA", (w, h), (45, 126, 255))
+        outline.putalpha(ImageChops.multiply(mask, opacity.resize((w, h))))
+        strip.paste(outline, (0, frame * h))
+    return strip
+
+
 def song_list(sk):
     slots, step, first, center, bw, bh = 13, 64, 136, 6, 940, 58
-    lamp_width = 14
+    lamp_width, corner = 14, 10
     # Bar pictures by type: song, folder, table, course, missing song, command, search.
     kinds = [(INK, (36, 36, 36), (46, 46, 46), ""), ((38, 38, 38), PLATE, DIM, "DIR"),
              ((35, 35, 35), PLATE, DIM, "TABLE"), ((38, 38, 38), PLATE, DIM, "COURSE"),
@@ -547,7 +566,7 @@ def song_list(sk):
     for i, (top, bottom, edge, mark) in enumerate(kinds):
         chart_bar = i in (0, 4)
         img = plate(bw, bh, top, bottom, mix(bottom, edge, 0.55),
-                    corner=10, alpha=255 if chart_bar else 242,
+                    corner=corner, alpha=255 if chart_bar else 242,
                     gradient_start=bh // 2 if chart_bar else 0)
         if i == 0:
             # Use the exact antialiased silhouette of the chart bar's left edge.
@@ -600,8 +619,13 @@ def song_list(sk):
                         "graph": {"id": "bar-lamps", "dst": [{"x": 94, "y": 5, "w": 676, "h": 4, **white}]}}
 
     sk.place("songlist", 0, 0, 1, 1)
-    # Keep the selection indicator on the right, clear of the lamps.
-    sk.fill(1850, first + center * step + 12, 4, bh - 24, TEXT)
+    active_bar = entries[center]["dst"][0]
+    active_top = H - active_bar["y"] - bh
+    frames = 36
+    sheet = sk.atlas.add("selection-outline", selection_outline(bw, bh, corner, frames))
+    outline = sk.picture("selection-outline", sheet, divy=frames, cycle=1440)
+    sk.place(outline, active_bar["x"], active_top, bw, bh, op=[2])
+    sk.fill(1850, active_top + 12, 4, bh - 24, TEXT, op=[-2])
 
     # Speed, FLOATING (BMZ 1901/1902) and search above the list; the gutter hides the bars' right ends.
     sk.panel("gutter", "000000FF")
