@@ -105,10 +105,11 @@ def cut(w, h, c, x=0, y=0):
     return [(x + c, y), (x + w - 1, y), (x + w - 1, y + h - 1 - c), (x + w - 1 - c, y + h - 1), (x, y + h - 1), (x, y + c)]
 
 
-def plate(w, h, top, bottom, edge, corner=8, alpha=255, scale=3):
+def plate(w, h, top, bottom, edge, corner=8, alpha=255, scale=3, *, gradient_start=0):
     shade = Image.new("RGBA", (1, h))
     for y in range(h):
-        shade.putpixel((0, y), mix(top, bottom, y / max(1, h - 1)) + (alpha,))
+        progress = max(0, y - gradient_start) / max(1, h - 1 - gradient_start)
+        shade.putpixel((0, y), mix(top, bottom, progress) + (alpha,))
     body = shade.resize((w, h))
     mask = Image.new("L", (w * scale, h * scale), 0)
     points = [(x * scale, y * scale) for x, y in cut(w, h, corner)]
@@ -561,13 +562,17 @@ def today(sk):
 def song_list(sk):
     slots, step, first, center, bw, bh = 13, 64, 136, 6, 940, 58
     # Bar pictures by type: song, folder, table, course, missing song, command, search.
-    kinds = [((24, 36, 64), (16, 24, 44), EDGE, ""), ((66, 48, 26), (40, 30, 24), AMBER, "DIR"),
+    kinds = [((0, 0, 0), (36, 36, 36), (46, 46, 46), ""), ((66, 48, 26), (40, 30, 24), AMBER, "DIR"),
              ((22, 60, 62), (16, 36, 44), MINT, "TABLE"), ((60, 38, 84), (36, 26, 56), (206, 132, 255), "COURSE"),
-             ((22, 26, 36), (16, 18, 26), FAINT, ""), ((36, 44, 62), (24, 30, 44), DIM, "MENU"),
+             ((0, 0, 0), (26, 26, 26), (36, 36, 36), ""), ((36, 44, 62), (24, 30, 44), DIM, "MENU"),
              ((34, 52, 66), (22, 34, 46), (122, 238, 250), "FIND")]
     images = []
     for i, (top, bottom, edge, mark) in enumerate(kinds):
-        img = plate(bw, bh, top, bottom, mix(bottom, edge, 0.55), 10, 242)
+        # Chart bars have square corners so the full-height lamp sits flush against the body.
+        chart_bar = i in (0, 4)
+        img = plate(bw, bh, top, bottom, mix(bottom, edge, 0.55),
+                    corner=0 if chart_bar else 10, alpha=255 if chart_bar else 242,
+                    gradient_start=bh // 2 if chart_bar else 0)
         d = ImageDraw.Draw(img)
         if mark:
             img.alpha_composite(words(mark, 14, edge, (62, bh), "c"), (14, 0))
@@ -586,7 +591,7 @@ def song_list(sk):
     texts = [{"id": f"title-{n}", "dst": [{"x": 94, "y": 13, "w": 676, "h": 31, **dict(zip("rgb", tones[n]))}]} for n in order]
     lamps = []
     for name, color in LAMPS:
-        frame = {"x": 0, "y": 0, "w": 10, "h": bh - 10, **dict(zip("rgb", color)),
+        frame = {"x": 0, "y": 0, "w": 14, "h": bh, **dict(zip("rgb", color)),
                  "a": 110 if name == "NO PLAY" else 255}
         lamp = {"id": -111, "dst": [frame]}
         if name in BLINKING_LAMPS:
