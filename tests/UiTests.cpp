@@ -145,6 +145,7 @@ void registerSongSource(const std::filesystem::path& settings, const std::filesy
     std::wstring value = L"utf16:";
     for (wchar_t c : std::filesystem::absolute(root).wstring())
         for (int shift : {12, 8, 4, 0}) value += hex[(uint16_t(c) >> shift) & 15];
+    WritePrivateProfileStringW(L"SongLibrary", L"TestSongs", L"none", settings.c_str()); // no bundled songs beside the fixture
     require(WritePrivateProfileStringW(L"SongLibrarySources", L"Root1", value.c_str(), settings.c_str()) != FALSE, "song source registration failed");
 }
 std::filesystem::path chartFolderContaining(const std::filesystem::path& root, const wchar_t* filename) {

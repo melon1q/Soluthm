@@ -142,7 +142,7 @@ add_test(NAME BmsCoreTests COMMAND BmsCoreTests)
 
 add_executable(BmsLibraryTests tests/LibraryTests.cpp)
 target_link_libraries(BmsLibraryTests PRIVATE bms_core bms_song_selection ole32)
-add_test(NAME BmsLibraryTests COMMAND BmsLibraryTests --test ${CMAKE_CURRENT_BINARY_DIR})
+add_test(NAME BmsLibraryTests COMMAND BmsLibraryTests --test ${CMAKE_CURRENT_BINARY_DIR} "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Songs/Soluthm Test")
 
 add_executable(BmsSongGroupingTests tests/SongGroupingTests.cpp)
 target_link_libraries(BmsSongGroupingTests PRIVATE bms_core)
@@ -472,6 +472,13 @@ add_custom_target(BmsPlayerLr2DefaultSkin
  DEPENDS "${bundled_lr2_skin}/Play/play_7.lr2skin"
  VERBATIM)
 add_dependencies(BmsPlayer BmsPlayerLr2DefaultSkin)
+# The bundled test songs (tools/GenerateTestSongs.py), registered in the song library on the first start.
+set(bundled_test_songs "${CMAKE_SOURCE_DIR}/Assets/Songs/Soluthm Test")
+add_custom_target(BmsPlayerTestSongs
+ COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Songs/Soluthm Test"
+ COMMAND ${CMAKE_COMMAND} -E copy_directory "${bundled_test_songs}" "$<TARGET_FILE_DIR:BmsPlayer>/Assets/Songs/Soluthm Test"
+ VERBATIM)
+add_dependencies(BmsPlayer BmsPlayerTestSongs)
 add_test(NAME SoluthmLr2DefaultPlayTests COMMAND SoluthmLr2PreviewTests
  --real-play "${bundled_lr2_skin}/Play/play_7.lr2skin")
 add_test(NAME SoluthmLr2DefaultPlayDiagnostics COMMAND SoluthmLr2PreviewTests

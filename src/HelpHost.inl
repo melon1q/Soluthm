@@ -16,21 +16,30 @@ struct HelpTopic { HelpText title, body; };
 
 constexpr std::array<HelpTopic, 6> helpTopics{{
     {{L"시작하기", L"Getting Started", L"はじめに"},
-     {L"Soluthm에는 곡이 들어 있지 않습니다. 가지고 있는 BMS·bmson 곡을 추가해서 플레이합니다.\n\n"
+     {L"Soluthm에는 테스트 곡만 들어 있습니다. 가지고 있는 BMS·bmson 곡을 추가해서 플레이합니다.\n\n"
       L"1. F1(설정) → 곡 관리에서 곡 폴더를 등록하거나, 폴더·압축 파일을 게임 창에 끌어다 놓습니다.\n"
       L"2. 실행 파일 옆 Songs 폴더에 직접 넣었다면 F2로 다시 검색합니다.\n"
       L"3. ↑ / ↓로 곡을 고르고 Enter로 플레이합니다.\n\n"
-      L"곡이 보이지 않으면 숫자 1을 눌러 키 모드 필터를 ALL로 바꾸세요.",
-      L"Soluthm comes without songs. Add your own BMS or bmson library.\n\n"
+      L"곡이 보이지 않으면 숫자 1을 눌러 키 모드 필터를 ALL로 바꾸세요.\n\n"
+      L"[Soluthm Test 폴더]\n"
+      L"Audio Check : 왼쪽, 오른쪽, 양쪽, 저음·중음·고음, 건반별 키음을 차례로 확인합니다. 오토플레이로도 됩니다.\n"
+      L"Judge Timing : 비프음에 맞춰 가운데 건반을 치면, 치우침이 있을 때 결과 화면을 나가면서 판정 보정을 제안합니다.",
+      L"Soluthm comes with test songs only. Add your own BMS or bmson library.\n\n"
       L"1. Press F1 and register song folders under Songs, or drop a folder or archive on the game window.\n"
       L"2. If you copied songs into the Songs folder next to the program, press F2 to rescan.\n"
       L"3. Pick a chart with Up / Down and press Enter to play.\n\n"
-      L"If a chart is missing, press number 1 until the key mode filter shows ALL.",
-      L"Soluthmには曲が含まれていません。お持ちのBMS・bmsonを追加して遊びます。\n\n"
+      L"If a chart is missing, press number 1 until the key mode filter shows ALL.\n\n"
+      L"[Soluthm Test folder]\n"
+      L"Audio Check : left, right, both, low / mid / high beeps, then the key sound of each key. Auto play works too.\n"
+      L"Judge Timing : hit the center key on the beep. If you are consistently early or late, an offset is suggested when you leave the result.",
+      L"Soluthmにはテスト曲のみ含まれています。お持ちのBMS・bmsonを追加して遊びます。\n\n"
       L"1. F1（設定）の曲管理で曲フォルダーを登録するか、フォルダーや圧縮ファイルをゲーム画面にドロップします。\n"
       L"2. 実行ファイル横のSongsフォルダーに入れた場合はF2で再検索します。\n"
       L"3. ↑ / ↓で曲を選び、Enterでプレイします。\n\n"
-      L"曲が表示されないときは、数字の1でキーモードフィルターをALLにしてください。"}},
+      L"曲が表示されないときは、数字の1でキーモードフィルターをALLにしてください。\n\n"
+      L"[Soluthm Testフォルダー]\n"
+      L"Audio Check : 左、右、両方、低音・中音・高音、各鍵盤のキー音を順に確認します。オートプレイでも使えます。\n"
+      L"Judge Timing : ビープ音に合わせて中央の鍵盤を叩きます。ずれの傾向があれば、リザルトを出るときに判定補正を提案します。"}},
     {{L"선곡 조작", L"Song Select", L"選曲の操作"},
      {L"START는 Q, SELECT는 W입니다. 아래는 기본 배치이며 키 설정에서 바꿀 수 있습니다.\n\n"
       L"↑ / ↓, 스크래치, 휠 : 곡 이동\n"

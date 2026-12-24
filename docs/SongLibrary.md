@@ -1,5 +1,13 @@
 # 곡 복사본과 빠른 채보 검색
 
+## 동봉 테스트 곡 (2026-12-24)
+
+`Assets/Songs/Soluthm Test`의 두 곡(Audio Check, Judge Timing)은 `tools/GenerateTestSongs.py`로 생성하며, 고칠 때는 생성기를 고친다. 채보의 SHA-256이 기록 키이므로 `.gitattributes`로 줄바꿈 변환을 막는다.
+
+- 게임은 시작할 때 `SongLibrarySources::registerBundled`로 이 폴더를 등록 목록에 **한 번만** 추가하고 `[SongLibrary] TestSongs`에 경로를 남긴다. 기존 사용자의 설정에도 한 번 추가된다. 사용자가 해제하면 다시 추가하지 않고, 등록된 채로 게임 폴더가 바뀌면 새 경로로 바꾼다.
+- 실행 파일 옆 `Songs`를 자동 등록하지 않는 정책([기본 곡 경로 없음](NoDefaultSongPath-2026-11-03.md))은 그대로다. 테스트 곡만 등록된 상태에서는 곡 폴더 등록 안내를 계속 표시한다.
+- 근거: `src/SongLibrarySources.h`, `src/PlayerStartup.inl`, `CMakeLists.txt`(`BmsPlayerTestSongs`), `tools/Package.ps1`.
+
 외부 곡 폴더를 선택하면 실행 파일 옆의 `Songs/<원본 폴더명>-<경로 식별자>`에 모든 파일과 하위 폴더를 복사한다. 채보뿐 아니라 음원, BGA, 이미지, 부속 파일과 빈 폴더도 보존한다. 동일한 이름의 서로 다른 원본 폴더는 경로 식별자가 달라 서로 덮어쓰지 않는다.
 
 복사본의 경로를 마지막 곡 폴더로 저장하므로 재실행 시 복사본에서 곡 목록을 검색한다. 원본이 이동되거나 삭제되어도 복사된 곡을 사용할 수 있다. 이미 `Songs` 안에 있는 폴더를 선택하면 추가 복사가 필요하지 않다.

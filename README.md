@@ -13,7 +13,7 @@ Import your BMS library, preview songs, and browse charts individually or use th
 3. To register a song folder in place, use **SETTINGS > SONG LIBRARY**. On the song select screen, drop a song or skin file, its folder, or a ZIP, 7z, RAR or TAR archive onto the game window to copy it into `Songs` or `Theme`. Dropping an individual chart or skin file also copies its containing folder so shared assets stay together. Imported songs are indexed automatically. Select imported LR2 and beatoraja skins from skin settings. You can also place song folders inside `Songs` and press **F2** to rescan.
 4. Use **Up / Down** to select a chart and **Enter** to play. Use **Right / Left** to open or close folders. If a chart is missing from the list, press **1** until the key mode filter shows **ALL**.
 
-Bring your own charts. The download contains no songs. Soluthm reads `.bms`, `.bme`, `.bml`, `.pms`, and `.bmson` charts in supported modes.
+Bring your own charts. The download contains only two test songs, in the **Soluthm Test** folder: **Audio Check** plays beeps to confirm your sound output, and **Judge Timing** is a metronome chart that suggests a timing offset if you hit consistently early or late. Soluthm reads `.bms`, `.bme`, `.bml`, `.pms`, and `.bmson` charts in supported modes.
 
 To practise part of a chart, open **Chart > Chart Preview**, drag across the bars on the lanes, then click **Practice This Section** or press **Enter**. After the run, the practice setup lets you play the same section again.
 

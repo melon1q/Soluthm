@@ -120,6 +120,7 @@ int wmain(int argc,wchar_t** argv){
     output=std::filesystem::absolute(argv[1]);rounds=std::stoi(argv[2]);if(rounds<1||rounds>10)return 2;
     std::filesystem::create_directories(output/L"EmptyLibrary");for(int i=3;i<7;++i)paths.push_back(std::filesystem::absolute(argv[i]));
     const auto config=output/L"memory-test.ini";
+    WritePrivateProfileStringW(L"SongLibrary",L"TestSongs",L"none",config.c_str()); // no bundled songs beside the fixture
     WritePrivateProfileStringW(L"Library",L"LastFolder",(output/L"EmptyLibrary").c_str(),config.c_str());
     WritePrivateProfileStringW(L"Display",L"ScreenMode",L"0",config.c_str());
     WritePrivateProfileStringW(L"Display",L"ResolutionWidth",L"1280",config.c_str());

@@ -111,6 +111,9 @@ int runPlayer(HINSTANCE instance, int show) {
 #endif
     soluthm::ensureUnicodeSettingsFile(gSettingsFile,true);
     gLibrarySources.initialize(executableFolder()/L"Songs",gSettingsFile);
+#ifndef BMS_FRAME_DIAGNOSTICS
+    gLibrarySources.registerBundled(executableFolder()/L"Assets"/L"Songs"/L"Soluthm Test");
+#endif
     gPlayRecordsFile = gSettingsFile.empty() ? executableFolder() / L"BmsPlayer-records.ini" :
         gSettingsFile.parent_path() / L"BmsPlayer-records.ini";
 #ifdef BMS_FRAME_DIAGNOSTICS

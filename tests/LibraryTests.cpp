@@ -406,7 +406,7 @@ int wmain(int argc, wchar_t** argv) {
             std::cerr << error.what() << '\n'; return 1;
         }
     }
-    const auto root = (argc == 3 ? fs::absolute(argv[2]) : fs::current_path()) /
+    const auto root = (argc >= 3 ? fs::absolute(argv[2]) : fs::current_path()) /
         (L"BmsLibraryTests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
     bool created = false;
     int result = 0;
@@ -730,6 +730,27 @@ int wmain(int argc, wchar_t** argv) {
         bms::SongIndexWorker multiWorker;multiWorker.start(sources,[]{});multiWorker.cancel();require(!multiWorker.take()&&!multiWorker.running(),"cancelled multi-root scan leaked publication/thread");
         sources.originalFolders=true;sources.individualCharts=true;sources.collectVariants=true;require(sources.save(),"view preferences save failed");
         restored.initialize(primary,config);require(restored.originalFolders&&restored.individualCharts&&restored.collectVariants,"view preferences lost on restart");
+        {
+            // The bundled test songs: registered once, gone for good when removed, following a moved game.
+            const auto bundledConfig=root/L"bundled.ini";const auto first=root/L"game A"/L"Soluthm Test",second=root/L"game B"/L"Soluthm Test";
+            const auto start=[&](const fs::path& folder){bms::SongLibrarySources s;s.initialize(primary,bundledConfig);s.registerBundled(folder);return s;};
+            require(start(first).roots.empty(),"a missing bundled folder was registered");
+            fs::create_directories(first);fs::create_directories(second);
+            auto s=start(first);require(s.roots.size()==1&&s.withoutOwnFolders(),"bundled songs were not registered on the first start");
+            require(s.add(external)&&s.save()&&!s.withoutOwnFolders(),"own folder was not told apart from the bundled one");
+            s=start(second);require(s.roots.size()==2&&bms::libraryPathKey(s.roots[0])==bms::libraryPathKey(bms::libraryResolvedPath(second)),"bundled folder did not follow the game");
+            require(s.remove(0)&&s.save(),"bundled folder removal failed");
+            require(start(second).roots.size()==1&&start(first).roots.size()==1,"a removed bundled folder came back");
+        }
+        if(argc==4) {
+            // The shipped charts themselves: 7 keys, every sound present, enough hits for a judge offset suggestion.
+            const auto shipped=bms::scanSongFolder(argv[3],nullptr,{},0);
+            require(shipped.size()==2,"bundled test charts missing");
+            for(const auto& c:shipped) {
+                require(c.playable&&c.mode==bms::ChartMode::SevenKey&&c.missingSampleFiles.empty()&&c.silentSampleIds.empty(),"bundled test chart is incomplete");
+                require(c.notes.size()==(c.title.starts_with(L"Judge Timing")?96u:14u),"bundled test chart has an unexpected note count");
+            }
+        }
         std::cout << "Library: complete and partial media copy, incremental refresh, unique paths, cancellation cleanup, original independence and batch compatibility passed.\n";
     } catch (const bms::LibraryError& error) {
         const int length = WideCharToMultiByte(CP_UTF8, 0, error.message.c_str(), -1, nullptr, 0, nullptr, nullptr);

@@ -32,7 +32,7 @@ inline std::filesystem::path libraryResolvedPath(const std::filesystem::path& pa
     return result;
 }
 class SongLibrarySources {
-    std::filesystem::path settings_,cacheRoot_;
+    std::filesystem::path settings_,cacheRoot_,bundled_;
     bool initialized_{};
     // INI files may already be ANSI. ASCII encoding preserves every UTF-16
     // path without changing the user's existing settings-file encoding.
@@ -54,7 +54,7 @@ public:
     std::vector<std::filesystem::path> roots;
     bool originalFolders{}, individualCharts{}, collectVariants{};
     void initialize(const std::filesystem::path& primary,const std::filesystem::path& settings) {
-        settings_=settings;initialized_=true;roots.clear();
+        settings_=settings;initialized_=true;roots.clear();bundled_.clear();
         // The song index is shared by every player profile: a profile's settings sit in <root>\players\<id>\.
         auto settingsFolder=settings.empty()?std::filesystem::path{}:std::filesystem::absolute(settings).parent_path();
         if(!settingsFolder.empty()&&_wcsicmp(settingsFolder.parent_path().filename().c_str(),L"players")==0)
@@ -91,6 +91,38 @@ public:
             WritePrivateProfileStringW(L"SongLibrary",L"OriginalFolders",originalFolders?L"1":L"0",settings_.c_str()) &&
             WritePrivateProfileStringW(L"SongLibrary",L"IndividualCharts",individualCharts?L"1":L"0",settings_.c_str()) &&
             WritePrivateProfileStringW(L"SongLibrary",L"CollectVariants",collectVariants?L"1":L"0",settings_.c_str());
+    }
+    // Registers the test songs shipped with the game, once per settings file. The path is kept under
+    // [SongLibrary] TestSongs: a folder the player removed stays removed, and one still registered
+    // follows the game when it runs from another folder. True when the registration changed.
+    bool registerBundled(const std::filesystem::path& folder) {
+        std::error_code ec;
+        if(settings_.empty()||!std::filesystem::is_directory(folder,ec))return false;
+        bundled_=libraryResolvedPath(folder);
+        std::vector<wchar_t> value(32768*4+16);
+        GetPrivateProfileStringW(L"SongLibrary",L"TestSongs",L"",value.data(),DWORD(value.size()),settings_.c_str());
+        const std::wstring stored=value.data();
+        const auto key=libraryPathKey(bundled_);
+        const auto before=roots;
+        if(stored.empty())add(bundled_);
+        else {
+            const auto previous=decodePath(stored);
+            if(previous.empty()||libraryPathKey(previous)==key)return false;
+            const auto previousKey=libraryPathKey(previous);
+            const auto old=std::find_if(roots.begin(),roots.end(),[&](const auto& p){return libraryPathKey(p)==previousKey;});
+            if(old==roots.end())return false;
+            if(std::any_of(roots.begin(),roots.end(),[&](const auto& p){return libraryPathKey(p)==key;}))roots.erase(old);
+            else *old=bundled_;
+        }
+        // Without the marker the next start tries again; without the save it must not be written.
+        if((roots!=before&&!save())||!WritePrivateProfileStringW(L"SongLibrary",L"TestSongs",encodePath(bundled_).c_str(),settings_.c_str())) {
+            roots=before;return false;
+        }
+        return roots!=before;
+    }
+    // No folder of the player's own: the bundled test songs alone still call for the "add a folder" hint.
+    bool withoutOwnFolders()const{
+        return std::all_of(roots.begin(),roots.end(),[&](const auto& p){return !bundled_.empty()&&libraryPathKey(p)==libraryPathKey(bundled_);});
     }
     bool configured()const{return initialized_;}
     std::vector<std::filesystem::path> navigationRoots()const{

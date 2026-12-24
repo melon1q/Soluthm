@@ -41,7 +41,7 @@ $licenseFiles = @{
     'Assets/Licenses/beatoraja-GPL-3.0.txt' = 'docs/licenses/beatoraja-GPL-3.0.txt'
 }
 # Folders taken from the source tree (git-tracked, so no leftovers from local experiments).
-$sourceFolders = @('Assets/Fonts', 'Assets/Skins/DefaultSkin', 'Assets/Skins/Lr2Default')
+$sourceFolders = @('Assets/Fonts', 'Assets/Skins/DefaultSkin', 'Assets/Skins/Lr2Default', 'Assets/Songs/Soluthm Test')
 $uiFolder = 'Assets/UI'   # *.rml and *.rcss only
 $readme = Join-Path $projectRoot 'docs/BetaREADME.md'
 

@@ -468,6 +468,7 @@ int run(const std::filesystem::path& folder){
     std::filesystem::create_directories(song);
     chartPath=song/L"replay.bms";writeFixture(song,chartPath,2);
     const auto config=folder/L"replay-app.ini";
+    WritePrivateProfileStringW(L"SongLibrary",L"TestSongs",L"none",config.c_str()); // no bundled songs beside the fixture
     WritePrivateProfileStringW(L"SongLibrarySources",L"Root1",(folder/L"Library").c_str(),config.c_str());
     WritePrivateProfileStringW(L"Display",L"ScreenMode",L"0",config.c_str());
     // The fixture is a 5K chart; the select screen shows only 7K by default.
