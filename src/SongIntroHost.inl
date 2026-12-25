@@ -75,6 +75,7 @@ std::unique_ptr<soluthm::skin::lr2::PreviewScene> loadLr2Screen(const std::files
  try {
   options.choices=lr2SkinChoices(path);
   auto result=inspectLr2Scene(path,options,&data);
+  logLr2LoadProblems(result.diagnostics);
   if(result.scene) {
    gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
    return std::move(result.scene);

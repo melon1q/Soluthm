@@ -97,6 +97,17 @@ bool usesPlayClock(int timer) {
         (timer>=100&&timer<=119)||(timer>=120&&timer<=139);
 }
 
+// An SD theme enlarged to FHD has sheets of 6144 x 6179 and uncompressed files of 72 MiB, about 300 MiB per screen.
+// Only the skin's own pictures get this room: chart pictures and font sheets keep the common limits.
+skin::Limits sceneImageLimits() {
+    skin::Limits limits;
+    limits.fileBytes=96u<<20;
+    limits.totalBytes=256ull<<20;
+    limits.imagePixels=48u<<20;
+    limits.totalDecodedImageBytes=512ull<<20;
+    return limits;
+}
+
 Bytes decodeDds(IWICImagingFactory* factory,SkinResource& resource,const skin::Limits& limits,std::uint64_t remaining) {
     const auto& bytes=*resource.bytes;
     const auto u32=[&](std::size_t p) {
@@ -1160,7 +1171,8 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         diagnostics.push_back({{},0,"Cannot initialize WIC image decoder",true});
         return false;
     }
-    const skin::Limits limits;
+    const skin::Limits limits=sceneImageLimits();
+    const skin::Limits chartLimits;
     std::uint64_t encodedBytes=0, decodedBytes=0;
     // A failed image still owns its index. Cache failures as well as successful decodes.
     struct CachedImage {
@@ -1194,6 +1206,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
         const auto& [name,location,key]=model->images[index];
         try {
             const bool stage=index>=stageIndex;
+            const auto& imageLimits=stage?chartLimits:limits;
             const auto path=stage?(index==stageSlot?screen->stageImage:screen->backImage):
                 resolveWildcardAsset(document.root,location.source,name,document.header.files);
             auto [entry,inserted]=paths.try_emplace(std::pair{path,stage});
@@ -1236,7 +1249,7 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                     throw std::runtime_error("Unsupported image format (expected PNG, JPEG, BMP, DDS, TGA or a movie)");
                 std::error_code ec;
                 const auto size=std::filesystem::file_size(path,ec);
-                if(ec||size==0||size>limits.fileBytes||size>limits.totalBytes-encodedBytes)
+                if(ec||size==0||size>imageLimits.fileBytes||size>limits.totalBytes-encodedBytes)
                     throw std::runtime_error("Image file is empty, unreadable or exceeds byte limits");
                 checkBudget(0);
                 auto bytes=std::make_shared<Bytes>(static_cast<std::size_t>(size));
@@ -1249,10 +1262,10 @@ bool PreviewScene::load(const Document& document,std::vector<Diagnostic>& diagno
                 resource.bytes=std::move(bytes);
                 Bytes pixels;
                 bool hasAlpha=true;
-                if(extension==L".dds")pixels=decodeDds(factory.Get(),resource,limits,limits.totalDecodedImageBytes-decodedBytes);
-                else if(extension==L".tga")pixels=decodeTga(resource,limits,limits.totalDecodedImageBytes-decodedBytes,hasAlpha);
+                if(extension==L".dds")pixels=decodeDds(factory.Get(),resource,imageLimits,limits.totalDecodedImageBytes-decodedBytes);
+                else if(extension==L".tga")pixels=decodeTga(resource,imageLimits,limits.totalDecodedImageBytes-decodedBytes,hasAlpha);
                 else {
-                    detail::imageInfo(resource,limits,true);
+                    detail::imageInfo(resource,imageLimits,true);
                     checkBudget(std::uint64_t(resource.width)*resource.height*4);
                     pixels=detail::decodeImage(factory.Get(),resource,&hasAlpha);
                 }

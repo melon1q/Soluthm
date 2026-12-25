@@ -697,6 +697,17 @@ void reportLr2Failure(soluthm::skin::lr2::ScreenType screen,const std::filesyste
     previous=message;
     OutputDebugStringW((message+L"\n").c_str());
 }
+void logSkinWarning(const std::wstring& text); // SkinApplicationHost.inl
+// Pictures a skin lost while loading, and why a screen did not load, go to skin-render.log: a missing sheet
+// otherwise only shows as an empty screen.
+void logLr2LoadProblems(const std::vector<soluthm::skin::lr2::Diagnostic>& diagnostics) {
+    for(const auto& diagnostic:diagnostics) {
+        if(!diagnostic.error&&!diagnostic.message.starts_with("IMAGE "))continue;
+        logSkinWarning(L"lr2: "+(diagnostic.source.empty()?std::wstring{}:diagnostic.source.wstring()+L":"+
+            std::to_wstring(diagnostic.line)+L" ")+
+            std::filesystem::path(std::u8string(diagnostic.message.begin(),diagnostic.message.end())).wstring());
+    }
+}
 soluthm::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin);
 bool gLr2CommandLine{};      // LR2 skins came from the command line: this run only, not saved.
 bool gLr2SelectAttempted{};  // Cleared when the select skin or its options change.
@@ -4111,6 +4122,7 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         options.choices=lr2SkinChoices(skinFile);
         const auto screenData=lr2PlayScreenData(chart);
         auto result=inspectLr2Scene(skinFile,options,&screenData,gLr2PlayWidth,gLr2PlayHeight);
+        logLr2LoadProblems(result.diagnostics);
         if(result.scene) {
             gLr2Play.start=gPractice.enabled?gPractice.playFromSeconds():0;
             gLr2Play.type=static_cast<int>(*screen);
