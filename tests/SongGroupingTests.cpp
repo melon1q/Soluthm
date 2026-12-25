@@ -95,6 +95,19 @@ int wmain(int argc, wchar_t** argv) {
             "same title in a separate imported song folder was merged");
         require(bms::songGroupIdentity(mistCharts[5], mistTitles[5]) != mistIdentity,
             "different key modes were merged");
+        {
+            const auto bases = bms::canonicalSongTitles({chart(L"Song - A (x)", L""), chart(L"song - a", L""), chart(L"SONG", L""),
+                chart(L"Song", L""), chart(L"Song 2", L""), chart(L"Other - A", L"")});
+            require(bases == std::vector<std::wstring>{L"SONG", L"SONG", L"SONG", L"Song", L"Song 2", L"Other - A"},
+                "the shortest and first base title did not win");
+            // One pack folder is one collection. This took many seconds when every pair was compared.
+            std::vector<bms::Chart> pack;
+            for (int i = 0; i < 20000; ++i)
+                pack.push_back(chart((L"Track " + std::to_wstring(i) + L" (mix)").c_str(), L"", (L"C:/Songs/PACK/" + std::to_wstring(i)).c_str()));
+            const auto start = GetTickCount64();
+            require(bms::canonicalSongTitles(pack).size() == pack.size(), "pack titles are missing");
+            require(GetTickCount64() - start < 5000, "grouping a large pack is too slow");
+        }
         std::cout << "Synthetic grouping checks passed.\n";
         for (const auto* title : {L"Amplifying Effect -SP BEGINNER-", L"Amplifying Effect -SP HYPER-",
                 L"Amplifying Effect -SP NORMAL-", L"Amplifying Effect-SP ANOTHER-",

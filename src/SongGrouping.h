@@ -122,18 +122,25 @@ inline std::vector<std::wstring> canonicalSongTitles(const std::vector<Chart>& c
     }
     const auto candidates = titles;
     for (const auto& [directory, indices] : siblings) {
+        // The first chart with each title. Only titles that end where another one has a space can be its base,
+        // so each title looks its own beginnings up instead of being compared with every sibling.
+        std::unordered_map<std::wstring, size_t> bases;
+        for (size_t i : indices) bases.try_emplace(toLower(candidates[i]), i);
+        if (bases.size() < 2) continue;
         for (size_t i : indices) {
             const auto full = toLower(candidates[i]);
-            for (size_t j : indices) {
-                const auto& base = candidates[j];
-                if (base.empty() || base.size() >= titles[i].size() || !full.starts_with(toLower(base))) continue;
-                if (!std::iswspace(full[base.size()])) continue;
-                const auto suffix = trimSongTitle(full.substr(base.size()));
+            for (size_t length = 1; length < full.size(); ++length) {
+                if (!std::iswspace(full[length])) continue;
+                const auto suffix = trimSongTitle(full.substr(length));
                 // Parenthesized and dash labels need a corroborating sibling
                 // base title. Never merge ordinary prefixes such as Song / Song 2.
                 const bool roundLabel = suffix.size() > 2 && suffix.front() == L'(' && suffix.back() == L')';
                 const bool dashLabel = suffix.size() > 2 && suffix[0] == L'-' && std::iswspace(suffix[1]);
-                if (roundLabel || dashLabel) titles[i] = base;
+                if (!roundLabel && !dashLabel) continue;
+                const auto base = bases.find(full.substr(0, length));
+                if (base == bases.end()) continue;
+                titles[i] = candidates[base->second]; // the shortest base wins
+                break;
             }
         }
     }
