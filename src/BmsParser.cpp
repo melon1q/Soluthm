@@ -370,7 +370,6 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
                 result.errors.push_back(std::to_wstring(lineNumber) + L"행: 오브젝트 데이터 길이가 짝수가 아닙니다.");
                 continue;
             }
-            channels.insert(channel);
             const size_t slots = data.size() / 2;
             for (size_t i = 0; i < slots; ++i) {
                 std::wstring id = data.substr(i * 2, 2);
@@ -378,6 +377,7 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
                 const bool valid=std::all_of(id.begin(),id.end(),[&](wchar_t c){return (c>=L'0'&&c<=L'9') || (c>=L'A'&&c<=(hex?L'F':L'Z')) || (c>=L'a'&&c<=(hex?L'f':L'z'));});
                 if(!valid){result.errors.push_back(std::to_wstring(lineNumber)+L"행: 잘못된 오브젝트 ID "+id);continue;}
                 if (objectBase != 62) std::transform(id.begin(), id.end(), id.begin(), ::towupper);
+                if (id != L"00") channels.insert(channel); // a line of rests does not decide the key mode
                 if (id == L"00" && !(channel >= 51 && channel <= 69) && !(channel>=2000 && channel<=2003)) continue;
                 objects.push_back({ measure, static_cast<double>(i) / slots, channel, std::move(id), lineNumber, static_cast<double>(i+1)/slots });
             }
@@ -745,10 +745,13 @@ ParseResult BmsParser::parse(const std::filesystem::path& path) const {
             std::sort(row.begin(), row.end(), [](const TimedObject& a, const TimedObject& b) { return a.time < b.time; });
             for (size_t i = 0; i + 1 < row.size(); i += 2) {
                 const auto start = row[i], end = row[i + 1];
-                for(const auto& n:chart.notes)if(n.lane==lane && n.timeSeconds>=start.time && n.timeSeconds<=end.time && n.sampleId!=start.id && n.sampleId!=end.id)
+                // A note under the hold cannot be hit: it is taken out and only its sound stays. At either end the
+                // hold already plays its own sound.
+                const auto atEnd=[&](const Note& n){return std::abs(n.timeSeconds-start.time)<1e-6||std::abs(n.timeSeconds-end.time)<1e-6;};
+                const auto covered=[&](const Note& n){return n.lane==lane && (atEnd(n) || (n.timeSeconds>start.time && n.timeSeconds<end.time));};
+                for(const auto& n:chart.notes)if(covered(n) && (!atEnd(n) || (n.sampleId!=start.id && n.sampleId!=end.id)))
                     chart.bgm.push_back({n.timeSeconds,n.sampleId});
-                chart.notes.erase(std::remove_if(chart.notes.begin(), chart.notes.end(), [&](const Note& n) { return n.lane == lane && std::abs(n.timeSeconds - start.time) < 1e-6; }), chart.notes.end());
-                chart.notes.erase(std::remove_if(chart.notes.begin(), chart.notes.end(), [&](const Note& n) { return n.lane == lane && std::abs(n.timeSeconds - end.time) < 1e-6; }), chart.notes.end());
+                std::erase_if(chart.notes,covered);
                 chart.notes.push_back({ lane, start.time, std::max(0.0, end.time - start.time), start.id, start.id==end.id?L"":end.id, chart.longNoteMode });
             }
             if (row.size() % 2) result.errors.push_back(L"롱노트 시작·종료 오브젝트 수가 맞지 않습니다.");

@@ -75,6 +75,14 @@ int main(int argc, char** argv) {
         const auto root = std::filesystem::temp_directory_path() / (L"BmsPlayerCppParserTests_" + std::to_wstring(GetCurrentProcessId()));
         std::filesystem::create_directories(root);
         writeWave(root / L"click.wav");
+        // Lines of rests do not decide the key mode.
+        const auto modeOf = [&](const std::wstring& lines) {
+            const auto file = root / L"rests.bms";
+            writeChart(file, L"#PLAYER 1\n#TITLE Rests\n#BPM 120\n#WAV01 click.wav\n#00111:01\n" + lines);
+            return bms::BmsParser().parse(file).chart.mode;
+        };
+        require(modeOf(L"#00118:0000\n#00121:0000\n#00228:00\n") == bms::ChartMode::FiveKey && modeOf(L"#00118:01\n#00121:00\n") == bms::ChartMode::SevenKey &&
+            modeOf(L"#00121:0001\n") == bms::ChartMode::TenKey, "a line of rests changed the key mode");
         const auto timingPath = root / L"시간표.bme";
         writeChart(timingPath,
             L"#PLAYER 1\n#TITLE 타임라인 확인\n#ARTIST 테스트\n#GENRE 테스트 장르\n#DIFFICULTY 1\n#PLAYLEVEL 3\n#BPM 120\n#BPM01 60\n#STOP01 48\n#WAV01 click.wav\n#LNOBJ ZZ\n#LNTYPE 1\n"

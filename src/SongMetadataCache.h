@@ -16,7 +16,7 @@ class SongMetadataCache {
     std::filesystem::path sourceRoot_;
     uint64_t seed_;
     static constexpr uint64_t snapshotVersion=0x534D535441525405ull;
-    static constexpr uint64_t entryVersion=0x534D43414348000Aull; // A: 4K, 6K and 8K charts were stored as 5K or 7K before
+    static constexpr uint64_t entryVersion=0x534D43414348000Bull; // B: a line of rests changed the key mode and notes under a hold were counted before
     template<class T> static void io(std::iostream& f,T& v,bool write) {
         if(write)f.write(reinterpret_cast<const char*>(&v),sizeof(v));
         else f.read(reinterpret_cast<char*>(&v),sizeof(v));
@@ -42,8 +42,8 @@ class SongMetadataCache {
         const auto expectedTime=time,expectedParent=parent;auto expectedPath=c.path;
         io(f,magic,w);io(f,seed,w);io(f,size,w);io(f,time,w);io(f,parent,w);path(f,c.path,w);
         // Old snapshots can still open promptly while the index worker reparses their entries.
-        const bool withoutScratchCount=magic==entryVersion-2;
-        const bool oldSnapshot=!w&&!validate&&(magic==entryVersion-1||withoutScratchCount);
+        const bool withoutScratchCount=magic==entryVersion-3;
+        const bool oldSnapshot=!w&&!validate&&(magic==entryVersion-1||magic==entryVersion-2||withoutScratchCount);
         if(!w&&((magic!=entryVersion&&!oldSnapshot)||seed!=expectedSeed||(validate&&(size!=expectedSize||time!=expectedTime||parent!=expectedParent||c.path!=expectedPath))))throw std::runtime_error("stale cache");
         for(auto* s:{&c.title,&c.subtitle,&c.artist,&c.genre,&c.playLevel,&c.subartist,&c.comment,&c.blockReason,&c.partialLoadReason,&c.catalogGroupKey,&c.md5,&c.sha256})text(f,*s,w);
         for(auto* p:{&c.banner,&c.titleImage,&c.previewAudio,&c.fallbackVideo,&c.finishImage})path(f,*p,w);

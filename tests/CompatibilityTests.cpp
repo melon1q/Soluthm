@@ -145,6 +145,10 @@ int wmain(int argc,wchar_t** argv){
         auto options=parse("21-forced-options","#TITLE Authored options\n#OPTION 774:HI-SPEED_x2.00\n#OPTION 774:HIDDEN_HIDDEN\n#OPTION 774:CRAZY_STAR\n#OPTION 774:RANDOM_MIRROR\n#OPTION 774:NOTES_COPY\n#OPTION 774:GAMELEVEL_DANGER\n#00011:01\n#00119:01\n");
         auto forced=bms::forcedOptions(options.chart);require(forced.hiSpeed==2 && forced.hidden==L"hidden" && forced.crazy.contains(L"star") && options.chart.mode==bms::ChartMode::FourteenKey,"OPTION not applied");
         GrooveGauge danger;danger.configure(100,GrooveGaugeMode::Normal,400);danger.configureAuthored(forced.gameLevel,forced.extra);for(int i=0;i<4;++i)danger.apply(TimingJudgement::Poor);require(!danger.depleted(),"DANGER failed before five misses");danger.apply(TimingJudgement::Poor);require(danger.depleted(),"DANGER fifth miss did not fail");
+        // The hold is 2.0-3.75 s. Of the notes in its lane, 2.0 s is its start and 2.5 s and 3.0 s are under it.
+        const auto covered=parse("22-note-under-hold","#LNTYPE 1\n#00151:0100000000000001\n#00111:01010200\n#00211:0002\n");
+        require(covered.chart.notes.size()==2 && covered.chart.notes[0].longNote()!=covered.chart.notes[1].longNote(),"a note under a hold stayed playable");
+        require(covered.chart.bgm.size()==2,"the sounds of the notes under a hold are not played once each");
         auto endpoints=parse("22-multiple-lnobj","#TITLE Multiple LNOBJ end sounds\n#WAVBB tone.wav\n#WAVDD tone.wav\n#LNOBJ BB\n#LNOBJ DD\n#00011:01BB\n#00113:02DD\n#00219:01\n");
         require(endpoints.chart.notes.size()==3 && endpoints.chart.notes[0].endSampleId==L"BB" && endpoints.chart.notes[1].endSampleId==L"DD","multiple LNOBJ end sounds lost");
         bms::Chart typed;typed.notes={{1,0,1,L"01",L"02",bms::LongNoteMode::CN},{2,0,1,L"01",L"02",bms::LongNoteMode::LN}};
