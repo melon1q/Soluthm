@@ -33,6 +33,7 @@ bool copySongText(const std::wstring& text) {
 }
 
 void changeFavorite(int index,bool wholeSong) {
+    if (!favoriteListsReady()) { setStatus(L"즐겨찾기 파일을 읽을 수 없어 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요."); return; }
     const auto& selected=gCharts[index];
     const bool add=!isFavoriteChart(selected);
     auto& list=favoriteSet();

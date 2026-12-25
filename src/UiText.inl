@@ -56,6 +56,7 @@ constexpr ChartUiTranslation uiTranslations[]{
     {L"곡 오류 정보 — {0}", L"Song Errors — {0}", L"曲のエラー情報 — {0}"},
     {L"누락된 음원 파일 ({0}개)", L"Missing sound files ({0})", L"見つからない音源ファイル（{0}件）"},
     // Favorites
+    {L"즐겨찾기 파일을 읽을 수 없어 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요.", L"The favorites file cannot be read, so nothing was changed. Try again shortly.", L"お気に入りファイルを読み込めないため変更しませんでした。しばらくしてからもう一度お試しください。"},
     {L"즐겨찾기에 넣을 곡을 먼저 고르세요.", L"Select the song to add to the favorites first.", L"お気に入りに追加する曲を先に選んでください。"},
     {L"이 채보는 해시를 알 수 없어 즐겨찾기에 넣을 수 없습니다.", L"This chart has no known hash, so it cannot be a favorite.", L"この譜面はハッシュが不明なため、お気に入りに追加できません。"},
     {L"즐겨찾기에 넣었습니다: {0}", L"Added to favorites: {0}", L"お気に入りに追加しました：{0}"},

@@ -6150,6 +6150,7 @@ void toggleSelectedFavorite() {
     if (index < 0 || index >= static_cast<int>(gCharts.size())) { setStatus(L"즐겨찾기에 넣을 곡을 먼저 고르세요."); return; }
     const auto& chart = gCharts[static_cast<size_t>(index)];
     if (!bms::FavoriteSet::hasHash(chart.md5, chart.sha256)) { setStatus(L"이 채보는 해시를 알 수 없어 즐겨찾기에 넣을 수 없습니다."); return; }
+    if (!favoriteListsReady()) { setStatus(L"즐겨찾기 파일을 읽을 수 없어 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요."); return; }
     auto& favorites = favoriteSet();
     const bool added = favorites.toggle(chart.md5, chart.sha256);
     bool saved = favorites.save(favoritesFile());
@@ -6166,6 +6167,7 @@ void cycleSelectedFavorite(bool forward) {
     if (index < 0 || index >= static_cast<int>(gCharts.size())) { setStatus(L"즐겨찾기에 넣을 곡을 먼저 고르세요."); return; }
     const auto& chart = gCharts[static_cast<size_t>(index)];
     if (!bms::FavoriteSet::hasHash(chart.md5, chart.sha256)) { setStatus(L"이 채보는 해시를 알 수 없어 즐겨찾기에 넣을 수 없습니다."); return; }
+    if (!favoriteListsReady()) { setStatus(L"즐겨찾기 파일을 읽을 수 없어 바꾸지 않았습니다. 잠시 뒤 다시 시도하세요."); return; }
     const bool favorite = isFavoriteChart(chart), ignored = isIgnoredChart(chart);
     const int current = ignored ? 2 : favorite ? 1 : 0, next = (current + (forward ? 1 : 2)) % 3;
     bool saved = true;

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <windows.h>
 
 namespace {
 int failures = 0;
@@ -60,6 +61,17 @@ int main() {
     check(loaded.load(file) && loaded.size() == 2 && loaded.contains(L"", std::wstring(64, L'd')) && loaded.contains(std::wstring(32, L'e'), L""), "bad lines are skipped, CRLF is fine");
     bms::FavoriteSet missing;
     check(!missing.load(file.parent_path() / L"none.txt") && missing.size() == 0, "a missing file is an empty set");
+    check(!missing.unread(), "a missing file can be written");
+    {
+        // Another program holds the file while it is first read: the list must survive the next save.
+        const HANDLE lock = CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        check(lock != INVALID_HANDLE_VALUE && !missing.load(file) && missing.unread(), "a locked file is unread, not empty");
+        CloseHandle(lock);
+        missing.toggle(md5, sha);
+        check(!missing.save(file) && loaded.load(file) && loaded.size() == 2, "an unread list was saved over the file");
+        check(missing.load(file) && !missing.unread() && missing.size() == 2 && (missing.toggle(md5, sha), missing.save(file)) &&
+            loaded.load(file) && loaded.size() == 3, "a list that could be read again is saved whole");
+    }
     std::filesystem::remove_all(file.parent_path());
 
     if (failures == 0) std::cout << "BmsFavoritesTests passed\n";

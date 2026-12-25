@@ -32,6 +32,12 @@ size_t ignoredChartCount() {
     for (const auto& chart : gCharts) if (chart.playable && isIgnoredChart(chart)) ++count;
     return count;
 }
+// Before a change: a list that could not be read is read again. False while a file still cannot be read.
+bool favoriteListsReady() {
+    if (favoriteSet().unread()) gFavorites.load(favoritesFile());
+    if (ignoredSet().unread()) gIgnored.load(ignoredFile());
+    return !gFavorites.unread() && !gIgnored.unread();
+}
 // Inside the FAVORITE or IGNORE folder only its charts show (a group keeps just those as variants);
 // everywhere else the ignored charts are left out.
 bool chartInFavorites(const bms::Chart& chart) {
