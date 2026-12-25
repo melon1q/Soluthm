@@ -392,7 +392,7 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
     y += radarHeight + ui(12);
 
     // Every score with its basis in one table; a row can be chosen like an axis.
-    const std::array<std::wstring, 6> tail{chartUiText(L"원시값"), chartUiText(L"기준값"), chartUiText(L"지속 (30초)"), chartUiText(L"가장 긴 구간"), chartUiText(L"빠른 간격"), chartUiText(L"노트")};
+    const std::array<std::wstring, 6> tail{chartUiText(L"원시값"), chartUiText(L"기준값"), chartUiText(L"지속"), chartUiText(L"최장 구간"), chartUiText(L"빠른 간격"), chartUiText(L"노트")};
     const int first = ui(104), columns = static_cast<int>(all.size() + tail.size()), cell = (right - left - first - ui(8)) / columns;
     const auto row = [&](const std::wstring& name, const std::vector<std::wstring>& cells, COLORREF color) {
         playAnalysisText(dc, {left + ui(8), y, left + first, y + line}, name, color);

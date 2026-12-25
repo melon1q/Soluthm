@@ -28,7 +28,8 @@ struct Lanes {
         const bool doubles = mode == ChartMode::TenKey || mode == ChartMode::FourteenKey;
         side = {doubles ? range(0, 8) : keys | table, doubles ? range(8, 8) : 0};
     }
-    std::uint32_t sideOf(int lane) const { return side[0] & bit(lane) ? side[0] : side[1]; }
+    std::size_t hand(int lane) const { return side[0] & bit(lane) ? 0 : 1; }
+    std::uint32_t sideOf(int lane) const { return side[hand(lane)]; }
 };
 
 struct Hit { double time, end; int lane, index; bool release; };
@@ -129,11 +130,16 @@ class Engine {
     void scan() {
         struct Lane {
             double time = -1e300, gap{}, heldUntil = -1e300;
-            int row = -10, repeats{}, anchor{}, up = 1, down = 1, stair = 1, trill = 1;
+            int row = -10, step = -10, repeats{}, // its last row, and that row's number among those of its side
+                anchor{}, up = 1, down = 1, stair = 1, trill = 1;
             std::uint32_t since{}, companions{}; // lanes seen after its last note; those between its last two
         };
         std::array<Lane, maxLanes> lane{};
         std::array<double, 2> lastTable{-1e300, -1e300};
+        // JACK, STAIR and TRILL follow the rows in which a side has keys: neither the other side's notes nor a scratch
+        // between two keys breaks them.
+        struct Side { int step = -1; double time = -1e300, gap = 1e300; std::uint32_t before{}; };
+        std::array<Side, 2> sides;
         double lastChord = -1e300;
         std::uint32_t lastChordKeys = 0, before = 0;
         for (int r = 0; r < static_cast<int>(rows_.size()); ++r) {
@@ -141,6 +147,7 @@ class Engine {
             const double now = row.time, gap = r ? now - rows_[static_cast<std::size_t>(r - 1)].time : 1e300;
             const auto keys = row.mask & lanes_.keys;
             const int keyCount = std::popcount(keys);
+            for (std::size_t s = 0; s < 2; ++s) if (keys & lanes_.side[s]) { ++sides[s].step; sides[s].gap = now - sides[s].time; sides[s].time = now; }
             for (auto& l : lane) l.since |= keys;
             std::uint32_t held = 0;
             for (int i = 0; i < maxLanes; ++i) if (lane[static_cast<std::size_t>(i)].heldUntil > now + T.rowTolerance) held |= bit(i);
@@ -170,27 +177,28 @@ class Engine {
             // The stair and trill chains read the previous row, so the new values are written after the whole row.
             struct Move { int up = 1, down = 1, stair = 1, trill = 1; };
             std::array<Move, maxLanes> moves{};
-            if (r) each(keys, [&](int i) {
+            each(keys, [&](int i) {
                 auto& move = moves[static_cast<std::size_t>(i)];
-                const auto near = before & lanes_.sideOf(i);
+                const auto& own = sides[lanes_.hand(i)];
+                const auto near = own.before;
                 if (near & bit(i)) return;
-                if (gap <= T.stairMax) {
+                if (own.gap <= T.stairMax) {
                     const auto from = [&](int other) { // a key next to it, in the last row and released by now
                         return other >= 0 && other < maxLanes && (near & bit(other)) && !(keys & bit(other));
                     };
                     if (from(i - 1)) { const auto& l = lane[static_cast<std::size_t>(i - 1)]; move.up = l.up + 1; move.stair = l.stair + 1; }
                     if (from(i + 1)) { const auto& l = lane[static_cast<std::size_t>(i + 1)]; move.down = l.down + 1; move.stair = std::max(move.stair, l.stair + 1); }
                 }
-                if (gap <= T.trillMax && near && lane[static_cast<std::size_t>(i)].row == r - 2) {
+                if (own.gap <= T.trillMax && near && lane[static_cast<std::size_t>(i)].step == own.step - 2) {
                     int best = 0;
                     each(near, [&](int other) { best = std::max(best, lane[static_cast<std::size_t>(other)].trill); });
                     move.trill = best + 1;
                 }
             });
 
-            // Stairs that run side by side in chords are one movement of the hand: the row counts as one.
-            int stairs = 0;
-            each(keys, [&](int i) { const auto& move = moves[static_cast<std::size_t>(i)]; stairs += std::max(move.up, move.down) >= 3; });
+            // Stairs that run side by side in chords are one movement of the hand: the row counts as one for each side.
+            std::array<int, 2> stairs{};
+            each(keys, [&](int i) { const auto& move = moves[static_cast<std::size_t>(i)]; stairs[lanes_.hand(i)] += std::max(move.up, move.down) >= 3; });
 
             for (int n = row.first; n < row.first + row.count; ++n) {
                 const Hit& hit = hits_[static_cast<std::size_t>(n)];
@@ -222,7 +230,8 @@ class Engine {
                         if (loads_) (*loads_)[static_cast<std::size_t>(hit.index)][static_cast<std::size_t>(Metric::Chord)] += static_cast<float>(share);
                     }
                     bool explained = false;
-                    const bool consecutive = l.row == r - 1;
+                    const auto& own = sides[lanes_.hand(hit.lane)];
+                    const bool consecutive = l.step == own.step - 1;
                     if (consecutive && dt <= T.jackMax) {
                         ++l.repeats;
                         add(Metric::Jack, hit, speed(dt, T.jackInterval, T.jackSpeed) * chain(l.repeats), dt, l.repeats + 1);
@@ -245,17 +254,18 @@ class Engine {
                     l.gap = dt <= T.anchorMax ? dt : 0;
                     const auto& move = moves[at];
                     if (std::max(move.up, move.down) >= 3) {
-                        add(Metric::Stair, hit, std::min(1.0, (move.stair - 2) / T.stairFull) * speed(gap, T.moveInterval, T.moveSpeed) / stairs, gap, move.stair);
+                        add(Metric::Stair, hit, std::min(1.0, (move.stair - 2) / T.stairFull) * speed(own.gap, T.moveInterval, T.moveSpeed) / stairs[lanes_.hand(hit.lane)], own.gap, move.stair);
                         explained = true;
                     }
                     if (move.trill >= 3) {
-                        add(Metric::Trill, hit, std::min(1.0, (move.trill - 2) / T.trillFull) * speed(gap, T.moveInterval, T.moveSpeed), gap, move.trill);
+                        add(Metric::Trill, hit, std::min(1.0, (move.trill - 2) / T.trillFull) * speed(own.gap, T.moveInterval, T.moveSpeed), own.gap, move.trill);
                         explained = true;
                     }
                     if (r && gap <= T.delayMax && before & lanes_.keys & ~bit(hit.lane)) add(Metric::Delay, hit, std::min(1.0, gap / T.delayFull), gap);
                     if (heldBeside) add(Metric::LongNote, hit, T.holdOverlap * std::min(heldBeside, 3));
                     if (held & side & lanes_.table) add(static_cast<std::size_t>(Metric::Scratch), now, T.scratchHeldKey);
                     if (!explained) add(Free, now, 1);
+                    l.step = own.step;
                     l.up = move.up; l.down = move.down; l.stair = move.stair; l.trill = move.trill;
                 }
                 l.time = now;
@@ -263,6 +273,7 @@ class Engine {
                 l.heldUntil = hit.end > hit.time ? hit.end : -1e300;
             }
             each(row.mask, [&](int i) { lane[static_cast<std::size_t>(i)].since = 0; });
+            for (std::size_t s = 0; s < 2; ++s) if (keys & lanes_.side[s]) sides[s].before = keys & lanes_.side[s];
             before = keys;
         }
     }

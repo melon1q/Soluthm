@@ -150,6 +150,21 @@ void selectivityTests() {
     const auto across = run(repeat({{6}, {7}, {9}, {10}}, 0.1, 30, ChartMode::FourteenKey));
     require(across[Metric::Stair].raw == 0, "a stair crossed the two sides");
     require(raw(repeat({{7}, {9}}, 0.1, 30, ChartMode::FourteenKey), Metric::Trill) == 0, "a trill crossed the two sides");
+    // Notes of the other side between them, and scratches alone, do not break a side's pattern.
+    const struct { Metric metric; std::vector<std::vector<int>> rows; } hands[]{{Metric::Jack, jacks}, {Metric::Stair, stairs}, {Metric::Trill, trills}};
+    for (const auto& [metric, rows] : hands) {
+        const double alone = raw(repeat(rows, 0.12, 30, ChartMode::FourteenKey), metric);
+        Maker both(ChartMode::FourteenKey), turned, pair(ChartMode::FourteenKey);
+        for (int i = 0; i < 250; ++i) for (const int lane : rows[static_cast<std::size_t>(i) % rows.size()]) {
+            both.note(i * 0.12, lane).note(i * 0.12 + 0.06, 9 + i * 3 % 7);
+            turned.note(i * 0.12, lane).note(i * 0.12 + 0.06, 0);
+            pair.note(i * 0.12, lane).note(i * 0.12, lane + 8);
+        }
+        const auto same = [&](double value, const char* text) { require(value > alone * 0.95 && value < alone * 1.6, narrow(metric) + " " + text + ": " + std::to_string(value) + " against " + std::to_string(alone)); };
+        same(raw(both.chart, metric), "with the other hand between");
+        same(raw(turned.chart, metric), "with scratches between");
+        require(close(raw(pair.chart, metric), alone * 2, 0.02), narrow(metric) + " of two hands at once is not twice that of one");
+    }
     // The scratch and the wheel of 24 keys.
     require(raw(repeat({{24, 3}, {25}}, 0.2, 30, ChartMode::Keyboard24), Metric::Scratch) > 0, "the wheel is not counted");
     // Three stairs side by side are one movement.
@@ -353,8 +368,12 @@ void dump(const wchar_t* list) {
     for (std::size_t m = 0; m < metricCount; ++m) std::cout << "\t" << narrow(static_cast<Metric>(m));
     std::cout << "\ttags\n";
     for (const auto& [path, tags] : readList(list)) {
-        const auto result = analyze(originalChart(path));
-        if (!result || !result->notes) continue;
+        const auto chart = originalChart(path);
+        const auto result = analyze(chart);
+        if (!result || !result->notes) { // what was left out, and why
+            std::cerr << (result ? "no notes" : "refused") << "\tmode " << static_cast<int>(chart.mode) << "\tnotes " << chart.notes.size() << "\t" << path.extension().string() << "\n";
+            continue;
+        }
         std::cout << static_cast<int>(result->mode) << "\t" << result->notes << "\t" << result->seconds;
         for (const auto& metric : result->metrics) std::cout << "\t" << metric.raw;
         std::cout << "\t" << tags << "\n";
