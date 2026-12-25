@@ -243,7 +243,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             const int current = gTimingOffsets.*choice.field, target = targets.*choice.field;
             if (perLane) {
                 labels[i] = choice.field == &bms::TimingOffsets::judgeMs
-                    ? uiText(L"레인별 판정 시점") + L"\n" + uiText(L"아래 레인의 판정 기준만 이동")
+                    ? uiText(L"레인별 판정 시점") + L"\n" + uiText(L"위 레인의 판정 기준만 이동")
                     : uiText(choice.name) + L" · " + std::to_wstring(current) + L" ms\n" + uiText(L"레인별 판정 자동 보정 중에는 사용할 수 없습니다");
                 buttons[count++] = {firstButtonId + static_cast<int>(i), labels[i].c_str()};
                 continue;
