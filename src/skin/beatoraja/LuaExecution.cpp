@@ -32,6 +32,10 @@ constexpr lua_Integer timerOff=LUA_MININTEGER;
 constexpr int hookInterval=1000;
 constexpr int frameInstructions=100000;
 constexpr std::chrono::milliseconds frameTime{2};
+// Time also passes while another program has the CPU, so one late frame says nothing about the skin. Its Lua stops
+// for good only when frames in a row are late: this many, or two or more that lost this much time together.
+constexpr int lateFrameLimit=30;
+constexpr std::chrono::milliseconds lateTimeLimit{500};
 
 std::atomic<int> gLoadDifficulty=-1; // see setLoadDifficulty
 std::atomic<bool> gLoadOnline=false; // see setLoadOnline
@@ -91,6 +95,8 @@ public:
         snapshot_=snapshot;
         sceneSeconds_=sceneSeconds;
         ages_=ages;
+        if(!late_){lateFrames_=0;lateTime_={};}
+        late_=false;
         ++frame_; // results computed in an earlier frame are stale from here on
         if(sceneSeconds<lastSceneSeconds_)customTimers_.clear(); // the scene restarted
         lastSceneSeconds_=sceneSeconds;
@@ -105,7 +111,7 @@ public:
         // one function (e.g. a judge parent's draw, a common CUSTOM.OP helper) run it once per frame.
         const auto slot=std::size_t(callback)-1;
         if(cacheFrame_[slot]==frame_&&frame_!=0)return cache_[slot];
-        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return empty;}
+        if(outOfTime())return empty;
         auto* l=lua_.get();
         lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
         if(const int status=lua_pcall(l,0,1,0);status!=LUA_OK){
@@ -125,8 +131,8 @@ public:
                 std::size_t size{};
                 const auto* text=lua_tolstring(l,-1,&size);
                 if(size<=8192){
-                    if(size>0&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text,int(size),nullptr,0)==0)
-                        throw std::runtime_error("invalid UTF-8");
+                    // Broken text (string.sub through a character) empties this value only.
+                    if(size>0&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text,int(size),nullptr,0)==0)break;
                     out=std::string(text,size);
                 }
                 break;
@@ -134,13 +140,13 @@ public:
             }
         } catch(...) {disable("Invalid Lua callback result");}
         lua_pop(l,1);
-        if(Clock::now()>=deadline_){disable("Lua callback time budget exceeded");return empty;}
+        if(outOfTime())return empty;
         cacheFrame_[slot]=frame_;cache_[slot]=std::move(out);
         return cache_[slot];
     }
 
     bool spareBudget() const noexcept override {
-        return !disabled_&&remaining_>frameInstructions/2&&deadline_-Clock::now()>frameTime/2;
+        return !disabled_&&!late_&&remaining_>frameInstructions/2&&deadline_-Clock::now()>frameTime/2;
     }
 
     void endFrame() noexcept override {
@@ -752,11 +758,12 @@ return H
         luaL_error(l,"Lua instruction or time limit exceeded");
     }
     // Pops the error a callback left. An ordinary error ends only that call: a skin may compare a value that another
-    // callback sets later in the frame (Luxez-Flat's SCORE window). Limits stop the VM.
+    // callback sets later in the frame (Luxez-Flat's SCORE window). The instruction and memory limits stop the VM.
     void callbackFailed(std::size_t slot,int status,const char* fallback) noexcept {
         auto* l=lua_.get();
         const char* error=lua_type(l,-1)==LUA_TSTRING?lua_tostring(l,-1):fallback;
-        if(budgetExceeded_||status==LUA_ERRMEM)disable(error);
+        if(status==LUA_ERRMEM||(budgetExceeded_&&remaining_<=0))disable(error);
+        else if(budgetExceeded_)outOfTime();
         else if(!reportedErrors_[slot]){
             reportedErrors_[slot]=true;
             OutputDebugStringA("Beatoraja Lua callback error: ");
@@ -764,6 +771,18 @@ return H
             OutputDebugStringA("\n");
         }
         lua_pop(l,1);
+    }
+    // Whether the frame's time is over: its remaining callbacks give empty values and run again in the next frame.
+    bool outOfTime() noexcept {
+        if(late_)return true;
+        const auto now=Clock::now();
+        if(now<deadline_)return false;
+        late_=true;
+        ++lateFrames_;
+        lateTime_+=now-deadline_;
+        if(lateFrames_>=lateFrameLimit||(lateFrames_>1&&lateTime_>=lateTimeLimit))
+            disable("Lua time budget exceeded in consecutive frames");
+        return true;
     }
     void disable(const char* error) noexcept {
         disabled_=true;
@@ -1013,11 +1032,11 @@ return H
     void runCustomTimers() noexcept {
         auto* l=lua_.get();
         for(const auto& [id,callback]:customTimerFunctions_){
-            if(Clock::now()>=deadline_){disable("Lua custom timer time budget exceeded");return;}
+            if(outOfTime())return;
             lua_rawgeti(l,LUA_REGISTRYINDEX,refs_[std::size_t(callback)-1]);
             if(const int status=lua_pcall(l,0,1,0);status!=LUA_OK){
                 callbackFailed(std::size_t(callback)-1,status,"Lua custom timer failed");
-                if(disabled_)return;
+                if(disabled_||late_)return;
                 continue;
             }
             if(lua_isinteger(l,-1)){
@@ -1131,6 +1150,9 @@ private:
     Clock::time_point deadline_;
     int remaining_{};
     bool budgetExceeded_{},disabled_{};
+    bool late_{}; // this frame ran out of time
+    int lateFrames_{}; // late frames in a row
+    Clock::duration lateTime_{}; // how far those went past their time
     const SkinDataSnapshot* snapshot_{};
     double sceneSeconds_{},lastSceneSeconds_{};
     BeatorajaTimerAges ages_{-1,-1,-1};

@@ -59,7 +59,8 @@ public:
     virtual void beginFrame(const SkinDataSnapshot*,double sceneSeconds,const BeatorajaTimerAges&) noexcept=0;
     // The returned value is owned by this runtime and can change during the next frame.
     // An error gives an empty value for this frame and the callback runs again in the next one, as in beatoraja; only
-    // the frame's instruction, time or memory limit stops the skin's Lua for good.
+    // the frame's instruction limit, the memory limit or many late frames in a row stop the skin's Lua for good. A frame
+    // that runs out of time gives empty values for the rest of that frame.
     virtual const SkinValue& evaluate(int callback) noexcept=0;
     // More than half of the frame's budget is left, for work that may be skipped.
     virtual bool spareBudget() const noexcept=0;

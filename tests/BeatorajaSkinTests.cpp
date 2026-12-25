@@ -825,6 +825,34 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
             busyPackage.screens.at(ScreenKind::Play).elements.front().lua->value)),"Lua callback exceeds its frame budget");
         busyPackage.lua->endFrame();
 
+        // Broken text empties its own value; a late frame ends with that frame. Late frames in a row stop the Lua.
+        write(root / L"late-frame.luaskin", R"(
+            if not skin_config then return {type=0} end
+            local state=require("main_state")
+            return {text={{id="cut",value=function() return string.sub("\234\176\128\235\130\152",1,4) end},
+                          {id="fine",value=function() return "ok" end}},
+                    destination={{id="cut",dst={{w=100,h=20}}},{id="fine",dst={{w=100,h=20}}}}}
+        )");
+        const auto lateFrame=beatoraja::convert(root / L"late-frame.luaskin");
+        check(bool(lateFrame.loaded),"load late frame fixture");
+        {
+            auto& lua=*lateFrame.loaded.package->lua;
+            const auto& texts=lateFrame.loaded.package->screens.at(ScreenKind::Play).elements;
+            const auto frame=[&](bool late){
+                lua.beginFrame(&state.snapshot(),0,{-1,-1,-1});
+                if(late)Sleep(5);
+                const bool cut=std::holds_alternative<std::monostate>(lua.evaluate(texts[0].lua->value));
+                const bool fine=std::holds_alternative<std::string>(lua.evaluate(texts[1].lua->value));
+                lua.endFrame();
+                return std::pair{cut,fine};
+            };
+            const auto settled=[&]{for(int i=0;i<10;++i)if(frame(false)==std::pair{true,true})return true;return false;};
+            check(settled(),"broken text stopped the other callbacks");
+            check(frame(true)==std::pair{true,false}&&settled(),"one late frame stopped the skin's Lua");
+            for(int i=0;i<40;++i)frame(true);
+            check(!settled(),"a skin that is always late kept running");
+        }
+
         write(root / L"configured.json", R"({
             "type":0,
             "property":[{"name":"Panel","item":[{"name":"A","op":900},{"name":"B","op":901}]}],
