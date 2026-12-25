@@ -131,7 +131,8 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     // The learned lane offsets are shown, never edited.
     const auto laneOffsets=laneJudgeSummary();
     gRmlSettingsPage.setText("lane-judge-values",laneOffsets.empty()?settingsText("아직 학습된 레인별 보정값이 없습니다."):settingsUtf8(laneOffsets));
-    gRmlSettingsPage.setVisible("lane-judge-values",gLaneJudgeEnabled);
+    gRmlSettingsPage.setVisible("lane-judge-values",gLaneJudgeEnabled||!laneOffsets.empty());
+    gRmlSettingsPage.setEnabled("lane-judge-reset",!laneOffsets.empty()&&!gPlaying&&!gLoading&&!gShowingResult);
     gRmlSettingsPage.setEnabled("gpu-limit",snapshot.at(ID_COMPOSITION)!=0);
     gRmlSettingsPage.setEnabled("direct-composition",gCompositionEnabled);
     const bool reflexAvailable=latency::cachedReflexCapability().supported && gCompositionEnabled &&
@@ -253,7 +254,7 @@ bool showRmlSettingsPage() {
                         {"system-bgm-pick",RML_ACTION_PICK_BGM_FOLDER},{"system-bgm-clear",RML_ACTION_CLEAR_BGM_FOLDER}})
                     if(id==name){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return;}
                 if (id == "controller-settings") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_CONTROLLER_SETTINGS, 0); return; }
-                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"game-preview",1},{"settings-help",ID_HELP},{"show-welcome",ID_SHOW_WELCOME}})
+                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"lane-judge-reset",ID_LANE_JUDGE_RESET},{"game-preview",1},{"settings-help",ID_HELP},{"show-welcome",ID_SHOW_WELCOME}})
                     if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)

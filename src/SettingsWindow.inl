@@ -201,6 +201,15 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             runPlayToolAction(static_cast<int>(wParam - RML_ACTION_PLAY_TOOL));
             return 0;
         }
+        if (wParam == ID_LANE_JUDGE_RESET) {
+            // Not during a play: its own offsets would be written back.
+            if (gPlaying || gLoading || gShowingResult) { syncRmlSettingsState(L"곡 선택 화면에서 변경하세요."); return 0; }
+            gLaneJudgeOffsets = {};
+            gLaneJudge.reset();
+            saveDisplaySettings();
+            syncRmlSettingsState(L"레인별 보정값을 초기화했습니다.");
+            return 0;
+        }
         if (wParam == ID_SHOW_WELCOME) {
             if (gCapturingBindings) cancelKeyBindingCapture();
             hideSettingsPreviewOverlay();
