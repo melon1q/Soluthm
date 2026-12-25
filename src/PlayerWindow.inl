@@ -453,6 +453,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         break;
+    case WM_SYSCOMMAND:
+        // F10 or Alt alone would open the window menu, whose own loop stops the game until the next input.
+        // Alt+Space (lParam is the space) still opens it.
+        if ((wParam & 0xFFF0) == SC_KEYMENU && lParam == 0) return 0;
+        break;
     case WM_KEYUP:
     if (handleBrowseShortcut(message, wParam, lParam)) return 0;
         if (gCapturingBindings) {

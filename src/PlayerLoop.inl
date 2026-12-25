@@ -112,6 +112,14 @@ void advanceSetup(){
         if(step==3)openSkinSelectScreen();
     }
 }
+// Windows sends F10 as a system (menu) key. Without Alt it is one of the game's keys, so it becomes an ordinary one.
+// Shift+F10 stays the context menu key of text fields.
+void plainF10(MSG& message) {
+    if (message.wParam != VK_F10 || (message.lParam & (1LL << 29)) != 0) return;
+    if (!gPlaying && (GetKeyState(VK_SHIFT) & 0x8000)) return;
+    if (message.message == WM_SYSKEYDOWN) message.message = WM_KEYDOWN;
+    else if (message.message == WM_SYSKEYUP) message.message = WM_KEYUP;
+}
 int runPlayerLoop(bool welcomePending) {
     const auto endpointWatcher=AudioEngine::watchDefaultEndpoint();
     SelectFrameTimer clockTimer;
@@ -190,6 +198,7 @@ int runPlayerLoop(bool welcomePending) {
                 TranslateMessage(&message); DispatchMessageW(&message); continue;
             }
             if (handleInternetRankingShortcut(message)) continue;
+            plainF10(message);
             if(message.message==WM_KEYDOWN&&!gSettingsWindow){
                 if (replaying() && gPlaying && (message.wParam == VK_LEFT || message.wParam == VK_RIGHT ||
                     message.wParam == VK_HOME || message.wParam == VK_PRIOR || message.wParam == VK_NEXT)) {
