@@ -37,13 +37,19 @@ struct Analysis {
     MetricResult& operator[](Metric metric) { return metrics[static_cast<std::size_t>(metric)]; }
 };
 
-// What each note put into each metric, by its index in Chart::notes. Several metrics may count one note. For tests,
-// and for weighing a player's judgements by pattern later.
+// What each note put into each metric, by its index in Chart::notes, to weigh the judgements of a play by pattern.
+// Several metrics may count one note. PEAK has the notes of the densest moments, COMPLEX and STAMINA the load around
+// the note; SOF-LAN is about the scroll and has none.
 using NoteLoads = std::vector<std::array<float, metricCount>>;
 
 // Works in O(N log N) of the notes. Empty when the chart cannot be analysed: an unknown key mode, or notes with
 // times that are not numbers or lie over six hours apart. A chart without notes gives all zeros.
 std::optional<Analysis> analyze(const Chart& chart, NoteLoads* loads = nullptr);
+
+// The share of each metric's load that a play got: credit is 0 to 1 for every note of the analysed chart. Empty for a
+// metric without load.
+using PlayedRates = std::array<std::optional<double>, metricCount>;
+PlayedRates playedRates(const NoteLoads& loads, const std::vector<float>& credit);
 
 // 100 is the mode's reference; there is no upper limit. Only drawing clamps.
 double score(ChartMode mode, Metric metric, double raw);

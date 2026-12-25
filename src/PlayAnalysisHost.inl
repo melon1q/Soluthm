@@ -6,8 +6,11 @@
 // Included from Main.cpp after the chart windows, before the top menu bar.
 constexpr UINT WM_PLAY_ANALYSIS_LIST = WM_APP + 133, WM_PLAY_ANALYSIS_DETAIL = WM_APP + 134, WM_PATTERN_ANALYSIS = WM_APP + 135;
 
+// The chart a replay was judged on and what the play got of each note, for the pattern page.
+struct PlayedNotes { bms::Chart chart; std::vector<float> credit; };
 struct PlayAnalysisResult {
     std::shared_ptr<const bms::PlayAnalysis> data; // null when it could not be worked out
+    std::shared_ptr<const PlayedNotes> played;     // with data; the window hands it to the pattern worker
     double border{};                               // the gauge's clear border, 0 for one that fails when empty
     bms::ChartMode mode{bms::ChartMode::Unknown};
     const wchar_t* reason{};                       // why there is no data
@@ -111,14 +114,20 @@ PlayAnalysisResult analyzePlay(int index, const std::shared_ptr<const bms::Repla
         auto analysis = std::make_shared<bms::PlayAnalysis>();
         const PlayAnalysisState state(index, std::move(chart));
         const bool same = judgeReplaySilently(gCharts[static_cast<size_t>(index)], replay,
-            [&] { analysis->begin(duration, gGrooveGauge.value()); gPlayAnalysis = analysis.get(); },
+            [&] { analysis->begin(duration, gGrooveGauge.value(), gCharts[static_cast<size_t>(index)].notes.size()); gPlayAnalysis = analysis.get(); },
             [&](const bms::ReplayEvent& event) { analysis->gauge(event.playhead, gGrooveGauge.value()); });
         gPlayAnalysis = nullptr;
         out.border = gGrooveGauge.chartBorder();
-        if (same) { out.data = std::move(analysis); out.reason = nullptr; }
+        if (same) {
+            auto& judged = gCharts[static_cast<size_t>(index)]; // `state` puts the library's own back
+            auto credit = analysis->credit(judged);
+            out.played = std::make_shared<const PlayedNotes>(PlayedNotes{std::move(judged), std::move(credit)});
+            out.data = std::move(analysis);
+            out.reason = nullptr;
+        }
         else out.reason = L"리플레이가 저장된 결과를 재현하지 못해 상세 분석을 할 수 없습니다.";
     } catch (const std::exception&) {
-        out.data.reset();
+        out.data.reset(); out.played.reset();
     }
     return out;
 }
@@ -193,7 +202,8 @@ void scrollPlayAnalysis(HWND window, int to) { playAnalysisScroll() = to; syncPl
 bool patternPageShown();
 void showPatternPage(HWND window, bool shown);
 void clearPatternPage();
-void requestPatterns(const bms::history::Play& play, const std::wstring& title, int chart, std::shared_ptr<const bms::ReplayData> replay);
+void requestPatterns(const bms::history::Play& play, const std::wstring& title, int chart, std::shared_ptr<const bms::ReplayData> replay,
+    std::shared_ptr<const PlayedNotes> played);
 
 void filterPlayAnalysis() {
     auto& state = gPlayAnalysisWindow;
@@ -354,7 +364,6 @@ void setPlayAnalysisDetail(WPARAM request, PlayAnalysisDetail detail) {
     auto replay = detail.replay ? bms::parseReplay(*detail.replay) : std::nullopt;
     const auto kept = replay ? std::make_shared<const bms::ReplayData>(std::move(*replay)) : nullptr;
     const int index = playAnalysisChart(play.chart);
-    requestPatterns(play, title.empty() ? chartUiText(L"(라이브러리에 없는 채보)") : title, index, kept); // on its worker, whatever becomes of the replay
     UpdateWindow(gChartWindow); // "working" is on screen before the window thread is busy
     if (!kept) state.result.reason = L"저장된 리플레이가 없어 요약만 표시합니다.";
     else if (index < 0) state.result.reason = L"라이브러리에서 채보를 찾을 수 없어 요약만 표시합니다.";
@@ -362,6 +371,8 @@ void setPlayAnalysisDetail(WPARAM request, PlayAnalysisDetail detail) {
         state.replay = kept;
         state.result = analyzePlay(index, state.replay, play.rule);
     }
+    // On its worker, whatever became of the replay.
+    requestPatterns(play, title.empty() ? chartUiText(L"(라이브러리에 없는 채보)") : title, index, kept, std::move(state.result.played));
     state.working = false;
     syncPlayAnalysisScroll(gChartWindow);
 }

@@ -86,10 +86,13 @@ class Engine {
         return std::min(slots_ - 1, static_cast<std::size_t>(std::max(0.0, (time - start_ + 1e-6) / T.slot)));
     }
     void add(std::size_t channel, double time, double weight) { sums_[channel][slotOf(time)] += static_cast<float>(weight); }
+    void give(Metric metric, const Hit& hit, double weight) {
+        if (loads_) (*loads_)[static_cast<std::size_t>(hit.index)][static_cast<std::size_t>(metric)] += static_cast<float>(weight);
+    }
     void add(Metric metric, const Hit& hit, double weight, double interval = 0, int length = 0) {
         const auto at = static_cast<std::size_t>(metric);
         add(at, hit.time, weight);
-        if (loads_) (*loads_)[static_cast<std::size_t>(hit.index)][at] += static_cast<float>(weight);
+        give(metric, hit, weight);
         auto& result = out_[metric];
         ++result.count;
         result.chain = std::max(result.chain, length);
@@ -210,7 +213,10 @@ class Engine {
                 const auto side = lanes_.sideOf(hit.lane);
                 const int heldBeside = std::popcount(held & side & lanes_.keys & ~bit(hit.lane));
                 if (hit.end > hit.time) add(Metric::LongNote, hit, T.holdBase);
-                if (hit.release) add(static_cast<std::size_t>(Metric::LongNote), std::min(hit.end, start_ + out_.seconds), T.holdRelease);
+                if (hit.release) {
+                    add(static_cast<std::size_t>(Metric::LongNote), std::min(hit.end, start_ + out_.seconds), T.holdRelease);
+                    give(Metric::LongNote, hit, T.holdRelease);
+                }
                 if (lanes_.table & bit(hit.lane)) {
                     // Keys pressed together with it or just before or after, on its own side.
                     int near = 0;
@@ -227,7 +233,7 @@ class Engine {
                     if (chordLoad > 0) { // shared by its keys, so that the row adds up to the load of the chord
                         const double share = chordLoad / keyCount;
                         add(static_cast<std::size_t>(Metric::Chord), now, share);
-                        if (loads_) (*loads_)[static_cast<std::size_t>(hit.index)][static_cast<std::size_t>(Metric::Chord)] += static_cast<float>(share);
+                        give(Metric::Chord, hit, share);
                     }
                     bool explained = false;
                     const auto& own = sides[lanes_.hand(hit.lane)];
@@ -238,8 +244,11 @@ class Engine {
                         explained = true;
                     } else {
                         l.repeats = 0;
-                        if (dt <= T.jackInterposedMax)
-                            add(static_cast<std::size_t>(Metric::Jack), now, T.jackInterposed * speed(dt, T.jackInterval, T.jackSpeed) * T.chainBase);
+                        if (dt <= T.jackInterposedMax) {
+                            const double load = T.jackInterposed * speed(dt, T.jackInterval, T.jackSpeed) * T.chainBase;
+                            add(static_cast<std::size_t>(Metric::Jack), now, load);
+                            give(Metric::Jack, hit, load);
+                        }
                     }
                     const auto companions = l.since & side & lanes_.keys & ~bit(hit.lane);
                     if (dt <= T.anchorMax && companions) {
@@ -263,7 +272,10 @@ class Engine {
                     }
                     if (r && gap <= T.delayMax && before & lanes_.keys & ~bit(hit.lane)) add(Metric::Delay, hit, std::min(1.0, gap / T.delayFull), gap);
                     if (heldBeside) add(Metric::LongNote, hit, T.holdOverlap * std::min(heldBeside, 3));
-                    if (held & side & lanes_.table) add(static_cast<std::size_t>(Metric::Scratch), now, T.scratchHeldKey);
+                    if (held & side & lanes_.table) {
+                        add(static_cast<std::size_t>(Metric::Scratch), now, T.scratchHeldKey);
+                        give(Metric::Scratch, hit, T.scratchHeldKey);
+                    }
                     if (!explained) add(Free, now, 1);
                     l.step = own.step;
                     l.up = move.up; l.down = move.down; l.stair = move.stair; l.trill = move.trill;
@@ -339,6 +351,11 @@ class Engine {
             for (const auto& [count, time] : counts) {
                 out_.densityHigh[w] = count;
                 if ((above += time) >= (1 - T.peakPercentile) * total) break;
+            }
+            if (loads_) for (std::size_t i = 0, to = 0, done = 0; i < hits_.size(); ++i) { // the notes of those windows
+                while (to < hits_.size() && hits_[to].time < hits_[i].time + windows[w] - 1e-6) ++to;
+                if (static_cast<double>(to - i) / windows[w] < out_.densityHigh[w]) continue;
+                for (done = std::max(done, i); done < to; ++done) give(Metric::Peak, hits_[done], shares[w]);
             }
             raw += shares[w] * (T.peakMaximum * out_.densityMaximum[w] + (1 - T.peakMaximum) * out_.densityHigh[w]);
         }
@@ -424,6 +441,11 @@ public:
         rates[static_cast<std::size_t>(Metric::Peak)] = notes;
         rates[static_cast<std::size_t>(Metric::Stamina)] = rate(sums_[static_cast<std::size_t>(Metric::Notes)], T.staminaWindow);
         complexity(rates, rates[static_cast<std::size_t>(Metric::Complex)]);
+        if (loads_) for (const auto& hit : hits_) {
+            const auto at = slotOf(hit.time);
+            if (notes[at] > 0) give(Metric::Complex, hit, rates[static_cast<std::size_t>(Metric::Complex)][at] / notes[at]);
+            give(Metric::Stamina, hit, rates[static_cast<std::size_t>(Metric::Stamina)][at]);
+        }
         for (std::size_t m = 0; m < metricCount; ++m) {
             auto& result = out_.metrics[m];
             if (static_cast<Metric>(m) != Metric::SofLan) measure(result, rates[m], notes);
@@ -444,6 +466,17 @@ public:
 };
 
 } // namespace
+
+PlayedRates playedRates(const NoteLoads& loads, const std::vector<float>& credit) {
+    std::array<double, metricCount> all{}, got{};
+    for (std::size_t i = 0; i < loads.size(); ++i) for (std::size_t m = 0; m < metricCount; ++m) {
+        all[m] += loads[i][m];
+        if (i < credit.size()) got[m] += static_cast<double>(loads[i][m]) * credit[i];
+    }
+    PlayedRates out;
+    for (std::size_t m = 0; m < metricCount; ++m) if (all[m] > 0) out[m] = got[m] / all[m];
+    return out;
+}
 
 std::optional<Analysis> analyze(const Chart& chart, NoteLoads* loads) { return Engine(chart, loads).run(); }
 

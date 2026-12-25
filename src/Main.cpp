@@ -2447,6 +2447,7 @@ void resolveHold(size_t lane,HoldResult result) {
     lr2JudgeLane(lane);
     const auto& notes=gCharts[gActiveChartIndex].notes;const auto index=gHolds[lane].noteIndex();
     if(index>=notes.size())return;const auto& note=notes[index];
+    if(gPlayAnalysis)gPlayAnalysis->aim(index);
     const double judgeT=laneJudgePlayhead(static_cast<int>(lane));
     [[maybe_unused]] const bool beforeTail=judgeT<note.timeSeconds+note.lengthSeconds;
     if(result!=HoldResult::PGreat && note.longNote())gLingeringLongNotes.push_back(index);

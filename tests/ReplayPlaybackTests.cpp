@@ -276,6 +276,15 @@ void analyzeReplay(const std::filesystem::path& path,const std::shared_ptr<const
     require(result.data->gaugePoints().back().value==played.gauge,name+": the analysed gauge ends elsewhere");
     require(result.data->gaugePoints().size()<=std::size_t(bms::PlayAnalysis::gaugeSlots)+1&&result.data->timing().count>0&&
         result.data->fast()+result.data->slow()<=result.data->timing().count,name+": analysis samples");
+    // Every judgement went to a note: together they are the lanes' judgements, and a note got no more than it has.
+    require(result.played&&result.played->credit.size()==result.played->chart.notes.size(),name+": no credit by note");
+    double credited=0,judged=0;
+    for(std::size_t i=0;i<result.played->credit.size();++i){
+        const auto& note=result.played->chart.notes[i];
+        credited+=result.played->credit[i]*(note.longNote()&&note.mode!=bms::LongNoteMode::LN?2:1);
+    }
+    for(std::size_t i=0;i<units.size();++i)judged+=units[i]/2.0*bms::judgementWeights[i]/100;
+    require(std::abs(credited-judged)<1e-3,name+": the notes do not add up to the play: "+std::to_string(credited)+" against "+std::to_string(judged));
     const auto bars=result.data->histogram();
     require(std::accumulate(bars.begin(),bars.end(),0)==std::accumulate(result.data->timing().fine.begin(),result.data->timing().fine.end(),0),name+": histogram");
     require(gActiveChartIndex==-1&&gAutoplay&&gPlayAutoScratch&&gPractice.enabled&&gPracticeStandby&&!gPlaying&&!gReplay&&!gGhostPass&&!gPlayAnalysis&&
@@ -291,13 +300,16 @@ void analyzeReplay(const std::filesystem::path& path,const std::shared_ptr<const
         bms::pattern::Cache cache;
         require(cache.open(file),name+": no pattern cache");
         PatternJob job{1,replay->chartKey,path,file,replay,L""};
+        job.played=result.played;
         const auto waiting=[]{return false;};
         const auto fresh=analyzePatterns(job,cache,waiting);
         require(fresh.original&&fresh.arranged&&!fresh.reason&&fresh.arranged->notes>0,name+": the patterns were not analysed");
+        require(fresh.played&&(*fresh.played)[0]&&std::abs(*(*fresh.played)[0]-std::accumulate(result.played->credit.begin(),result.played->credit.end(),0.0)/
+            static_cast<double>(result.played->credit.size()))<1e-6,name+": NOTES of the play is not its accuracy by note");
         require(cache.rows()==2,name+": the original and the arrangement are not kept apart");
-        job.path.clear();
+        job.path.clear();job.played.reset(); // nor a result without the notes
         const auto kept=analyzePatterns(job,cache,waiting);
-        require(kept.original&&kept.arranged&&bms::pattern::pack(*kept.original)==bms::pattern::pack(*fresh.original)&&
+        require(kept.original&&kept.arranged&&!kept.played&&bms::pattern::pack(*kept.original)==bms::pattern::pack(*fresh.original)&&
             bms::pattern::pack(*kept.arranged)==bms::pattern::pack(*fresh.arranged),name+": the cache gave other patterns");
         job.key+=L"0";
         require(!analyzePatterns(job,cache,waiting).original,name+": patterns of a chart that is not there");

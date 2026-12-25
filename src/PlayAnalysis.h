@@ -13,10 +13,13 @@
 
 namespace bms {
 
-// The accuracy weights of ResultScore: PGREAT 100, GREAT 80, GOOD 50. Notes never reached count as nothing.
+// The accuracy weights of ResultScore, PGREAT to POOR. Notes never reached count as nothing.
+inline constexpr std::array<int, 5> judgementWeights{100, 80, 50, 0, 0};
 template <class Counts>
 double judgementAccuracy(const Counts& counts, long long notes) {
-    return notes > 0 ? (100.0 * counts[0] + 80.0 * counts[1] + 50.0 * counts[2]) / static_cast<double>(notes) : 0.0;
+    double sum = 0;
+    for (std::size_t i = 0; i < 3; ++i) sum += static_cast<double>(judgementWeights[i]) * counts[i];
+    return notes > 0 ? sum / static_cast<double>(notes) : 0.0;
 }
 
 class PlayAnalysis {
@@ -38,12 +41,15 @@ public:
     struct GaugePoint { double time{}, value{}; }; // the gauge from this time on
     struct Trend { int count{}; double sumMs{}; double mean() const { return count ? sumMs / count : 0; } };
 
-    void begin(double duration, double gauge) {
+    void begin(double duration, double gauge, std::size_t notes = 0) {
         *this = {};
+        earned_.assign(notes, 0);
         duration_ = std::isfinite(duration) && duration > 0 ? duration : 1;
         gauge_.push_back({0, gauge});
     }
+    void aim(std::size_t note) { note_ = note; } // the note, by its index in the chart, that is judged next
     void judge(int lane, int grade, int units) {
+        if (note_ < earned_.size() && grade >= 0 && grade < 5 && units > 0) earned_[note_] += judgementWeights[static_cast<std::size_t>(grade)] * units;
         if (valid(lane) && grade >= 0 && grade < 5 && units > 0) lanes_[static_cast<std::size_t>(lane)].units[static_cast<std::size_t>(grade)] += units;
     }
     void emptyPoor() { ++emptyPoors_; }
@@ -78,6 +84,15 @@ public:
         const auto next = std::upper_bound(gauge_.begin(), gauge_.end(), seconds, [](double t, const GaugePoint& p) { return t < p.time; });
         return gauge_.empty() ? 0 : next == gauge_.begin() ? next->value : std::prev(next)->value;
     }
+    // What the play got of each note, 0 to 1. The tail of a CN or HCN is judged too and is half of its note.
+    std::vector<float> credit(const Chart& chart) const {
+        std::vector<float> out(chart.notes.size());
+        for (std::size_t i = 0; i < std::min(out.size(), earned_.size()); ++i) {
+            const bool charge = chart.notes[i].longNote() && chart.notes[i].mode != LongNoteMode::LN;
+            out[i] = std::min(1.0f, static_cast<float>(earned_[i]) / (charge ? 400.0f : 200.0f));
+        }
+        return out;
+    }
     int emptyPoors() const { return emptyPoors_; }
     int fast() const { int n = 0; for (const auto& l : lanes_) n += l.fast; return n; }
     int slow() const { int n = 0; for (const auto& l : lanes_) n += l.slow; return n; }
@@ -101,6 +116,8 @@ private:
     std::array<Lane, maxLanes> lanes_{};
     std::array<Trend, trendSlots> trend_{};
     std::vector<GaugePoint> gauge_;
+    std::vector<int> earned_; // by note, two units of up to 100 for each judgement
+    std::size_t note_{};
     TimingStats timing_;
     int emptyPoors_{};
 };

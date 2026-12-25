@@ -238,6 +238,28 @@ void invariantTests() {
     double notes = 0;
     for (const auto& load : loads) notes += load[0];
     require(loads.size() == chart.notes.size() && notes == again.notes, "note loads do not match the notes");
+    require(pack(again) == pack(run(chart)), "asking for the loads changed the analysis");
+    // A play that hits everything gets all of the load, half of each note half of it, and none of it nothing.
+    for (const float credit : {1.0f, 0.5f, 0.0f}) {
+        const auto rates = playedRates(loads, std::vector<float>(chart.notes.size(), credit));
+        for (std::size_t m = 0; m < metricCount; ++m) {
+            const auto metric = static_cast<Metric>(m);
+            require(metric == Metric::SofLan || rates[m].has_value() == (again[metric].raw > 0), narrow(metric) + ": load and raw value disagree");
+            require(!rates[m] || close(*rates[m], credit, 1e-5), narrow(metric) + ": rate of an even play");
+        }
+    }
+    // Only the pattern whose notes are missed loses: jacks on one half, stairs on the other.
+    {
+        Maker two;
+        for (int i = 0; i < 60; ++i) two.note(i * 0.15, 4).note(20 + i * 0.1, 1 + i % 7);
+        std::sort(two.chart.notes.begin(), two.chart.notes.end(), [](const auto& a, const auto& b) { return a.timeSeconds < b.timeSeconds; });
+        std::vector<float> credit;
+        for (const auto& note : two.chart.notes) credit.push_back(note.timeSeconds < 15 ? 0.0f : 1.0f);
+        run(two.chart, &loads);
+        const auto rates = playedRates(loads, credit);
+        const auto rate = [&](Metric m) { return rates[static_cast<std::size_t>(m)].value_or(-1); };
+        require(rate(Metric::Jack) == 0 && rate(Metric::Stair) == 1 && close(rate(Metric::Notes), 0.5), "misses are not credited to their pattern");
+    }
 }
 
 void write(const fs::path& file, const std::string& text) { std::ofstream(file, std::ios::binary) << text; }

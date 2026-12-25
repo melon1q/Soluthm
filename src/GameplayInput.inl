@@ -56,6 +56,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if (gLr2PlayScene || lr2SlotActive(gLr2ResultFile)) ++(early ? gLr2Play.fastCount : gLr2Play.slowCount);
 #endif
+        if (gPlayAnalysis) gPlayAnalysis->aim(index);
         showTimingJudgement(TimingJudgement::Bad, 2);
         if (gPlaying && !gAccuracyRestartPending) scoreMissedChargeTail(notes[index]); // its hold never starts
         if (!gPlaying || gAccuracyRestartPending || gFailureEndingStarted) return;
@@ -81,6 +82,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         if (note.longNote()) {
             gHolds[static_cast<size_t>(lane)].start(static_cast<size_t>(nearest),note.timeSeconds+note.lengthSeconds,judgeT,note.mode,grade,bms::isScratchLane(chart,lane)?direction:0);
         }
+        if (gPlayAnalysis) gPlayAnalysis->aim(static_cast<size_t>(nearest));
         if (!deferLn) showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         // Auto-adjust learns from the raw offset (before the judge offset) so the correction cannot feed back into itself.
         if (!automatic && !replaying() && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good)) {

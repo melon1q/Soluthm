@@ -18,7 +18,7 @@
 | 플레이 이력 | ❌ | ✅ | `src/PlayHistory.h`, `src/HistoryHost.inl`. TODAY UPDATED·RECENT PLAYS 폴더, 채보별 플레이 기록 창, Ctrl+Shift+1~9로 최근 플레이의 리플레이 재생. 2026-12-23 추가: 상단 메뉴 `플레이 → 플레이 기록 분석`(`src/PlayAnalysisHost.inl`, [설명](PlayAnalysis.md)). Release 빌드와 관련 테스트 확인, 창은 실기 확인 안 함 |
 | 점수 변화 그래프 | ❌ | ❔ | |
 | 타이밍 통계 | ❌ | 🟡 | 결과에 평균·편차·히스토그램·치우친 레인 표시(`src/TimingStats.h`). 키별 FAST/SLOW 전체 표는 플레이 기록 분석 창에 있다(2026-12-23) |
-| 채보 패턴 레이더 | ❌ | 🟡 | 2026-12-25 추가: 플레이 기록 분석 창의 `패턴 분석` 탭(`src/PatternAnalysis.cpp`, `src/PatternAnalysisHost.inl`, [설명](PatternAnalysis.md)). Release 빌드와 관련 테스트 확인, 창 조작은 실기 확인 안 함. 7키 외의 기준값은 추정이고, 플레이어 처리 능력 레이더는 없다 |
+| 채보 패턴 레이더 | ❌ | 🟡 | 2026-12-25 추가: 플레이 기록 분석 창의 `패턴 분석` 탭(`src/PatternAnalysis.cpp`, `src/PatternAnalysisHost.inl`, [설명](PatternAnalysis.md)). Release 빌드와 관련 테스트 확인, 창 조작은 실기 확인 안 함. 7키 외의 기준값은 추정이고, 이 플레이의 패턴별 결과를 겹쳐 볼 수 있으나 여러 플레이를 모은 실력 레이더는 없다 |
 | 리플레이 탐색 | 🟡 | ✅ | 5초·30초·마디 이동, Home(`src/PlayerLoop.inl`, `src/PlaybackFrame.inl`) |
 | 리플레이 자동 저장 조건 | 🟡 | ✅ | 슬롯 1~4별 조건([PlayOptions](PlayOptions.md)) |
 | 로컬 코스 생성·편집 | ❌ | ✅ | 10개, 코스당 32곡(`src/PlayEditorHost.inl`). beatoraja `course/*.json`·`.lr2crs` 가져오기는 없음 |

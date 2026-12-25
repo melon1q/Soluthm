@@ -1,5 +1,5 @@
 // The pattern page of the play history analysis: a radar of what the chart asks for (PatternAnalysis.h), as its
-// author wrote it, as this play's lane options arranged it, and against another chart. A worker of its own reads the
+// author wrote it, as this play's lane options arranged it, what the play got of that, and against another chart. A worker of its own reads the
 // cache, parses and analyses; the window thread only draws. It needs no replay and no reproduced result, and a chart
 // file that is gone only costs the page what the cache does not hold.
 // Included from PlayAnalysisHost.inl after its drawing helpers.
@@ -10,9 +10,11 @@ struct PatternJob {
     std::filesystem::path path, cache;               // no path when the library has no such file
     std::shared_ptr<const bms::ReplayData> replay;   // for this play's arrangement; may be null
     std::wstring rule;
+    std::shared_ptr<const PlayedNotes> played;       // when the replay reproduced its result
 };
 struct PatternResult {
     std::shared_ptr<const bms::pattern::Analysis> original, arranged;
+    std::optional<bms::pattern::PlayedRates> played; // of the arranged chart's load, by metric
     const wchar_t* reason{}; // why there is no original
 };
 
@@ -45,6 +47,16 @@ template <class Stale> PatternResult analyzePatterns(const PatternJob& job, cons
     out.reason = nullptr;
     if (!job.replay || job.replay->chartKey != job.key || stale()) return out;
     out.arranged = find(job.replay->layout);
+    if (job.played) { // the loads of the notes are not kept, so this chart is always analysed
+        NoteLoads loads;
+        if (auto result = analyze(job.played->chart, &loads)) {
+            out.played = playedRates(loads, job.played->credit);
+            if (!out.arranged) {
+                if (keep) cache.save({job.key, job.replay->layout}, *result);
+                out.arranged = std::make_shared<const Analysis>(std::move(*result));
+            }
+        }
+    }
     if (!out.arranged && !job.path.empty()) try {
         const auto chart = chartOfReplay(job.path, *job.replay, job.rule);
         if (recordChartId(chart.path, chart.md5, chart.sha256).key == job.key && bms::replayLayoutFingerprint(chart) == job.replay->layout)
@@ -119,10 +131,11 @@ struct PatternPage {
     std::optional<Pinned> pinned;  // the chart to compare with; it stays while the window is open
     bms::pattern::Metric selected{bms::pattern::Metric::Notes};
     // Where the last drawing put what can be clicked.
-    RECT pin{}, unpin{};
+    RECT pin{}, unpin{}, toggle{};
     std::array<RECT, bms::pattern::metricCount> rows{}, labels{};
 };
 PatternPage gPatternPage;
+bool gShowPlayedPatterns = true; // the button beside this play's outline; it stays when the window closes
 WPARAM gPatternRequest{};
 
 void clearPatternPage() { // back on the list, or before another play
@@ -131,10 +144,11 @@ void clearPatternPage() { // back on the list, or before another play
     page.request = 0;
     page.result = {};
     page.key.clear(); page.title.clear();
-    page.pin = page.unpin = {}; page.rows = {}; page.labels = {};
+    page.pin = page.unpin = page.toggle = {}; page.rows = {}; page.labels = {};
     gPatternWorker.forget();
 }
-void requestPatterns(const bms::history::Play& play, const std::wstring& title, int chart, std::shared_ptr<const bms::ReplayData> replay) {
+void requestPatterns(const bms::history::Play& play, const std::wstring& title, int chart, std::shared_ptr<const bms::ReplayData> replay,
+    std::shared_ptr<const PlayedNotes> played) {
     auto& page = gPatternPage;
     if (!++gPatternRequest) ++gPatternRequest;
     page.request = gPatternRequest;
@@ -142,7 +156,7 @@ void requestPatterns(const bms::history::Play& play, const std::wstring& title, 
     page.key = play.chart;
     page.title = title;
     gPatternWorker.post({page.request, play.chart, chart >= 0 ? gCharts[static_cast<size_t>(chart)].path : std::filesystem::path{},
-        gSettingsFile.empty() ? std::filesystem::path{} : gSettingsFile.parent_path() / L"pattern-cache.sqlite", std::move(replay), play.rule}, gWindow);
+        gSettingsFile.empty() ? std::filesystem::path{} : gSettingsFile.parent_path() / L"pattern-cache.sqlite", std::move(replay), play.rule, std::move(played)}, gWindow);
 }
 void setPatternResult(WPARAM request, PatternResult result) {
     auto& page = gPatternPage;
@@ -153,22 +167,26 @@ void setPatternResult(WPARAM request, PatternResult result) {
 }
 
 // ---- Radar ----
-// One outline on the radar. A new kind of outline, such as a player's skill by pattern, is one more of these with the
-// same scale: 100 is the reference. An axis without a value leaves a gap.
+// One outline on the radar. A new kind of outline, such as a player's skill over many plays, is one more of these with
+// the same scale: 100 is the reference. An axis without a value leaves a gap.
 struct RadarSeries {
     std::wstring name;
     COLORREF color{};
     Gdiplus::DashStyle dash{Gdiplus::DashStyleSolid};
-    bool filled{};
+    bool filled{}, square{}; // square marks tell this play apart without its colour
     std::array<std::optional<double>, 8> values;
 };
 constexpr double radarLimit = 200;
+// This play's outline: a magenta far from the chart's blue, also for the colour blind. Checked with the three others.
+COLORREF playedPatternColor() { return gLightUi ? RGB(194, 50, 138) : RGB(201, 63, 146); }
 
-void paintRadarMark(HDC dc, int x, int y, COLORREF color, int size) { playAnalysisBox(dc, {x - size, y - size, x + size, y + size}, color, size); }
+void paintRadarMark(HDC dc, int x, int y, COLORREF color, int size, bool square) { playAnalysisBox(dc, {x - size, y - size, x + size, y + size}, color, square ? 0 : size); }
 
 // Draws into `rect` and returns where each axis is labelled.
 std::array<RECT, 8> paintRadar(HDC dc, const RECT& rect, const std::array<std::wstring, 8>& names, const std::vector<RadarSeries>& series, int emphasized) {
-    const int labelWidth = ui(112), labelHeight = ui(40), centerX = (rect.left + rect.right) / 2, centerY = (rect.top + rect.bottom) / 2;
+    // The figures stand side by side under the name, four of them in two lines.
+    const int perLine = series.size() > 3 ? 2 : 3, figureLine = ui(20), labelWidth = ui(112);
+    const int labelHeight = figureLine * (series.size() > 3 ? 3 : 2), centerX = (rect.left + rect.right) / 2, centerY = (rect.top + rect.bottom) / 2;
     const int radius = std::max(ui(40), std::min((static_cast<int>(rect.right - rect.left)) / 2 - labelWidth, static_cast<int>(rect.bottom - rect.top) / 2 - labelHeight - ui(4)));
     const auto at = [&](size_t axis, double value) {
         const double angle = -std::numbers::pi / 2 + axis * std::numbers::pi / 4, length = radius * std::clamp(value, 0.0, radarLimit) / radarLimit;
@@ -196,7 +214,7 @@ std::array<RECT, 8> paintRadar(HDC dc, const RECT& rect, const std::array<std::w
         }
     }
     for (const auto& one : series) for (size_t i = 0; i < 8; ++i)
-        if (one.values[i]) { const auto point = at(i, *one.values[i]); paintRadarMark(dc, static_cast<int>(point.X), static_cast<int>(point.Y), one.color, ui(3)); }
+        if (one.values[i]) { const auto point = at(i, *one.values[i]); paintRadarMark(dc, static_cast<int>(point.X), static_cast<int>(point.Y), one.color, ui(3), one.square); }
     SelectObject(dc, gSmallFont);
     for (const int ring : {100, 200}) {
         const auto point = at(0, ring);
@@ -210,14 +228,15 @@ std::array<RECT, 8> paintRadar(HDC dc, const RECT& rect, const std::array<std::w
         const int top = i == 0 ? y - labelHeight - ui(4) : i == 4 ? y + ui(4) : y - labelHeight / 2;
         labels[i] = {left, top, left + labelWidth, top + labelHeight};
         const UINT align = side == 0 ? DT_CENTER : side > 0 ? DT_LEFT : DT_RIGHT;
-        playAnalysisText(dc, {left, top, left + labelWidth, top + labelHeight / 2}, names[i], static_cast<int>(i) == emphasized ? uiForeground() : uiMuted(), align);
+        playAnalysisText(dc, {left, top, left + labelWidth, top + figureLine}, names[i], static_cast<int>(i) == emphasized ? uiForeground() : uiMuted(), align);
         // The real figure of every outline, in the order of the legend, however far outside the radar it is.
-        const int slot = ui(36), total = slot * static_cast<int>(series.size());
-        int from = side == 0 ? x - total / 2 : side > 0 ? left : left + labelWidth - total;
-        for (const auto& one : series) {
-            fillRect(dc, {from, top + labelHeight / 2 + ui(8), from + ui(4), top + labelHeight / 2 + ui(12)}, one.color);
-            playAnalysisText(dc, {from + ui(6), top + labelHeight / 2, from + slot, top + labelHeight}, one.values[i] ? number(*one.values[i], 0) : L"-", uiForeground());
-            from += slot;
+        const int slot = ui(36), total = slot * std::min(perLine, static_cast<int>(series.size()));
+        const int first = side == 0 ? x - total / 2 : side > 0 ? left : left + labelWidth - total;
+        for (int n = 0; n < static_cast<int>(series.size()); ++n) {
+            const auto& one = series[static_cast<size_t>(n)];
+            const int from = first + n % perLine * slot, line = top + (1 + n / perLine) * figureLine;
+            fillRect(dc, {from, line + ui(8), from + ui(4), line + ui(12)}, one.color);
+            playAnalysisText(dc, {from + ui(6), line, from + slot, line + figureLine}, one.values[i] ? number(*one.values[i], 0) : L"-", uiForeground());
         }
     }
     return labels;
@@ -255,7 +274,8 @@ std::wstring patternRawText(const bms::pattern::Analysis& analysis, bms::pattern
 }
 
 // The basis of one score: the measured value, the reference and how one becomes the other, then where it comes from.
-void paintPatternBasis(HDC dc, const RECT& rect, const bms::pattern::Analysis& analysis, bms::pattern::Metric metric) {
+// `played` is the line for this play's own figure, empty for none.
+void paintPatternBasis(HDC dc, const RECT& rect, const bms::pattern::Analysis& analysis, bms::pattern::Metric metric, const std::wstring& played) {
     using bms::pattern::Metric;
     const auto& m = analysis[metric];
     const auto at = static_cast<size_t>(metric);
@@ -276,7 +296,13 @@ void paintPatternBasis(HDC dc, const RECT& rect, const bms::pattern::Analysis& a
     const double power = bms::pattern::curve[at];
     playAnalysisText(dc, {rect.left + ui(56), y, rect.right, y + line}, L"100 × (" + number(m.raw, 2) + L" ÷ " + number(bms::pattern::profileOf(analysis.mode).reference[at], 2) + L")" +
         (power == 1 ? L"" : L"^" + number(power, 1)) + L" = " + number(bms::pattern::score(analysis, metric), 1), uiForeground());
-    y += line + ui(6);
+    y += line;
+    if (!played.empty()) {
+        playAnalysisText(dc, {rect.left, y, rect.left + ui(56), y + line}, chartUiText(L"플레이"), uiMuted());
+        playAnalysisText(dc, {rect.left + ui(56), y, rect.right, y + line}, played, uiForeground());
+        y += line;
+    }
+    y += ui(6);
     const auto pair = [&](const std::wstring& a, const std::wstring& av, const std::wstring& b, const std::wstring& bv) {
         for (const auto& [left, name, value] : {std::tuple{static_cast<int>(rect.left), a, av}, std::tuple{middle + ui(6), b, bv}}) {
             const int right = left == rect.left ? middle - ui(6) : static_cast<int>(rect.right);
@@ -323,10 +349,10 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
     auto& page = gPatternPage;
     const int left = margin, right = body.right - margin, line = ui(24);
     int y = top + ui(12);
-    page.pin = page.unpin = {}; page.rows = {}; page.labels = {};
+    page.pin = page.unpin = page.toggle = {}; page.rows = {}; page.labels = {};
     const auto* original = page.result.original.get();
     if (!original) {
-        playAnalysisText(dc, {left, y, right, y + ui(80)}, chartUiText(page.working ? L"패턴 분석 중…" : page.result.reason ? page.result.reason : L"-"), uiMuted(), DT_CENTER);
+        playAnalysisText(dc, {left, y, right, y + ui(80)}, chartUiText(page.working || gPlayAnalysisWindow.working ? L"패턴 분석 중…" : page.result.reason ? page.result.reason : L"-"), uiMuted(), DT_CENTER);
         return y + ui(92);
     }
     const auto mode = original->mode;
@@ -335,27 +361,42 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
     // MIRROR, or no option at all: a second outline would lie under the first.
     const bool same = arranged && std::equal(original->metrics.begin(), original->metrics.end(), arranged->metrics.begin(),
         [](const auto& a, const auto& b) { return std::abs(a.raw - b.raw) <= 1e-3 * std::max(1.0, a.raw); });
+    // What this play got: the score of the chart it was played on, times the share of the load it hit.
+    const auto* playedOn = page.result.played ? page.result.arranged.get() : nullptr;
+    const auto playedScore = [&](Metric m) -> std::optional<double> {
+        const double chart = score(*playedOn, m);
+        const auto& rate = (*page.result.played)[static_cast<size_t>(m)];
+        return rate ? std::optional(chart * *rate) : m != Metric::SofLan && chart <= 0 ? std::optional(0.0) : std::nullopt;
+    };
+    const bool showPlayed = playedOn && gShowPlayedPatterns;
     if (same) arranged = nullptr;
     const auto* other = page.pinned && page.pinned->key != page.key ? page.pinned->analysis.get() : nullptr;
 
-    struct Shown { const Analysis* analysis; RadarSeries radar; };
-    std::vector<Shown> all;
-    const auto push = [&](const Analysis* analysis, std::wstring name, size_t color, Gdiplus::DashStyle dash) {
-        if (!analysis) return;
-        RadarSeries radar{std::move(name), playAnalysisColor(color), dash, all.empty(), {}};
-        const auto theirs = axes(analysis->mode);
-        for (size_t i = 0; i < shown.size(); ++i) if (theirs[i] == shown[i]) radar.values[i] = score(*analysis, shown[i]);
-        all.push_back({analysis, std::move(radar)});
+    struct Shown {
+        const wchar_t* head; // its column in the table
+        bms::ChartMode mode;
+        std::function<std::optional<double>(Metric)> value;
+        RadarSeries radar;
     };
-    push(original, chartUiText(L"채보 원본"), 0, Gdiplus::DashStyleSolid);
-    push(arranged, chartUiText(L"이 플레이의 배치"), 1, Gdiplus::DashStyleDash);
-    push(other, chartUiText(L"비교") + L": " + (other ? page.pinned->title : L""), 2, Gdiplus::DashStyleDot);
+    std::vector<Shown> all;
+    const auto push = [&](const wchar_t* head, const Analysis* analysis, std::wstring name, COLORREF color, Gdiplus::DashStyle dash, bool played = false) {
+        if (!analysis) return;
+        Shown one{head, analysis->mode, [analysis](Metric m) { return std::optional(score(*analysis, m)); }, {std::move(name), color, dash, all.empty(), played, {}}};
+        if (played) one.value = playedScore;
+        const auto theirs = axes(analysis->mode);
+        for (size_t i = 0; i < shown.size(); ++i) if (theirs[i] == shown[i]) one.radar.values[i] = one.value(shown[i]);
+        all.push_back(std::move(one));
+    };
+    push(L"점수", original, chartUiText(L"채보 원본"), playAnalysisColor(0), Gdiplus::DashStyleSolid);
+    push(L"배치", arranged, chartUiText(L"이 플레이의 배치"), playAnalysisColor(1), Gdiplus::DashStyleDash);
+    push(L"비교", other, chartUiText(L"비교") + L": " + (other ? page.pinned->title : L""), playAnalysisColor(2), Gdiplus::DashStyleDot);
+    if (showPlayed) push(L"플레이", playedOn, chartUiText(L"이 플레이의 결과"), playedPatternColor(), Gdiplus::DashStyleSolid, true); // on top of the others
 
     // A click on an axis or a row chooses whose basis is shown.
     auto metric = page.selected;
     if (!hasTurntable(mode) && metric == Metric::Scratch) metric = Metric::Notes;
 
-    const int radarHeight = ui(400), split = left + std::min(ui(540), (right - left) * 3 / 5);
+    const int radarHeight = ui(456), split = left + std::min(ui(540), (right - left) * 3 / 5);
     const RECT radar{left, y, split, y + radarHeight};
     std::array<std::wstring, 8> names;
     std::vector<RadarSeries> outlines;
@@ -367,18 +408,24 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
     // The legend and the comparison, then the basis of the chosen score.
     const int side = split + ui(20);
     int at = y;
-    for (const auto& one : all) {
-        fillRect(dc, {side, at + ui(10), side + ui(14), at + ui(13)}, one.radar.color);
-        playAnalysisText(dc, {side + ui(20), at, right, at + line}, one.radar.name, uiForeground());
+    const auto legend = [&](const std::wstring& text, COLORREF color, COLORREF ink, int to) {
+        fillRect(dc, {side, at + ui(10), side + ui(14), at + ui(13)}, color);
+        playAnalysisText(dc, {side + ui(20), at, to, at + line}, text, ink);
         at += line;
-    }
-    at += ui(4);
+    };
+    for (const auto& one : all) if (!one.radar.square) legend(one.radar.name, one.radar.color, uiForeground(), right);
     const int half = (right - side - ui(8)) / 2;
     const auto button = [&](const RECT& rect, const wchar_t* text, bool enabled) {
         const bool hover = enabled && PtInRect(&rect, mouse) && PtInRect(&body, mouse);
         playAnalysisOutlined(dc, rect, hover ? uiHover() : uiButton(), uiBorder());
         playAnalysisText(dc, rect, chartUiText(text), enabled ? uiForeground() : RGB(130, 130, 130), DT_CENTER);
     };
+    // This play's outline keeps its line while it is hidden, with the button that brings it back.
+    page.toggle = {right - ui(84), at + ui(1), right, at + ui(25)};
+    button(page.toggle, showPlayed || !playedOn ? L"숨기기" : L"표시", playedOn != nullptr);
+    at += ui(1);
+    legend(chartUiText(L"이 플레이의 결과"), showPlayed ? playedPatternColor() : uiBorder(), showPlayed ? uiForeground() : uiMuted(), page.toggle.left - ui(8));
+    at += ui(7);
     page.pin = {side, at, side + half, at + ui(28)};
     page.unpin = {side + half + ui(8), at, right, at + ui(28)};
     button(page.pin, L"비교 대상으로 고정", !page.pinned || page.pinned->key != page.key);
@@ -388,7 +435,12 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
         playAnalysisText(dc, {side, at, right, at + ui(20)}, chartUiText(page.pinned ? L"고정됨. 목록에서 다른 기록을 열면 겹쳐 봅니다." : L"고정한 뒤 다른 기록을 열면 겹쳐 봅니다."), uiMuted());
         at += ui(20);
     }
-    paintPatternBasis(dc, {side, at + ui(6), right, y + radarHeight}, *original, metric);
+    std::wstring playedText;
+    if (showPlayed) {
+        const auto& rate = (*page.result.played)[static_cast<size_t>(metric)];
+        playedText = rate ? number(score(*playedOn, metric), 1) + L" × " + number(*rate * 100, 1) + L"% = " + number(*playedScore(metric), 1) : L"-";
+    }
+    paintPatternBasis(dc, {side, at + ui(6), right, y + radarHeight}, *original, metric, playedText);
     y += radarHeight + ui(12);
 
     // Every score with its basis in one table; a row can be chosen like an axis.
@@ -400,7 +452,7 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
             playAnalysisText(dc, {left + first + static_cast<int>(i) * cell, y, left + first + static_cast<int>(i + 1) * cell - ui(4), y + line}, cells[i], color, DT_RIGHT);
     };
     std::vector<std::wstring> head;
-    for (size_t i = 0; i < all.size(); ++i) head.push_back(chartUiText(all[i].analysis == original ? L"점수" : all[i].analysis == other ? L"비교" : L"배치"));
+    for (const auto& one : all) head.push_back(chartUiText(one.head));
     head.insert(head.end(), tail.begin(), tail.end());
     row(chartUiText(L"지표"), head, uiMuted());
     for (size_t i = 0; i < all.size(); ++i) fillRect(dc, {left + first + static_cast<int>(i + 1) * cell - ui(18), y + line - ui(1), left + first + static_cast<int>(i + 1) * cell - ui(4), y + line + ui(1)}, all[i].radar.color);
@@ -414,8 +466,8 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
         std::vector<std::wstring> cells;
         for (const auto& one : all) {
             // SCRATCH of a chart without a turntable, against one with it, is no measure of the pattern.
-            const bool measured = m != Metric::Scratch || hasTurntable(one.analysis->mode);
-            cells.push_back(measured ? number(score(*one.analysis, m), 0) : L"-");
+            const auto figure = m != Metric::Scratch || hasTurntable(one.mode) ? one.value(m) : std::nullopt;
+            cells.push_back(figure ? number(*figure, 0) : L"-");
         }
         const bool timed = m != Metric::SofLan, levels = timed && m != Metric::Peak && m != Metric::Stamina; // those two are made otherwise
         cells.insert(cells.end(), {number(value.raw, 2), number(profileOf(mode).reference[index], 2), levels ? number(value.sustained, 2) : L"-",
@@ -433,6 +485,8 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
     std::vector<std::wstring> notes{chartUiText(L"100은 7키 레벨 12 부근 채보의 값입니다. 검증된 난이도가 아니라 채보의 성향을 비교하는 참고 지표입니다.")};
     if (profileOf(mode).basis == Basis::Estimated) notes.push_back(chartUiText(L"이 키 모드의 기준값은 실제 채보로 맞추지 않은 추정값입니다."));
     if (original->branches) notes.push_back(chartUiText(L"#RANDOM 채보입니다. 원본은 여러 갈래 중 하나를 분석한 값입니다."));
+    if (showPlayed) notes.push_back(chartUiText(L"플레이 결과 = 플레이한 배치의 점수 × 그 패턴의 정확도(PGREAT 100%, GREAT 80%, GOOD 50%). 치지 않은 노트는 0%입니다."));
+    else if (!playedOn) notes.push_back(chartUiText(L"리플레이로 결과를 재현할 수 없어 이 플레이의 결과를 표시할 수 없습니다."));
     if (same) notes.push_back(chartUiText(L"이 플레이의 배치는 원본과 지표가 같습니다."));
     if (other && other->mode != mode) notes.push_back(chartUiText(L"비교하는 채보의 키 모드가 달라 기준값도 다릅니다. 공통인 축만 겹쳐 봅니다."));
     if (std::any_of(outlines.begin(), outlines.end(), [](const auto& s) { return std::any_of(s.values.begin(), s.values.end(), [](const auto& v) { return v && *v > radarLimit; }); }))
@@ -446,6 +500,7 @@ int paintPatternPage(HDC dc, const RECT& body, int margin, int top, POINT mouse)
 bool clickPatternPage(POINT point) {
     auto& page = gPatternPage;
     if (!page.result.original) return false;
+    if (PtInRect(&page.toggle, point)) { if (page.result.played) gShowPlayedPatterns = !gShowPlayedPatterns; return true; }
     if (PtInRect(&page.pin, point)) { page.pinned = PatternPage::Pinned{page.key, page.title, page.result.original}; return true; }
     if (PtInRect(&page.unpin, point)) { page.pinned.reset(); return true; }
     for (size_t i = 0; i < page.rows.size(); ++i)

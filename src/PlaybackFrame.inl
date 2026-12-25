@@ -60,6 +60,7 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
             gHit[i]=true;changed=true;
             if(notes[i].longNote())gLingeringLongNotes.push_back(i);
             lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
+            if(gPlayAnalysis)gPlayAnalysis->aim(i); // its missed tail, too
             showTimingJudgement(TimingJudgement::Poor,2);
             if(!gPlaying||gAccuracyRestartPending)return true;
             scoreMissedChargeTail(notes[i]);
