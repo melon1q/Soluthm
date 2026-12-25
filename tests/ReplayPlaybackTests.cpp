@@ -285,6 +285,28 @@ void analyzeReplay(const std::filesystem::path& path,const std::shared_ptr<const
     gLr2Play.endingAt={};
 #endif
     gAutoplay=gPlayAutoScratch=gPractice.enabled=gPracticeStandby=false;
+    // The pattern page of the same play: analysed from the file, then from the cache once the file is gone.
+    {
+        const auto file=std::filesystem::temp_directory_path()/(L"SoluthmPatternPage-"+std::to_wstring(GetCurrentProcessId())+L".sqlite");
+        bms::pattern::Cache cache;
+        require(cache.open(file),name+": no pattern cache");
+        PatternJob job{1,replay->chartKey,path,file,replay,L""};
+        const auto waiting=[]{return false;};
+        const auto fresh=analyzePatterns(job,cache,waiting);
+        require(fresh.original&&fresh.arranged&&!fresh.reason&&fresh.arranged->notes>0,name+": the patterns were not analysed");
+        require(cache.rows()==2,name+": the original and the arrangement are not kept apart");
+        job.path.clear();
+        const auto kept=analyzePatterns(job,cache,waiting);
+        require(kept.original&&kept.arranged&&bms::pattern::pack(*kept.original)==bms::pattern::pack(*fresh.original)&&
+            bms::pattern::pack(*kept.arranged)==bms::pattern::pack(*fresh.arranged),name+": the cache gave other patterns");
+        job.key+=L"0";
+        require(!analyzePatterns(job,cache,waiting).original,name+": patterns of a chart that is not there");
+        job.path=path;
+        const auto wrong=analyzePatterns(job,cache,waiting);
+        require(!wrong.original&&wrong.reason&&cache.rows()==2,name+": a file that is not the played chart was analysed");
+    }
+    for(const auto* suffix:{L"",L"-wal",L"-shm"}){std::error_code ignored;std::filesystem::remove(std::filesystem::temp_directory_path()/
+        (L"SoluthmPatternPage-"+std::to_wstring(GetCurrentProcessId())+L".sqlite"+suffix),ignored);}
     auto other=std::make_shared<bms::ReplayData>(*replay);
     ++other->layout;
     const auto refused=analyzePlay(0,other,L"");

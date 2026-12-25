@@ -132,6 +132,8 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "PlayHistory.h"
 #include "TimingStats.h"
 #include "PlayAnalysis.h"
+#include "PatternAnalysis.h"
+#include "PatternCache.h"
 #include "TimingOffsets.h"
 #include "TimingCalibration.h"
 #include "UserBackground.h"
@@ -170,6 +172,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include <thread>
 #include <tuple>
 #include <atomic>
+#include <numbers>
 
 #include <commctrl.h>
 #include <commdlg.h>

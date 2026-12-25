@@ -2,8 +2,9 @@
 // on a second page of the same window. The history file keeps totals and a replay per play; the detail comes
 // from running that replay through the play's own judgement again (judgeReplaySilently), so older plays have
 // it too. It is shown only when the replay reproduces the result it was saved with.
+// A play has a second page with the patterns of its chart (PatternAnalysisHost.inl).
 // Included from Main.cpp after the chart windows, before the top menu bar.
-constexpr UINT WM_PLAY_ANALYSIS_LIST = WM_APP + 133, WM_PLAY_ANALYSIS_DETAIL = WM_APP + 134;
+constexpr UINT WM_PLAY_ANALYSIS_LIST = WM_APP + 133, WM_PLAY_ANALYSIS_DETAIL = WM_APP + 134, WM_PATTERN_ANALYSIS = WM_APP + 135;
 
 struct PlayAnalysisResult {
     std::shared_ptr<const bms::PlayAnalysis> data; // null when it could not be worked out
@@ -152,7 +153,8 @@ WPARAM gPlayAnalysisRequest{}; // the latest question to the history worker; old
 
 struct PlayAnalysisLayout {
     RECT client{}, top{}, back{}, search{}, filter{}, count{}, replay{}, body{};
-    int rowHeight = ui(28), margin = ui(20);
+    std::array<RECT, 2> tabs{}; // the play, its chart's patterns; under the bar of the detail page
+    int rowHeight = ui(28), margin = ui(20), tabHeight = ui(34);
     explicit PlayAnalysisLayout(HWND window) {
         GetClientRect(window, &client);
         const int height = ui(48), pad = ui(9);
@@ -162,8 +164,9 @@ struct PlayAnalysisLayout {
         filter = {count.left - ui(200), pad, count.left, height - pad};
         search = {margin, pad, filter.left - ui(20), height - pad};
         replay = {client.right - ui(152), pad, client.right - ui(12), height - pad};
-        // The list has its column titles above the rows.
-        body = {0, height + (gPlayAnalysisWindow.open < 0 ? rowHeight : 0), client.right, std::max<LONG>(client.bottom, height + rowHeight)};
+        for (int i = 0; i < 2; ++i) tabs[static_cast<size_t>(i)] = {margin + i * ui(128), height, margin + i * ui(128) + ui(120), height + tabHeight};
+        // The list has its column titles above the rows, the detail page its tabs.
+        body = {0, height + (gPlayAnalysisWindow.open < 0 ? rowHeight : tabHeight), client.right, std::max<LONG>(client.bottom, height + rowHeight)};
     }
     int visible() const { return body.bottom - body.top; }
 };
@@ -185,6 +188,12 @@ void syncPlayAnalysisScroll(HWND window) {
     InvalidateRect(window, nullptr, FALSE);
 }
 void scrollPlayAnalysis(HWND window, int to) { playAnalysisScroll() = to; syncPlayAnalysisScroll(window); }
+
+// The pattern page (PatternAnalysisHost.inl)
+bool patternPageShown();
+void showPatternPage(HWND window, bool shown);
+void clearPatternPage();
+void requestPatterns(const bms::history::Play& play, const std::wstring& title, int chart, std::shared_ptr<const bms::ReplayData> replay);
 
 void filterPlayAnalysis() {
     auto& state = gPlayAnalysisWindow;
@@ -294,6 +303,7 @@ void openPlayAnalysisDetail(HWND window, int row) {
     state.detailScroll = state.detailHeight = 0;
     state.previous.reset(); state.replay.reset(); state.result = {};
     state.working = true;
+    clearPatternPage();
     ++gPlayAnalysisRequest;
     gHistory.post([play = state.rows[static_cast<size_t>(state.open)].play, request = gPlayAnalysisRequest, target = gWindow](bms::history::Store& store) {
         auto out = std::make_unique<PlayAnalysisDetail>();
@@ -308,6 +318,7 @@ void leavePlayAnalysisDetail(HWND window) {
     state.open = -1;
     state.working = false;
     state.previous.reset(); state.replay.reset(); state.result = {};
+    clearPatternPage();
     ++gPlayAnalysisRequest;
     ShowWindow(state.search, SW_SHOWNA);
     syncPlayAnalysisScroll(window);
@@ -338,14 +349,17 @@ void setPlayAnalysisList(WPARAM request, std::vector<bms::history::Play> plays) 
 void setPlayAnalysisDetail(WPARAM request, PlayAnalysisDetail detail) {
     auto& state = gPlayAnalysisWindow;
     if (request != gPlayAnalysisRequest || !gChartWindow || state.open < 0 || !state.working) return;
-    UpdateWindow(gChartWindow); // "working" is on screen before the window thread is busy
-    const auto& play = state.rows[static_cast<size_t>(state.open)].play;
+    const auto& [play, title, words] = state.rows[static_cast<size_t>(state.open)];
     state.previous = std::move(detail.previous);
     auto replay = detail.replay ? bms::parseReplay(*detail.replay) : std::nullopt;
-    if (!replay) state.result.reason = L"저장된 리플레이가 없어 요약만 표시합니다.";
-    else if (const int index = playAnalysisChart(play.chart); index < 0) state.result.reason = L"라이브러리에서 채보를 찾을 수 없어 요약만 표시합니다.";
+    const auto kept = replay ? std::make_shared<const bms::ReplayData>(std::move(*replay)) : nullptr;
+    const int index = playAnalysisChart(play.chart);
+    requestPatterns(play, title.empty() ? chartUiText(L"(라이브러리에 없는 채보)") : title, index, kept); // on its worker, whatever becomes of the replay
+    UpdateWindow(gChartWindow); // "working" is on screen before the window thread is busy
+    if (!kept) state.result.reason = L"저장된 리플레이가 없어 요약만 표시합니다.";
+    else if (index < 0) state.result.reason = L"라이브러리에서 채보를 찾을 수 없어 요약만 표시합니다.";
     else {
-        state.replay = std::make_shared<const bms::ReplayData>(std::move(*replay));
+        state.replay = kept;
         state.result = analyzePlay(index, state.replay, play.rule);
     }
     state.working = false;
@@ -412,6 +426,16 @@ void playAnalysisButton(HDC dc, const RECT& rect, const std::wstring& text, bool
     const bool hover = enabled && PtInRect(&rect, gPlayAnalysisWindow.mouse);
     playAnalysisOutlined(dc, rect, hover ? uiHover() : uiButton(), uiBorder());
     playAnalysisText(dc, rect, text, enabled ? uiForeground() : RGB(130, 130, 130), DT_CENTER);
+}
+
+#include "PatternAnalysisHost.inl"
+
+bool patternPageShown() { return gPatternPage.shown; }
+void showPatternPage(HWND window, bool shown) {
+    if (gPatternPage.shown == shown) return;
+    gPatternPage.shown = shown;
+    gPlayAnalysisWindow.detailScroll = gPlayAnalysisWindow.detailHeight = 0;
+    syncPlayAnalysisScroll(window);
 }
 
 std::array<RECT, 8> playAnalysisColumns(const PlayAnalysisLayout& layout) {
@@ -736,14 +760,21 @@ void paintPlayAnalysis(HWND window, HDC dc) {
     SetBkMode(dc, TRANSPARENT);
     SelectObject(dc, gSmallFont);
     if (state.open < 0) { paintPlayAnalysisList(dc, layout); return; }
-    const int height = paintPlayAnalysisDetail(dc, layout, layout.body.top - state.detailScroll) - (layout.body.top - state.detailScroll);
+    const int from = layout.body.top - state.detailScroll;
+    const int height = (patternPageShown() ? paintPatternPage(dc, layout.body, layout.margin, from, state.mouse) : paintPlayAnalysisDetail(dc, layout, from)) - from;
     if (height != state.detailHeight) { // known once drawn: put the scroll bar right and draw again
         state.detailHeight = height;
         syncPlayAnalysisScroll(window);
     }
     SelectObject(dc, gSmallFont);
-    fillRect(dc, layout.top, uiBackground());
-    fillRect(dc, {0, layout.top.bottom - 1, layout.client.right, layout.top.bottom}, uiBorder());
+    fillRect(dc, {0, 0, layout.client.right, layout.body.top}, uiBackground());
+    fillRect(dc, {0, layout.body.top - 1, layout.client.right, layout.body.top}, uiBorder());
+    for (size_t i = 0; i < layout.tabs.size(); ++i) {
+        const bool front = patternPageShown() == (i == 1), hover = PtInRect(&layout.tabs[i], state.mouse) != FALSE;
+        const RECT& tab = layout.tabs[i];
+        playAnalysisText(dc, tab, chartUiText(i ? L"패턴 분석" : L"플레이 분석"), front || hover ? uiForeground() : uiMuted(), DT_CENTER);
+        if (front) fillRect(dc, {tab.left, tab.bottom - ui(3), tab.right, tab.bottom}, playAnalysisColor(0));
+    }
     playAnalysisButton(dc, layout.back, L"← " + chartUiText(L"목록"), true);
     if (state.replay) playAnalysisButton(dc, layout.replay, chartUiText(L"리플레이 보기"), playAnalysisCanReplay());
     const auto& title = state.rows[static_cast<size_t>(state.open)].title;
@@ -763,7 +794,8 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         switch (wParam) {
         case VK_ESCAPE: state.escapeDown = true; break;
         case 'F': if (list && (GetKeyState(VK_CONTROL) & 0x8000)) { SetFocus(state.search); SendMessageW(state.search, EM_SETSEL, 0, -1); } break;
-        case VK_TAB: if (list) SetFocus(state.search); break;
+        case VK_TAB: if (list) SetFocus(state.search); else showPatternPage(window, !patternPageShown()); break;
+        case VK_LEFT: case VK_RIGHT: if (!list) showPatternPage(window, wParam == VK_RIGHT); break;
         case VK_RETURN: if (list && !(lParam & (1LL << 30))) openPlayAnalysisDetail(window, state.selected); break;
         case VK_BACK: if (!list) leavePlayAnalysisDetail(window); break;
         case VK_UP: list ? selectPlayAnalysisRow(window, state.selected - 1) : scrollPlayAnalysis(window, state.detailScroll - step); break;
@@ -812,6 +844,9 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         if (state.open >= 0) {
             if (PtInRect(&layout.back, point)) leavePlayAnalysisDetail(window);
             else if (PtInRect(&layout.replay, point)) watchPlayAnalysisReplay();
+            else if (PtInRect(&layout.tabs[0], point)) showPatternPage(window, false);
+            else if (PtInRect(&layout.tabs[1], point)) showPatternPage(window, true);
+            else if (patternPageShown() && PtInRect(&layout.body, point) && clickPatternPage(point)) InvalidateRect(window, nullptr, FALSE);
         } else if (PtInRect(&layout.filter, point)) {
             state.hideQuits = !state.hideQuits;
             filterPlayAnalysis();
@@ -851,6 +886,8 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         gChartWindow = nullptr;
         ++gPlayAnalysisRequest;
         state = {};
+        clearPatternPage();
+        gPatternPage = {};
         return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {

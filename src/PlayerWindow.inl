@@ -193,6 +193,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         setPlayAnalysisDetail(wParam, std::move(*detail));
         return 0;
     }
+    case WM_PATTERN_ANALYSIS: {
+        const std::unique_ptr<PatternResult> patterns(reinterpret_cast<PatternResult*>(lParam));
+        setPatternResult(wParam, std::move(*patterns));
+        return 0;
+    }
     case WM_LIBRARY_INDEX: {
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;
@@ -957,6 +962,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         gTableRefresh.stop();saveLibraryNavigation();gSongIndexWorker.cancel();
         gScreenshot.wait(); // before GDI+ shuts down
         gHistory.stop();    // after every queued history write
+        gPatternWorker.stop(); // drops what waits: its results can be worked out again
         KillTimer(window,ID_CONTROLLER_POLL);gController.reconnect(nullptr);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         finishLr2SkinWarm(true);
