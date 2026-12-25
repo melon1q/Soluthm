@@ -45,7 +45,7 @@ public:
         if(id==1311||(id>=1315&&id<=1317))return value==0||value==1;
         if(id==1318)return controller::validPollingRate(value);
         if(id==1320){value=std::clamp(value,0,2000);return true;}                      // Green number; 0 is CLASSIC.
-        if(id>=1321&&id<=1324)return value==0||value==1;                              // Normalize play / preview, NO MINE, LEGACY NOTE.
+        if(id>=1321&&id<=1325)return value==0||value==1;                              // Normalize play / preview, NO MINE, LEGACY NOTE, per-lane auto judge.
         if(id==1314)return value>=0&&value<=2;          // Top menu bar: auto-hide, pinned, hidden.
         if(id==1312)return std::ranges::find(SelectFrameClock::powerSavingDelays,value)!=SelectFrameClock::powerSavingDelays.end();
         if(id==1313)return std::ranges::find(SelectFrameClock::powerSavingRates,value)!=SelectFrameClock::powerSavingRates.end();
@@ -96,7 +96,7 @@ public:
     void clearPending() { pending_.clear(); }
     std::map<int, int> snapshot() const {
         std::map<int, int> values;
-        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1067,1068,1096,1097,1098,1099,1290,1291,1295,1296,1297,1298,1300,1301,1302,1303,1304,1305,1306,1307,1308,1309,1310,1311,1312,1313,1314,1315,1316,1317,1318,1320,1321,1322,1323,1324,1270,1271,1272,1273,1274,1275,1276}) values[id] = read_(id);
+        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1067,1068,1096,1097,1098,1099,1290,1291,1295,1296,1297,1298,1300,1301,1302,1303,1304,1305,1306,1307,1308,1309,1310,1311,1312,1313,1314,1315,1316,1317,1318,1320,1321,1322,1323,1324,1325,1270,1271,1272,1273,1274,1275,1276}) values[id] = read_(id);
         for (const auto& range : {std::pair{1030,1033}, std::pair{1100,1107}, std::pair{1200,1206}})
             for (int id = range.first; id <= range.second; ++id) values[id] = read_(id);
         return values;

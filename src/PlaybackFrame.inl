@@ -1,22 +1,28 @@
 // Everything the passing of time alone judges at judgeT: holds, mines and notes left unplayed. True when
 // it changed the play, which is when a replay has to run the same step. It may end the play.
+// judgeT is the common judge time; each lane is judged at its own.
 bool judgeElapsed(const bms::Chart& chart, double judgeT) {
     const auto& notes = chart.notes;
     bool changed = false;
     const bool lr2 = playUsesLr2Judgement();
     const double scale = playbackTimingScale();
     const auto windows = currentJudgementWindows();
+    std::array<double,bms::maxLanes> laneTimes;
+    for (int lane = 0; lane < bms::maxLanes; ++lane) laneTimes[lane] = laneJudgeTime(judgeT, lane);
+    const double latest = *std::max_element(laneTimes.begin(), laneTimes.end()); // bounds the time-sorted scans
+    const auto timeOf = [&](int lane) { return lane >= 0 && lane < bms::maxLanes ? laneTimes[lane] : judgeT; };
     for (size_t lane = 0; lane < gHolds.size(); ++lane) {
-        const unsigned ticks=gHolds[lane].takeGaugeTicks(judgeT);
+        const double laneT=laneTimes[lane];
+        const unsigned ticks=gHolds[lane].takeGaugeTicks(laneT);
         if(ticks)changed=true;
         for(unsigned tick=0;tick<ticks;++tick)gGrooveGauge.holdTick(gPressed[lane]);
         if(gGrooveGauge.depleted() && !gNoInputBenchmark){finishPlayback();return changed;}
-        const HoldResult result=gHolds[lane].update(judgeT,gPressed[lane],windows.goodMs/1000.0*scale,lr2);
+        const HoldResult result=gHolds[lane].update(laneT,gPressed[lane],windows.goodMs/1000.0*scale,lr2);
         if(result!=HoldResult::None)changed=true;
         resolveHold(lane,result);
         if (!gPlaying||gAccuracyRestartPending) return changed;
         if (gPressed[lane] && (!lr2 || !gHolds[lane].isLn())) {
-            const unsigned combo=gHolds[lane].takeComboTicks(judgeT);
+            const unsigned combo=gHolds[lane].takeComboTicks(laneT);
             if(combo){changed=true;lr2JudgeLane(lane);}
             showHoldCombo(combo);
         }
@@ -24,8 +30,8 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
     if(gMineHit.size()!=chart.mines.size())gMineHit.assign(chart.mines.size(),false);
     for(size_t mine=0;mine<chart.mines.size();++mine) {
         const auto& n=chart.mines[mine];
-        if(n.timeSeconds>judgeT)break; // mines are time-sorted (applyStaticOptions)
-        if(gMineHit[mine])continue;
+        if(n.timeSeconds>latest)break; // mines are time-sorted (applyStaticOptions)
+        if(gMineHit[mine]||n.timeSeconds>timeOf(n.lane))continue;
         gMineHit[mine]=true;changed=true;
         if(n.timeSeconds<(gPractice.enabled?gPractice.startSeconds:0))continue;
         // Autoplay steps around mines; one inside a long note it must hold, or on a note's own time, is ignored.
@@ -46,9 +52,11 @@ bool judgeElapsed(const bms::Chart& chart, double judgeT) {
     // Expire each eligible note independently; advance only over resolved heads.
     const double minimumSlow=!lr2 && bms::usesOfficialJudgement(chart)
         ? std::min(windows.badMs,bms::officialJudgeWindow(chart.rank).badSlow*chart.judgeScale) : windows.badMs;
-    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<judgeT-minimumSlow/1000*scale;++i) {
+    for(size_t i=gMissScanIndex;i<notes.size() && notes[i].timeSeconds<latest-minimumSlow/1000*scale;++i) {
         if(gPractice.enabled&&notes[i].timeSeconds<gPractice.startSeconds){gHit[i]=true;continue;}
-        if(!gHit[i] && (lr2 || bms::laneNoteExpired(chart,notes[i],judgeT,scale,playJudgementProfile()))) {
+        const double laneT=timeOf(notes[i].lane);
+        if(!gHit[i] && notes[i].timeSeconds<laneT-minimumSlow/1000*scale &&
+            (lr2 || bms::laneNoteExpired(chart,notes[i],laneT,scale,playJudgementProfile()))) {
             gHit[i]=true;changed=true;
             if(notes[i].longNote())gLingeringLongNotes.push_back(i);
             lr2JudgeLane(static_cast<std::size_t>(std::max(0,notes[i].lane)));
@@ -73,6 +81,11 @@ void runReplayUntil(const bms::Chart& chart, double playhead, bool seeking = fal
         if (lr2PlayEnding()) return false;
 #endif
         if (!gPlaying || gPaused || gFailureEndingStarted) return false;
+        if (event.action == bms::ReplayAction::LaneOffset) { // judges nothing, so it is no step to observe
+            constexpr double limit = bms::TimingOffsets::limitMs;
+            gPlayLaneMs[static_cast<size_t>(event.lane)] = static_cast<int>(std::lround(std::clamp(event.judge, -limit, limit)));
+            return true;
+        }
         gReplayClock = event;
         gPlayhead = event.playhead;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -100,6 +113,7 @@ void runReplayUntil(const bms::Chart& chart, double playhead, bool seeking = fal
         case bms::ReplayAction::Lift: releaseLaneInput(event.lane, false, false); break;
         case bms::ReplayAction::Tick: judgeElapsed(chart, event.judge); break;
         case bms::ReplayAction::Quit: gPlayAbandoned = true; finishPlayback(); break;
+        case bms::ReplayAction::LaneOffset: break; // applied above
         }
         gReplayClock.reset();
         if (observe) observe(event);
@@ -225,8 +239,8 @@ void updatePlaybackFrame() {
     {HUD_SCOPE(GameLogic);FRAME_STAGE(Logic);
     // Realtime auto-adjust only moves the judge offset here (never in the input path), a couple of ms at a time.
     if(gAutoJudgeMode==bms::AutoJudgeAdjuster::Realtime && !gPractice.enabled && !replaying()){
-        const int next=gAutoJudge.step(gTimingOffsets.judgeMs);
-        if(next!=gTimingOffsets.judgeMs){gTimingOffsets.judgeMs=next;gAutoJudgeUsedThisPlay=true;}
+        if(gPlayLaneJudge)stepLaneJudge();
+        else if(const int next=gAutoJudge.step(gTimingOffsets.judgeMs);next!=gTimingOffsets.judgeMs){gTimingOffsets.judgeMs=next;gAutoJudgeUsedThisPlay=true;}
     }
     const double judgeT=judgePlayhead();
     // Autoplay's presses and releases come before holds, mines and misses are judged at this time.

@@ -41,7 +41,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
     gKeyBeams.setPressed(lane, true, gPlayhead);
     if(gHolds[lane].active() && chart.notes[gHolds[lane].noteIndex()].mode==bms::LongNoteMode::HCN) return;
     const auto& notes=chart.notes;
-    const double judgeT=judgePlayhead();
+    const double judgeT=laneJudgePlayhead(lane);
     const bool lr2 = playUsesLr2Judgement();
     const double scale = playbackTimingScale();
     const double start = gPractice.enabled ? gPractice.startSeconds : 0;
@@ -83,8 +83,12 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
         }
         if (!deferLn) showTimingJudgement(grade,note.longNote() && note.mode==bms::LongNoteMode::LN?0:2);
         // Auto-adjust learns from the raw offset (before the judge offset) so the correction cannot feed back into itself.
-        if (!automatic && !replaying() && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && !bms::isScratchLane(chart,lane) && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good))
-            gAutoJudge.feed((gPlayhead-note.timeSeconds)/playbackTimingScale()*1000.0);
+        if (!automatic && !replaying() && gAutoJudgeMode!=bms::AutoJudgeAdjuster::Off && !gPractice.enabled && static_cast<int>(grade)<=static_cast<int>(TimingJudgement::Good)) {
+            const double raw=(gPlayhead-note.timeSeconds)/playbackTimingScale()*1000.0;
+            // A scratch would skew the common offset, but not that of its own lane.
+            if(gPlayLaneJudge)gLaneJudge.feed(static_cast<size_t>(lane),raw);
+            else if(!bms::isScratchLane(chart,lane))gAutoJudge.feed(raw);
+        }
         const double signedOffset=judgeT-note.timeSeconds;
         // Beatoraja FAST/SLOW counts (410-419) and last offset (525, early positive).
         if(!automatic&&std::abs(signedOffset)>0.000001)
@@ -155,8 +159,8 @@ void releaseLaneInput(int lane, bool automatic = false, bool judged = true) {
     if(judging){
         BMS_PERF_SCOPE(inputMs);BMS_PERF_COUNT(keyUp);
         gPlayhead=heardPlayhead();BMS_PERF_EVENT(2,lane,gPlayhead);
-        const double judgeT=judgePlayhead();
-        gReplayRecorder.add({bms::ReplayAction::Release,lane,gPlayhead,judgeT});
+        const double judgeT=laneJudgePlayhead(lane);
+        gReplayRecorder.add({bms::ReplayAction::Release,lane,gPlayhead,judgePlayhead()});
         lr2JudgeLane(static_cast<std::size_t>(lane));
         const bool lr2 = playUsesLr2Judgement();
         if (!lr2 || !gHolds[lane].isLn()) showHoldCombo(gHolds[lane].takeComboTicks(judgeT));
@@ -179,8 +183,8 @@ std::array<unsigned char,bms::maxLanes> gScratchKeys{};
 void reverseScratch(int lane){
     if(!gPlaying||gPaused||gActiveChartIndex<0||!gHolds[lane].bss()||!gHolds[lane].active()||(replaying()&&!gReplayClock))return;
     gPlayhead=heardPlayhead();
-    const auto t=judgePlayhead();
-    gReplayRecorder.add({bms::ReplayAction::Reverse,lane,gPlayhead,t});
+    const auto t=laneJudgePlayhead(lane);
+    gReplayRecorder.add({bms::ReplayAction::Reverse,lane,gPlayhead,judgePlayhead()});
     resolveHold(lane,gHolds[lane].reverse(t,currentJudgementWindows().goodMs/1000.0*playbackTimingScale()));
 }
 void keyboardLaneDown(int lane, WPARAM key, LPARAM detail) {

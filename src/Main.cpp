@@ -359,6 +359,7 @@ constexpr int ID_BGA_VIDEO_FPS=1310,ID_SELECT_POWER_SAVING=1311,ID_SELECT_POWER_
 constexpr int ID_TOP_MENU_BAR=1314;
 constexpr int ID_DISCORD_PRESENCE=1315, ID_READY_BPM_BEEP=1316, ID_RECORD_SCREENSHOT=1317, ID_CONTROLLER_POLL_RATE=1318;
 constexpr int ID_GREEN_NUMBER=1320, ID_NORMALIZE_PLAY=1321, ID_NORMALIZE_PREVIEW=1322, ID_NO_MINE=1323, ID_LEGACY_NOTE=1324;
+constexpr int ID_LANE_AUTO_JUDGE=1325;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -1169,6 +1170,7 @@ bms::ReplayStore& replayStore() {
     gReplayStore.setDirectory(gPlayRecordsFile.empty() ? std::filesystem::path{} : gPlayRecordsFile.parent_path() / (L"replays" + ruleSuffix()));
     return gReplayStore;
 }
+void resetLaneJudge();
 // A play or restart begins: record it if it will be saved, or rewind the replay being watched.
 void resetReplaySession() {
     gManualAvailable=false;
@@ -1176,6 +1178,7 @@ void resetReplaySession() {
     gReplayLights={};
     gReplayCursor.reset(gReplay);
     gReplayClock.reset();
+    resetLaneJudge(); // after the recorder: the offsets go into the replay first
 }
 bms::PlaybackLoadState gPlaybackLoad;
 PlaybackLoadJob gPlaybackJob;
@@ -1499,6 +1502,70 @@ bms::AutoJudgeAdjuster gAutoJudge;
 int gAutoJudgeMode{bms::AutoJudgeAdjuster::Suggest};
 bool gAutoJudgeUsedThisPlay{};
 bool gAutoJudgePending{};
+// Per-lane judge calibration. The player only turns it on or off; the offsets come from the lanes' own FAST/SLOW
+// tendency (realtime, or a suggestion accepted after a song) and are kept per chart mode. gPlayLane* are what the
+// play that started uses; in a replay they are the recorded ones.
+static_assert(bms::judgeLaneCount == bms::maxLanes && bms::judgeModeCount == static_cast<size_t>(bms::lastChartMode) + 1);
+bool gLaneJudgeEnabled{};
+bms::LaneOffsetTable gLaneJudgeOffsets{};
+bms::LaneJudgeAdjuster gLaneJudge;
+bool gPlayLaneJudge{};
+size_t gPlayLaneJudgeMode{};
+bms::LaneOffsets gPlayLaneMs{};
+double laneJudgeTime(double judgeT, int lane) {
+    return judgeT - bms::offsetChartSeconds(gPlayLaneMs[static_cast<size_t>(lane)], playbackTimingScale());
+}
+double laneJudgePlayhead(int lane) { return laneJudgeTime(judgePlayhead(), lane); }
+void setPlayLaneMs(int lane, int ms, double playhead) {
+    gPlayLaneMs[static_cast<size_t>(lane)] = ms;
+    gReplayRecorder.add({bms::ReplayAction::LaneOffset, lane, playhead, static_cast<double>(ms)});
+}
+void resetLaneJudge() {
+    gPlayLaneMs = {};
+    gLaneJudge.reset();
+    gPlayLaneJudge = gLaneJudgeEnabled && !gAutoplay && !replaying() && !gNoInputBenchmark &&
+        gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size());
+    if (!gPlayLaneJudge) return;
+    gPlayLaneJudgeMode = static_cast<size_t>(gCharts[static_cast<size_t>(gActiveChartIndex)].mode);
+    constexpr double beforeStart = -10; // the heard time starts below zero with an audio latency set
+    for (int lane = 0; lane < bms::maxLanes; ++lane)
+        if (const int ms = gLaneJudgeOffsets[gPlayLaneJudgeMode][static_cast<size_t>(lane)]; ms && !autoPlayedLane(lane))
+            setPlayLaneMs(lane, ms, beforeStart);
+}
+// Realtime calibration, once per frame before anything is judged.
+void stepLaneJudge() {
+    for (int lane = 0; lane < bms::maxLanes; ++lane) {
+        const auto at = static_cast<size_t>(lane);
+        const int next = gLaneJudge.step(at, gPlayLaneMs[at], gTimingOffsets.judgeMs);
+        if (next == gPlayLaneMs[at]) continue;
+        setPlayLaneMs(lane, next, gPlayhead);
+        gLaneJudgeOffsets[gPlayLaneJudgeMode][at] = next;
+        gAutoJudgeUsedThisPlay = true;
+    }
+}
+// "SC", "1".. and "2P SC", "2P 1".. in double play.
+std::wstring laneJudgeName(size_t mode, int lane) {
+    const auto chartMode = static_cast<bms::ChartMode>(mode);
+    if (!bms::hasScratch(chartMode)) return std::to_wstring(lane + 1);
+    const bool second = lane >= 8;
+    const int key = second ? lane - 8 : lane;
+    return (second ? L"2P " : L"") + (key ? std::to_wstring(key) : std::wstring(L"SC"));
+}
+std::wstring signedMs(int ms) { return (ms > 0 ? L"+" : L"") + std::to_wstring(ms); }
+// The learned offsets for the settings window, one line per key mode; empty when there are none.
+std::wstring laneJudgeSummary() {
+    constexpr std::array<const wchar_t*, bms::judgeModeCount> names{L"?", L"5KEY", L"7KEY", L"10KEY", L"14KEY", L"9KEY",
+        L"?", L"24KEY", L"4KEY", L"6KEY", L"8KEY"};
+    std::wstring out;
+    for (size_t mode = 0; mode < names.size(); ++mode) {
+        std::wstring line;
+        for (int lane = 0; lane < bms::maxLanes; ++lane)
+            if (const int ms = gLaneJudgeOffsets[mode][static_cast<size_t>(lane)])
+                line += L"  [" + laneJudgeName(mode, lane) + L"] " + signedMs(ms);
+        if (!line.empty()) out += (out.empty() ? L"" : L"\n") + std::wstring(names[mode]) + line + L" ms";
+    }
+    return out;
+}
 
 // What a practice run changes in a chart.
 void copyPracticeFields(bms::Chart& to, const bms::Chart& from) {
@@ -1774,6 +1841,10 @@ void loadDisplaySettings() {
     gTimingOffsets.displayMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Display", L"NoteDisplayOffsetMs", 0, gSettingsFile.c_str())));
     gTimingOffsets.judgeMs = bms::clampOffsetMs(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"JudgeOffsetMs", 0, gSettingsFile.c_str())), bms::TimingOffsets::judgeLimitMs);
     gAutoJudgeMode = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"AutoJudgeMode", bms::AutoJudgeAdjuster::Suggest, gSettingsFile.c_str())), 0, 2);
+    gLaneJudgeEnabled = GetPrivateProfileIntW(L"Gameplay", L"LaneAutoJudge", 0, gSettingsFile.c_str()) != 0;
+    std::array<wchar_t, 2048> laneOffsets{}; // 11 modes of 26 lanes at up to 5 characters fit
+    GetPrivateProfileStringW(L"Gameplay", L"LaneJudgeOffsets", L"", laneOffsets.data(), static_cast<DWORD>(laneOffsets.size()), gSettingsFile.c_str());
+    gLaneJudgeOffsets = bms::parseLaneOffsets(laneOffsets.data());
     const int fps = startup.fps;
     if (validFpsSetting(fps)) gTargetFps = fps;
     gJudgeLineOffset = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"JudgeLineOffset", 0, gSettingsFile.c_str())), JUDGE_OFFSET_MIN, JUDGE_OFFSET_MAX);
@@ -1913,6 +1984,8 @@ void saveDisplaySettings() {
     profile.write(L"Display", L"NoteDisplayOffsetMs", std::to_wstring(gTimingOffsets.displayMs).c_str());
     profile.write(L"Gameplay", L"JudgeOffsetMs", std::to_wstring(gTimingOffsets.judgeMs).c_str());
     profile.write(L"Gameplay", L"AutoJudgeMode", std::to_wstring(gAutoJudgeMode).c_str());
+    profile.write(L"Gameplay", L"LaneAutoJudge", gLaneJudgeEnabled ? L"1" : L"0");
+    profile.write(L"Gameplay", L"LaneJudgeOffsets", bms::laneOffsetsText(gLaneJudgeOffsets).c_str());
     const std::wstring fps = std::to_wstring(gTargetFps);
     const std::wstring judgeOffset = std::to_wstring(gJudgeLineOffset);
     const std::wstring speed = std::to_wstring(static_cast<int>(std::lround(gNoteSpeed * 4)));
@@ -2371,9 +2444,10 @@ void resolveHold(size_t lane,HoldResult result) {
     lr2JudgeLane(lane);
     const auto& notes=gCharts[gActiveChartIndex].notes;const auto index=gHolds[lane].noteIndex();
     if(index>=notes.size())return;const auto& note=notes[index];
-    [[maybe_unused]] const bool beforeTail=judgePlayhead()<note.timeSeconds+note.lengthSeconds;
+    const double judgeT=laneJudgePlayhead(static_cast<int>(lane));
+    [[maybe_unused]] const bool beforeTail=judgeT<note.timeSeconds+note.lengthSeconds;
     if(result!=HoldResult::PGreat && note.longNote())gLingeringLongNotes.push_back(index);
-    else if(result==HoldResult::PGreat && note.longNote() && judgePlayhead()<note.timeSeconds+note.lengthSeconds)gReleasedLongNotes.push_back(index);
+    else if(result==HoldResult::PGreat && note.longNote() && judgeT<note.timeSeconds+note.lengthSeconds)gReleasedLongNotes.push_back(index);
     if(result==HoldResult::PGreat && !note.endSampleId.empty())playKeySound(note.endSampleId);
     if(note.mode==bms::LongNoteMode::LN) {
         const bool lr2 = playUsesLr2Judgement();
@@ -2387,7 +2461,7 @@ void resolveHold(size_t lane,HoldResult result) {
         // the authored rank and the player's real release offset.
         // Autoplay releases on the tail itself.
         const auto grade=autoPlayedLane(static_cast<int>(lane))?TimingJudgement::PGreat:
-            bms::judgeOffset((judgePlayhead()-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),currentJudgementWindows());
+            bms::judgeOffset((judgeT-note.timeSeconds-note.lengthSeconds)/playbackTimingScale(),currentJudgementWindows());
         if(grade<=TimingJudgement::Good)addPlayCombo(1);
         showTimingJudgement(grade,2);
     } else {if(result==HoldResult::PGreat)addPlayCombo(1);showHoldJudgement(result,2);}

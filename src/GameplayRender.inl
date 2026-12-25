@@ -246,7 +246,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             frame.keyOn[skin]=gPressed[lane]?age(state.keyOn[lane]):-1;
             frame.keyOff[skin]=gPressed[lane]?-1:age(state.keyOff[lane]);
             frame.bomb[skin]=age(state.bomb[lane]);
-            frame.hold[skin]=gHolds[lane].active()?std::max(0.,(judgePlayhead()-gHolds[lane].startSeconds())*1000):-1;
+            frame.hold[skin]=gHolds[lane].active()?std::max(0.,(laneJudgePlayhead(static_cast<int>(lane))-gHolds[lane].startSeconds())*1000):-1;
         }
         // A ghost battle: the 2P lanes, judge letters and gauge play back what the ghost did.
         const bool ghost=gGhost&&!gGhostTimeline.empty()&&soluthm::skin::lr2::isBattleScreen(state.type);
@@ -572,7 +572,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
 #ifdef BMS_ENABLE_SKIN_BINDINGS
             const auto lr2Part=part==NotePart::LongBody?(held?PlayNotePart::HeldBody:PlayNotePart::Body):
                 part==NotePart::LongEnd?PlayNotePart::End:PlayNotePart::Start;
-            const double heldMs=held?std::max(0.,(judgePlayhead()-hold->startSeconds())*1000):-1;
+            const double heldMs=held?std::max(0.,(laneJudgePlayhead(lane)-hold->startSeconds())*1000):-1;
             if(lr2Note(lane,lr2Part,x,y,right,bottom,clip,opacity,heldMs))return true;
 #endif
             return drawNoteImage(dc,image(part),x,y,right,bottom,clip,opacity);

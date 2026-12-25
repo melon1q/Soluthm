@@ -41,6 +41,7 @@ const wchar_t* description(const SettingRow& row){
     case ID_NOTE_DISPLAY_OFFSET:return L"노트가 보이는 시점만 조절합니다.";
     case ID_AUDIO_LATENCY:return L"오디오 출력 지연에 맞춰 플레이 기준 시각을 보정합니다.";
     case ID_AUTO_JUDGE_MODE:return L"FAST/SLOW 경향으로 판정 보정을 제안하거나 실시간으로 적용합니다.";
+    case ID_LANE_AUTO_JUDGE:return L"레인마다 FAST/SLOW 경향을 따로 분석해 판정 시점을 보정합니다. 값은 직접 바꿀 수 없습니다.";
     case ID_GREEN_NUMBER:return L"녹색 숫자 · 0은 CLASSIC, 1~2000은 BPM이 바뀌어도 노트가 보이는 시간을 맞추는 FLOATING입니다.";
     case ID_NORMALIZE_PLAY:return L"플레이 음량 정규화 · 곡마다 다른 소리 크기를 비슷하게 맞춥니다.";
     case ID_NORMALIZE_PREVIEW:return L"미리듣기 음량 정규화 · 미리듣기의 소리 크기를 비슷하게 맞춥니다.";

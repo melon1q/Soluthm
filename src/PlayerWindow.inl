@@ -217,35 +217,51 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_AUTO_JUDGE_SUGGEST: {
         if (gPlaying || gLoading || gShowingResult) return 0;
         const auto targets = gAutoJudge.resultTargets(gTimingOffsets);
+        // With per-lane calibration only the lanes' judge timing can be corrected.
+        const bool perLane = gPlayLaneJudge;
+        const auto laneTargets = gLaneJudge.targets(gPlayLaneMs, gTimingOffsets.judgeMs);
         gAutoJudge.reset();
-        if (gAutoJudgeMode != bms::AutoJudgeAdjuster::Suggest) return 0;
+        gLaneJudge.reset();
+        if (gAutoJudgeMode != bms::AutoJudgeAdjuster::Suggest || (perLane && !gLaneJudgeEnabled)) return 0;
 
         struct OffsetChoice {
             int bms::TimingOffsets::* field;
             const wchar_t* name;
             const wchar_t* description;
         };
-        constexpr std::array choices{
+        static constexpr std::array choices{
             OffsetChoice{&bms::TimingOffsets::judgeMs, L"판정 시점", L"판정 기준만 이동"},
             OffsetChoice{&bms::TimingOffsets::audioMs, L"오디오 지연", L"오디오에 맞춰 판정·노트·BGA 기준을 함께 이동"},
             OffsetChoice{&bms::TimingOffsets::displayMs, L"노트 표시", L"노트가 판정선에 닿는 시점만 이동"}
         };
-        constexpr int firstButtonId = 100;
+        static constexpr int firstButtonId = 100;
         std::array<std::wstring, choices.size()> labels;
         std::array<TASKDIALOG_BUTTON, choices.size()> buttons{};
         UINT count = 0;
         for (size_t i = 0; i < choices.size(); ++i) {
             const auto& choice = choices[i];
             const int current = gTimingOffsets.*choice.field, target = targets.*choice.field;
+            if (perLane) {
+                labels[i] = choice.field == &bms::TimingOffsets::judgeMs
+                    ? uiText(L"레인별 판정 시점") + L"\n" + uiText(L"아래 레인의 판정 기준만 이동")
+                    : uiText(choice.name) + L" · " + std::to_wstring(current) + L" ms\n" + uiText(L"레인별 판정 자동 보정 중에는 사용할 수 없습니다");
+                buttons[count++] = {firstButtonId + static_cast<int>(i), labels[i].c_str()};
+                continue;
+            }
             if (current == target) continue;
             labels[i] = uiText(choice.name) + L" · " + std::to_wstring(current) + L" → " +
                 std::to_wstring(target) + L" ms\n" + uiText(choice.description);
             buttons[count++] = {firstButtonId + static_cast<int>(i), labels[i].c_str()};
         }
-        if (!count) return 0;
+        if (!count || (perLane && laneTargets == gPlayLaneMs)) return 0;
 
-        const auto title = uiText(L"자동 판정 보정"), instruction = uiText(L"보정할 오프셋을 선택하세요."),
-            content = uiText(L"이번 플레이의 FAST/SLOW 경향을 바탕으로 계산한 값입니다.");
+        const auto title = uiText(L"자동 판정 보정"), instruction = uiText(L"보정할 오프셋을 선택하세요.");
+        auto content = uiText(L"이번 플레이의 FAST/SLOW 경향을 바탕으로 계산한 값입니다.");
+        if (perLane)
+            for (int lane = 0; lane < bms::maxLanes; ++lane)
+                if (const auto at = static_cast<size_t>(lane); laneTargets[at] != gPlayLaneMs[at])
+                    content += L"\n[" + laneJudgeName(gPlayLaneJudgeMode, lane) + L"]  " + signedMs(gPlayLaneMs[at]) + L" → " +
+                        signedMs(laneTargets[at]) + L" ms";
         TASKDIALOGCONFIG dialog{};
         dialog.cbSize = sizeof(dialog);
         dialog.hwndParent = gWindow;
@@ -257,11 +273,21 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         dialog.cButtons = count;
         dialog.pButtons = buttons.data();
         dialog.nDefaultButton = IDCANCEL;
+        if (perLane) dialog.pfCallback = [](HWND page, UINT notification, WPARAM, LPARAM, LONG_PTR) -> HRESULT {
+            if (notification == TDN_CREATED)
+                for (size_t i = 0; i < choices.size(); ++i)
+                    if (choices[i].field != &bms::TimingOffsets::judgeMs)
+                        SendMessageW(page, TDM_ENABLE_BUTTON, static_cast<WPARAM>(firstButtonId) + i, FALSE);
+            return S_OK;
+        };
         int selected{};
         if (SUCCEEDED(TaskDialogIndirect(&dialog, &selected, nullptr, nullptr)) &&
             selected >= firstButtonId && selected < firstButtonId + static_cast<int>(choices.size())) {
             const auto field = choices[static_cast<size_t>(selected - firstButtonId)].field;
-            gTimingOffsets.*field = targets.*field;
+            if (perLane) { // only what the dialog listed: a lane the game played itself keeps its saved offset
+                for (size_t lane = 0; lane < laneTargets.size(); ++lane)
+                    if (laneTargets[lane] != gPlayLaneMs[lane]) gLaneJudgeOffsets[gPlayLaneJudgeMode][lane] = laneTargets[lane];
+            } else gTimingOffsets.*field = targets.*field;
             saveDisplaySettings();
         }
         return 0;
