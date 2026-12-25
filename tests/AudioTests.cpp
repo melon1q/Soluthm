@@ -374,6 +374,26 @@ int main(int argc, char** argv) {
             std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
     try {
         std::filesystem::create_directories(root);
+        {
+            // OGG files whose comment header asks for more than the file holds (CVE-2023-45679, 45680, 45681).
+            const auto u32 = [](std::uint32_t value) { return std::string(reinterpret_cast<const char*>(&value), 4); };
+            const auto page = [&](char flags, std::uint32_t number, const std::string& packet) {
+                return std::string("OggS\0", 5) + flags + std::string(8, '\0') + u32(1) + u32(number) + u32(0) + '\1' +
+                    static_cast<char>(packet.size()) + packet;
+            };
+            const auto identity = "\1vorbis" + u32(0) + '\2' + u32(44100) + u32(0) + u32(0) + u32(0) + '\xB8' + '\1';
+            std::string items;
+            for (int i = 0; i < 8; ++i) items += u32(1) + 'a';
+            const std::pair<std::uint32_t, std::string> comments[]{
+                {0x20000001, items + u32(0xFFFFFFFE)}, {0x10000000, {}}, {64, u32(0xFFFFFFFE)}, {1, u32(0x7FFFFFFF)}};
+            for (const auto& [count, tail] : comments) {
+                const auto file = root / L"broken.ogg";
+                { std::ofstream out(file, std::ios::binary); out << page(2, 0, identity) << page(0, 1, "\3vorbis" + u32(1) + 'x' + u32(count) + tail); }
+                AudioEngine engine;
+                std::wstring reason;
+                if (engine.loadEffect(L"broken", file, reason)) throw std::runtime_error("a damaged OGG file was accepted");
+            }
+        }
         const auto wavePath = root / L"generated-tone.wav";
         writeWave(wavePath);
         bms::Chart chart;

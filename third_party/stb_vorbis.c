@@ -7,6 +7,12 @@
 // sponsored by Phillip Bennefall, Marc Andersen, Aaron Baker,
 // Elias Software, Aras Pranckevicius, and Sean Barrett.
 //
+// LOCAL CHANGES (Soluthm)
+//
+//   v1.22 trusts lengths and counts read from the file. Lines marked "Soluthm:" check them:
+//   the comment header, the submap arrays, DECODE and allocation sizes that do not fit an int.
+//   Written here from the descriptions of CVE-2023-45675 to CVE-2023-45682, not copied from a published patch.
+//
 // LICENSE
 //
 //   See end of file for license information.
@@ -755,8 +761,8 @@ typedef struct
    uint16 coupling_steps;
    MappingChannel *chan;
    uint8  submaps;
-   uint8  submap_floor[15]; // varies
-   uint8  submap_residue[15]; // varies
+   uint8  submap_floor[16]; // varies. Soluthm: was 15, but submaps goes up to 16
+   uint8  submap_residue[16]; // varies
 } Mapping;
 
 typedef struct
@@ -947,8 +953,11 @@ static void *make_block_array(void *mem, int count, int size)
    return p;
 }
 
-static void *setup_malloc(vorb *f, int sz)
+static void *setup_malloc(vorb *f, size_t size)
 {
+   int sz;
+   if (size > 0x7ffffff0) return NULL; // Soluthm: the size was cut to an int
+   sz = (int) size;
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer) {
@@ -966,8 +975,11 @@ static void setup_free(vorb *f, void *p)
    free(p);
 }
 
-static void *setup_temp_malloc(vorb *f, int sz)
+static void *setup_temp_malloc(vorb *f, size_t size)
 {
+   int sz;
+   if (size > 0x7ffffff0) return NULL; // Soluthm: as setup_malloc
+   sz = (int) size;
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    if (f->alloc.alloc_buffer) {
       if (f->temp_offset - sz < f->setup_offset) return NULL;
@@ -1753,7 +1765,7 @@ static int codebook_decode_scalar(vorb *f, Codebook *c)
 
 #define DECODE(var,f,c)                                       \
    DECODE_RAW(var,f,c)                                        \
-   if (c->sparse) var = c->sorted_values[var];
+   if (c->sparse && var >= 0) var = c->sorted_values[var]; /* Soluthm: var >= 0 */
 
 #ifndef STB_VORBIS_DIVIDES_IN_CODEBOOK
   #define DECODE_VQ(var,f,c)   DECODE_RAW(var,f,c)
@@ -3577,6 +3589,13 @@ static int is_whole_packet_present(stb_vorbis *f)
 }
 #endif // !STB_VORBIS_NO_PUSHDATA_API
 
+// Soluthm: a comment header cannot hold more items than the file has room for.
+static int comment_length_ok(vorb *f, int count, int bytes_each)
+{
+   if (count < 0 || count > 0x7ffffff0 / 8) return FALSE;
+   return IS_PUSH_MODE(f) || (uint32) count <= f->stream_len / bytes_each;
+}
+
 static int start_decoder(vorb *f)
 {
    uint8 header[6], x,y;
@@ -3650,6 +3669,7 @@ static int start_decoder(vorb *f)
    if (!vorbis_validate(header))                    return error(f, VORBIS_invalid_setup);
    //file vendor
    len = get32_packet(f);
+   if (!comment_length_ok(f, len, 1))               return error(f, VORBIS_invalid_setup); // Soluthm
    f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
    if (f->vendor == NULL)                           return error(f, VORBIS_outofmem);
    for(i=0; i < len; ++i) {
@@ -3657,16 +3677,22 @@ static int start_decoder(vorb *f)
    }
    f->vendor[len] = (char)'\0';
    //user comments
-   f->comment_list_length = get32_packet(f);
+   // Soluthm: the count is stored only once the list exists, and the list starts out empty for vorbis_deinit
+   len = get32_packet(f);
+   if (!comment_length_ok(f, len, 4))               return error(f, VORBIS_invalid_setup);
+   f->comment_list_length = 0;
    f->comment_list = NULL;
-   if (f->comment_list_length > 0)
+   if (len > 0)
    {
-      f->comment_list = (char**) setup_malloc(f, sizeof(char*) * (f->comment_list_length));
+      f->comment_list = (char**) setup_malloc(f, sizeof(char*) * len);
       if (f->comment_list == NULL)                  return error(f, VORBIS_outofmem);
+      memset(f->comment_list, 0, sizeof(char*) * len);
+      f->comment_list_length = len;
    }
 
    for(i=0; i < f->comment_list_length; ++i) {
       len = get32_packet(f);
+      if (!comment_length_ok(f, len, 1))            return error(f, VORBIS_invalid_setup); // Soluthm
       f->comment_list[i] = (char*)setup_malloc(f, sizeof(char) * (len+1));
       if (f->comment_list[i] == NULL)               return error(f, VORBIS_outofmem);
 
@@ -3850,6 +3876,8 @@ static int start_decoder(vorb *f)
          uint16 *mults;
          c->minimum_value = float32_unpack(get_bits(f, 32));
          c->delta_value = float32_unpack(get_bits(f, 32));
+         // Soluthm: entries * dimensions must fit an int
+         if (c->dimensions && c->entries > 0x7fffffff / c->dimensions) return error(f, VORBIS_invalid_setup);
          c->value_bits = get_bits(f, 4)+1;
          c->sequence_p = get_bits(f,1);
          if (c->lookup_type == 1) {
