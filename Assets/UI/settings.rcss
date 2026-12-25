@@ -43,6 +43,7 @@ button:disabled, .seg button.disabled, select:disabled, input:disabled { opacity
 .row > label, .row > .name, .row > .help-toggle { width: 148px; flex-shrink: 0; }
 .ctl { display: flex; align-items: center; flex-grow: 1; min-width: 0; max-width: 340px; }
 .hint, .description { font-size: 13px; line-height: 1.5; word-break: break-word; color: #b6b6b6; margin: 6px 0 2px; }
+#lane-judge-values { white-space: pre-line; padding: 0 8px; }
 .row .hint { margin: 0; flex-grow: 1; min-width: 0; }
 .help-toggle { text-align: left; white-space: normal; padding: 2px 4px; border-color: transparent; background-color: transparent; }
 .row > .help-toggle { font-size: 15px; padding-left: 0; }

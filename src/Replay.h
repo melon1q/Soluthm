@@ -33,7 +33,9 @@ namespace bms {
 
 // Press and Release are judged key input. Lift is a key that came up without being judged (paused,
 // or the window lost focus). Tick is a frame whose time alone changed the play. Quit ends the play.
-enum class ReplayAction : char { Press = 'P', ScratchA='A', ScratchB='B', Reverse='V', Release = 'R', Lift = 'L', Tick = 'T', Quit = 'Q' };
+// LaneOffset sets a lane's own judge offset from there on: its judge field holds milliseconds. The judge time
+// of every other step is the common one, without the lane's offset.
+enum class ReplayAction : char { Press = 'P', ScratchA='A', ScratchB='B', Reverse='V', Release = 'R', Lift = 'L', Tick = 'T', Quit = 'Q', LaneOffset = 'O' };
 
 struct ReplayEvent {
     ReplayAction action{ReplayAction::Tick};
@@ -224,7 +226,7 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
         auto row = takeUntil(text, '\n');
         const auto action = takeUntil(row, ' ');
         ReplayEvent event;
-        if (action.size() != 1 || std::string_view("PRLTQABV").find(action[0]) == std::string_view::npos) return std::nullopt;
+        if (action.size() != 1 || std::string_view("PRLTQABVO").find(action[0]) == std::string_view::npos) return std::nullopt;
         event.action = static_cast<ReplayAction>(action[0]);
         const bool fields = read(takeUntil(row, ' '), event.lane) && read(takeUntil(row, ' '), event.playhead) && read(row, event.judge);
         if (!fields || event.lane < 0 || event.lane >= maxLanes || !std::isfinite(event.playhead) || !std::isfinite(event.judge))

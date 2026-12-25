@@ -135,9 +135,12 @@ Outcome play(const std::filesystem::path& path,double pauseAt,double quitAt) {
     const auto actions=script(gCharts[0]);
     std::size_t next=0;
     unsigned seen=focusLosses;
+    bool moved=false;
     const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(30);
     while(gPlaying) {
         require(std::chrono::steady_clock::now()<limit,"play did not finish");
+        // As the realtime calibration does, in the middle of a long note.
+        if(gPlayLaneJudge&&!moved&&gPlayhead>1.3){moved=true;setPlayLaneMs(3,25,gPlayhead);}
         resumeAfterFocusLoss(seen);
         const double now=heardPlayhead();
         for(;gPlaying&&next<actions.size()&&actions[next].time<=now;++next) {
@@ -297,6 +300,9 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
     writeFixture(work,path,lnMode);
     gPlayRecords.clear();gPlayRecordsFile=work/L"records.ini";
     gGrooveGaugeMode=gauge;gLaneOption=lane;gTimingOffsets={};gAutoJudgeMode=bms::AutoJudgeAdjuster::Off;
+    const bool lanes=name=="ln-random"||name=="hcn-mirror"; // with per-lane judge offsets
+    gLaneJudgeEnabled=lanes;gLaneJudgeOffsets={};
+    if(lanes)gLaneJudgeOffsets[static_cast<std::size_t>(bms::ChartMode::FiveKey)]={0,30,-25,-15,12,40};
     gReplayRules={1,2,3,4};
     const auto played=play(path,pauseAt,quitAt);
     gReplayRules={};
@@ -311,16 +317,20 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
             require(replayStore().load(key,bms::ReplaySlot::Last,slot)==saved,"first record did not populate replay slot");
     }
     require(saved->events.size()<600,name+": idle frames were recorded");
+    require(std::count_if(saved->events.begin(),saved->events.end(),[](const auto& event){return event.action==bms::ReplayAction::LaneOffset;})==
+        (lanes?6:0),name+": the lane offsets are not in the replay");
     const auto replay=std::make_shared<const bms::ReplayData>(std::move(*saved));
     const auto record=*gPlayRecordStore.findPlayed(key);
     // Settings of the viewer that must not matter.
     gGrooveGaugeMode=gauge==GrooveGaugeMode::Normal?GrooveGaugeMode::Hard:GrooveGaugeMode::Normal;
     gLaneOption=lane==bms::LaneOption::Off?bms::LaneOption::SRandom:bms::LaneOption::Off;
     gTimingOffsets.judgeMs=40;gAccuracyLimit=AccuracyLimit::BelowPGreat;
+    gLaneJudgeEnabled=true;for(auto& mode:gLaneJudgeOffsets)mode.fill(-60);
     same(played,watch(path,replay,1,true),name+" (short frames)");
     same(played,watch(path,replay,35,false),name+" (long frames)");
     same(played,watch(path,replay,400,false),name+" (very long frames)");
     gAccuracyLimit=AccuracyLimit::None;gTimingOffsets={};
+    gLaneJudgeEnabled=false;gLaneJudgeOffsets={};
     require(gPlayRecordStore.findPlayed(key)->playCount==record.playCount,name+": watching counted as a play");
     require(replayStore().load(key,bms::ReplaySlot::Last)==*replay,name+": watching rewrote the replay");
     faceGhost(path,replay,played,name);

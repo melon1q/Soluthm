@@ -39,6 +39,7 @@ void format() {
     auto data = sample();
     data.lr2Judgement = true;
     data.sRandomCorrection = 1;
+    data.events.insert(data.events.begin(), {bms::ReplayAction::LaneOffset, 7, -10, -12});
     const auto text = bms::serializeReplay(data);
     const auto read = bms::parseReplay(text);
     require(read && *read == data, "a replay does not read back exactly");
@@ -53,8 +54,8 @@ void format() {
     require(!bms::parseReplay(replaced(text, "P 1 ", "X 1 ")), "unknown action accepted");
     require(!bms::parseReplay(replaced(text, "P 1 ", "P 26 ")), "lane out of range accepted");
     require(!bms::parseReplay(replaced(text, "P 1 0.1 ", "P 1 nan ")), "non-finite time accepted");
-    require(!bms::parseReplay(replaced(text, "events=5", "events=6")), "wrong event count accepted");
-    require(!bms::parseReplay(replaced(text, "events=5", "events=999999999")), "huge event count accepted");
+    require(!bms::parseReplay(replaced(text, "events=6", "events=7")), "wrong event count accepted");
+    require(!bms::parseReplay(replaced(text, "events=6", "events=999999999")), "huge event count accepted");
     require(!bms::parseReplay(replaced(text, "laneSeed=", "laneSeedX=")), "missing field accepted");
     require(!bms::parseReplay(replaced(text, "exScore=321", "exScore=many")), "unreadable number accepted");
 }

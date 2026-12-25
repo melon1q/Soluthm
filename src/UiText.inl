@@ -206,6 +206,9 @@ constexpr ChartUiTranslation uiTranslations[]{
     {L"판정 시점", L"Judge Timing", L"判定タイミング"}, {L"판정 기준만 이동", L"Moves the judgement only", L"判定の基準のみ動かします"},
     {L"오디오 지연", L"Audio Latency", L"オーディオ遅延"}, {L"오디오에 맞춰 판정·노트·BGA 기준을 함께 이동", L"Moves judgement, notes and BGA together to fit the audio", L"オーディオに合わせて判定・ノーツ・BGAの基準をまとめて動かします"},
     {L"노트 표시", L"Note Display", L"ノーツ表示"}, {L"노트가 판정선에 닿는 시점만 이동", L"Moves only when notes reach the judge line", L"ノーツが判定ラインに届くタイミングのみ動かします"},
+    {L"레인별 판정 시점", L"Judge Timing per Lane", L"レーン別判定タイミング"}, {L"위 레인의 판정 기준만 이동", L"Moves the judgement of the lanes above only", L"上記レーンの判定の基準のみ動かします"},
+    {L"레인별 판정 자동 보정 중에는 사용할 수 없습니다", L"Not available with per-lane auto calibration", L"レーン別自動判定補正中は使用できません"},
+    {L"레인마다 FAST/SLOW 경향을 따로 분석해 판정 시점을 보정합니다. 값은 직접 바꿀 수 없습니다.", L"Corrects each lane's judge timing from its own FAST/SLOW tendency. The values cannot be edited.", L"レーンごとのFAST/SLOWの傾向から判定タイミングを補正します。値は手動では変更できません。"},
     {L"보정할 오프셋을 선택하세요.", L"Choose the offset to correct.", L"補正するオフセットを選んでください。"},
     {L"이번 플레이의 FAST/SLOW 경향을 바탕으로 계산한 값입니다.", L"Worked out from the FAST/SLOW tendency of this play.", L"今回のプレイのFAST/SLOWの傾向から計算した値です。"},
     // Courses

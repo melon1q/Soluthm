@@ -95,6 +95,27 @@ int main() {
         for (int i = 0; i < 50; ++i) shifting.feed(9.0);
         require(!shifting.suggestion(0), "inconsistent halves are not applied");
 
+        // Per-lane calibration: each lane follows its own bias, on top of the common judge offset.
+        {
+            bms::LaneJudgeAdjuster lanes;
+            for (int i = 0; i < 60; ++i) { lanes.feed(1, 12.0); lanes.feed(2, -9.0); lanes.feed(3, 4.0); if (i < 29) lanes.feed(5, 20.0); }
+            bms::LaneOffsets offsets{}; offsets[4] = 7;
+            const auto targets = lanes.targets(offsets, 4);
+            require(targets[1] == 8 && targets[2] == -13, "lanes are corrected in their own direction, less the common offset");
+            require(targets[3] == 0 && targets[4] == 7 && targets[5] == 0, "lanes without a clear bias keep their offset");
+            require(lanes.step(1, 0, 4) == 2 && lanes.step(1, 2, 4) == 2 && lanes.step(2, 0, 4) == -2, "realtime steps are damped per lane");
+            lanes.reset(); require(lanes.targets(offsets, 4) == offsets, "reset clears every lane");
+
+            bms::LaneOffsetTable table{};
+            table[2][0] = 3; table[2][7] = -12; table[7][25] = 200;
+            const auto text = bms::laneOffsetsText(table);
+            require(bms::parseLaneOffsets(text) == table, "lane offsets read back");
+            require(bms::laneOffsetsText({}).empty() && bms::parseLaneOffsets(L"") == bms::LaneOffsetTable{}, "no lane offsets");
+            const auto damaged = bms::parseLaneOffsets(L"2:5,999,x;5:1");
+            require(damaged[2][0] == 5 && damaged[2][1] == 200 && damaged[2][2] == 0 && damaged[5][0] == 0, "damaged lane offsets");
+            require(bms::parseLaneOffsets(L"99:1") == bms::LaneOffsetTable{}, "unknown mode");
+        }
+
         // Reset clears history.
         late.reset(); require(!late.suggestion(0) && late.samples() == 0, "reset clears");
         std::cout << "TimingCalibrationTests passed\n";

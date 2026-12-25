@@ -5,7 +5,10 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cwchar>
 #include <optional>
+#include <string>
+#include <utility>
 
 namespace bms {
 // Estimates the player's FAST/SLOW bias from raw hit offsets.
@@ -112,4 +115,64 @@ private:
     BiasEstimator estimator_;
     int sinceUpdate_{};
 };
+
+// Per-lane judge offsets in ms, added to TimingOffsets::judgeMs. Only the calibration writes them.
+inline constexpr size_t judgeLaneCount = 26; // bms::maxLanes
+inline constexpr size_t judgeModeCount = 11; // one set per bms::ChartMode: the same lane is another key elsewhere
+using LaneOffsets = std::array<int, judgeLaneCount>;
+using LaneOffsetTable = std::array<LaneOffsets, judgeModeCount>;
+
+// One adjuster per lane. The adjusters see a lane's whole judge offset (common + lane), so changing the
+// common offset only changes what is left for the lane.
+class LaneJudgeAdjuster {
+public:
+    void reset() noexcept { for (auto& lane : lanes_) lane.reset(); }
+    void feed(size_t lane, double rawMs) noexcept { if (lane < lanes_.size()) lanes_[lane].feed(rawMs); }
+    // The lane's next offset for the realtime mode; laneMs when nothing should change.
+    int step(size_t lane, int laneMs, int judgeMs) noexcept {
+        return lane < lanes_.size() ? clampOffsetMs(lanes_[lane].step(judgeMs + laneMs) - judgeMs) : laneMs;
+    }
+    // The full correction of every lane with a persistent bias; the other lanes keep their offset.
+    LaneOffsets targets(const LaneOffsets& current, int judgeMs) const noexcept {
+        auto out = current;
+        for (size_t lane = 0; lane < lanes_.size(); ++lane)
+            if (const auto total = lanes_[lane].suggestion(judgeMs + current[lane])) out[lane] = clampOffsetMs(*total - judgeMs);
+        return out;
+    }
+private:
+    std::array<AutoJudgeAdjuster, judgeLaneCount> lanes_{};
+};
+
+// "2:0,3,-2;5:1": the chart mode and its lanes from 0, without trailing zeros or modes that hold none.
+inline std::wstring laneOffsetsText(const LaneOffsetTable& table) {
+    std::wstring out;
+    for (size_t mode = 0; mode < table.size(); ++mode) {
+        size_t count = table[mode].size();
+        while (count && !table[mode][count - 1]) --count;
+        if (!count) continue;
+        if (!out.empty()) out += L';';
+        out += std::to_wstring(mode) + L':';
+        for (size_t lane = 0; lane < count; ++lane) out += (lane ? L"," : L"") + std::to_wstring(table[mode][lane]);
+    }
+    return out;
+}
+// Stops at the first damaged part and keeps what was read before it.
+inline LaneOffsetTable parseLaneOffsets(const std::wstring& text) {
+    LaneOffsetTable table{};
+    const wchar_t* at = text.c_str();
+    for (wchar_t* end{}; *at; ++at) {
+        const long mode = std::wcstol(at, &end, 10);
+        if (end == at || *end != L':' || mode < 0 || mode >= static_cast<long>(judgeModeCount)) break;
+        at = end;
+        for (size_t lane = 0; lane < judgeLaneCount && (lane == 0 || *at == L','); ++lane) {
+            const long value = std::wcstol(at + 1, &end, 10);
+            if (end == at + 1) return table;
+            table[static_cast<size_t>(mode)][lane] = static_cast<int>(
+                std::clamp(value, -static_cast<long>(TimingOffsets::limitMs), static_cast<long>(TimingOffsets::limitMs)));
+            at = end;
+        }
+        if (*at != L';') break;
+    }
+    return table;
+}
 } // namespace bms

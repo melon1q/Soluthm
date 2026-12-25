@@ -45,6 +45,7 @@ const std::vector<SettingRow>& settingRows() {
         {0,L"Note Display Timing",K::Range,ID_NOTE_DISPLAY_OFFSET,-200,200,1,L" ms"},
         {0,L"Judge Timing",K::Range,ID_JUDGE_TIMING_OFFSET,-100,100,1,L" ms"},
         {0,L"Auto Judge Adjust",K::Select,ID_AUTO_JUDGE_MODE},
+        {0,L"Per-Lane Auto Judge",K::Select,ID_LANE_AUTO_JUDGE},
         {6,L"Key Bindings...",K::Open},
         {6,L"Controller Polling Rate",K::Select,ID_CONTROLLER_POLL_RATE},
         {2,L"Master Volume",K::Range,ID_VOLUME_BASE,0,100,5,L"%"},

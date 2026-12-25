@@ -9,6 +9,7 @@ bool judgeReplaySilently(const bms::Chart& chart,const std::shared_ptr<const bms
                          const std::function<void()>& begin,const std::function<void(const bms::ReplayEvent&)>& observe) {
     const bool showingResult=std::exchange(gShowingResult,false);
     const bool autoScratch=std::exchange(gPlayAutoScratch,false); // the ghost pressed its own scratch
+    const auto laneMs=std::exchange(gPlayLaneMs,{}); // the replay sets the offsets it was judged with
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     const auto lr2State=gLr2Play;
 #endif
@@ -47,6 +48,7 @@ bool judgeReplaySilently(const bms::Chart& chart,const std::shared_ptr<const bms
     gGhostPass=false;
     gShowingResult=showingResult;
     gPlayAutoScratch=autoScratch;
+    gPlayLaneMs=laneMs;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gLr2Play=lr2State;
     gBeatorajaRecentJudges.reset();
