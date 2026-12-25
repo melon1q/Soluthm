@@ -189,7 +189,7 @@ void irSkinFetch(const IrTarget& target) {
                             if(choice==L"next"&&reply.own&&row.rank<reply.own->rank&&
                                (!reply.targetEx||row.score.ex<*reply.targetEx))reply.targetEx=row.score.ex;
                         }
-                    }else if(!legacy){
+                    }else if(!legacy&&choice.rfind(L"profile:",0)!=0)try{ // a local profile's score is not on the server
                         auto data=bms::ir::requestJson(server,token,L"/v2/rivals/"+chart.id+L"/"+std::to_wstring(chart.notes),L"GET");
                         auto& rows=data[L"rivals"];
                         if(rows.array.size()<=20)for(auto& row:rows.array){
@@ -198,8 +198,13 @@ void irSkinFetch(const IrTarget& target) {
                             if(choice==L"@"+row[L"alias"].str()||(choice==L"best"&&(!reply.targetEx||ex>*reply.targetEx)))
                                 reply.targetEx=int(ex);
                         }
+                    }catch(const std::wstring& error){
+                        // The ranking itself arrived and is still shown, only without a rival. An ended session signs in again.
+                        if(error==bms::ir::statusError(401))return {{}, {}, error};
                     }
                     return reply;
+                } catch (const std::wstring& error) {
+                    return {{}, {}, error};
                 } catch (const std::exception&) {
                     return {{}, {}, L"IR 요청을 완료하지 못했습니다."};
                 }
@@ -275,7 +280,7 @@ void CALLBACK irSkinTick(HWND window, UINT, UINT_PTR, DWORD) {
     }
     if (gIrFetch.valid() && gIrFetch.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         bms::ir::Reply reply;
-        try { reply = gIrFetch.get(); } catch (const std::exception&) { reply.error = L"IR 요청을 완료하지 못했습니다."; }
+        try { reply = gIrFetch.get(); } catch (...) { reply.error = L"IR 요청을 완료하지 못했습니다."; }
         if (gIrFetchGeneration == gIrGeneration) {
             if (reply.error == bms::ir::statusError(401)) {
                 irSessionExpired();
