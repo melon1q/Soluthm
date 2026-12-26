@@ -76,8 +76,8 @@ public:
             if (fallback.empty()) {
                 VideoFrameScaler scaler;
                 std::vector<uint32_t> complete;
-                scaler.scaleRegions(plane->data(),sourceWidth,sourceHeight,nv12Matrix,nv12FullRange,
-                                    width,height,{{0,0,width,height}},complete);
+                scaler.scaleNv12(plane->data(),sourceWidth,sourceHeight,nv12Matrix,nv12FullRange,
+                                 width,height,complete);
                 fallback.swap(complete);
                 fallbackCapacity.store(fallback.capacity());
             }
@@ -242,7 +242,15 @@ public:
                                 }
                             }
                             bool scaled = true;
-                            if (!frame->partial) {
+                            if (frame->plane) {
+                                scaled = width > 0 && height > 0 && uint64_t(width) * height * 4 <= 256ull * 1024 * 1024;
+                                if (scaled && frame->partial)
+                                    scaler.scaleRegions(frame->plane->data(),source.width,source.height,
+                                        frame->nv12Matrix,frame->nv12FullRange,width,height,frame->prepared,frame->pixels);
+                                else if (scaled)
+                                    scaler.scaleNv12(frame->plane->data(),source.width,source.height,
+                                        frame->nv12Matrix,frame->nv12FullRange,width,height,frame->pixels);
+                            } else {
                                 const auto& pixels = video.pixels();
                                 if (enlarge) {
                                     // A canvas resize can reuse the same enlarged source frame.
@@ -254,17 +262,13 @@ public:
                                     }
                                     if (scaled)
                                         scaled = scaler.scale(source.width, source.height, resampledRgb, width, height, frame->pixels);
-                                } else if (!frame->plane && rgbSize != native && bms::VideoFrameSize{width, height} != rgbSize) {
+                                } else if (rgbSize != native && bms::VideoFrameSize{width, height} != rgbSize) {
                                     scaled = rgbResampler.scale(native.width, native.height, pixels,
                                                                  rgbSize.width, rgbSize.height, resampledRgb) &&
                                              scaler.scale(source.width, source.height, resampledRgb, width, height, frame->pixels);
                                 } else {
-                                    const auto input = frame->plane ? source : native;
-                                    scaled = scaler.scale(input.width, input.height, pixels, width, height, frame->pixels);
+                                    scaled = scaler.scale(native.width, native.height, pixels, width, height, frame->pixels);
                                 }
-                            } else {
-                                scaler.scaleRegions(frame->plane->data(),source.width,source.height,
-                                    frame->nv12Matrix,frame->nv12FullRange,width,height,frame->prepared,frame->pixels);
                             }
 #ifdef BMS_HUD_FRAME_PROBE
                             VideoFrameMetrics::capacity(oldCapacity,frame->pixels.capacity());

@@ -8,7 +8,7 @@
 | 노트·자체 스킨 | `GameplayRender.inl`의 가시 범위 탐색과 `gGpuNotePass`, `skin/SkinRenderer.cpp`의 `prepare`, `draw` | 단조 스크롤은 이진 탐색과 클리핑을 사용한다. 자체 스킨의 하이브리드 경로는 일부 그림을 CPU에서 만들고 영역을 업로드한다. 정적 스킨 비트맵, 글리프, 스프라이트는 이미 캐시한다. GPU 명령의 투명 사각형·완전히 잘린 스프라이트와 연속 중복 Transform을 생략했다. |
 | Beatoraja | `SkinRenderer.cpp`의 `drawImported`, `draw`, `CompositionPresenter.h`의 `bitmapSprite`, `drawFrame` | 아틀라스 비트맵과 연속 호환 노트 스프라이트를 재사용한다. 효과 및 클립에 필요한 Transform만 제출한다. 배경을 참조하는 일부 블렌드는 `Flush`와 `CopyFromBitmap`이 남는다. |
 | LR2 | `skin/lr2/Lr2Preview.cpp`의 `PreviewScene::draw`, `Lr2HybridUpscale.h`, `CompositionPresenter.h`의 `setFrameUpscale` | LR2 그림 순서, 블렌드, 원본/출력 좌표와 클립 경계를 이용한다. 글리프 배치와 Hybrid 업스케일의 전체화면 삼각형이 이미 있다. 일반 비트맵의 투명 출력과 중복 Transform만 생략했다. 배경 참조 블렌드의 부분 복사, 선택적 업스케일 표면, 화면 유지와 스크린샷 readback이 남는다. |
-| BGA 영상 | `VideoBga.h`의 `open`과 샘플 읽기, `AsyncVideoBga.h`, `CompositionPresenter.h`의 `prepareVideo`, `uploadVideo` | Source Reader에 DXGI device manager를 연결하지 않아 GPU 디코더 표면을 직접 받는 경로가 없다. 조건을 만족하면 기존 NV12 영상 프로세서가 GPU에서 BGRA로 변환한다. 이전에 제출한 세대와 같으면 업로드와 변환을 생략한다. 새 프레임은 매핑된 피치가 같을 때 Y/UV를 한 번에 복사한다. 동적 NV12 → 기본 사용 NV12 GPU 복사는 프로세서 입력 호환성을 위해 남겨둔다. |
+| BGA 영상 | `VideoBga.h`의 `open`과 샘플 읽기, `AsyncVideoBga.h`, `VideoFrameScaler.h`, `CompositionPresenter.h`의 `prepareVideo`, `uploadVideo` | Media Foundation의 NV12 버퍼는 행 피치가 맞으면 연속된 Y/UV 데이터를 묶어 복사한다. GPU 경로는 NV12 영상 프로세서에서 BGRA로 변환하며, 같은 GPU 리소스에서 디코딩된 버퍼와 색공간이 같으면 CPU 캔버스가 다시 준비돼도 업로드를 재사용한다. 새 프레임은 매핑된 피치가 같을 때 Y/UV를 한 번에 복사한다. 동적 NV12 → 기본 사용 NV12 GPU 복사는 프로세서 입력 호환성에 필요하다. CPU 경로는 NV12에서 필요한 BGRA 출력 또는 HUD 영역을 바로 생성하고, 원본과 출력 크기가 같으면 보간을 생략한다. |
 | BGA 정지 이미지·합성 | `Main.cpp`의 `drawBgaBackplate`, `CompositionPresenter.h`의 `hybridBackground`, `uploadHybridBackdrop`, `uploadHybrid` | 고정 뷰포트의 크기 제한, 변경 세대 추적, GPU 소스 이미지 재사용과 행 단위 업로드가 이미 있다. BGA 표시를 끄면 GPU 배경 텍스처와 영상 변환 리소스를 해제하고 검은 Clear 위에 기존 CPU HUD 영역을 합성한다. |
 | RmlUi·GDI | `RmlSongListRenderer.cpp`의 프레임 readback, `RmlSettingsHost.cpp`의 그리기, `SkinApplication.cpp`의 오버레이 | RmlUi 오프스크린 출력 및 일부 스킨 폴백은 스테이징 복사와 동기 `Map(READ)`를 사용한다. 플레이의 일반 스왑체인 제출 경로와 별도로 측정한다. |
 
@@ -32,3 +32,5 @@ Direct2D 경로에서 물리 D3D11 Draw·바인딩 호출과 버퍼 소유권은
 ## 결과 범위
 
 작업 트리의 기존 플레이 진단(2026-12-10)은 1920×1080, 240Hz, 무제한 모드에서 GPU 제출 18,848회, 지연 102,209회, NV12 업로드 1,905회를 79.21초 동안 기록했다. 해당 값은 변경 전후를 통제한 측정이 아니며 GPU 사용률이나 VRAM 값도 포함하지 않는다. 이번 변경의 실측 절감률은 기록하지 않았다.
+
+NV12 변환을 분리해 측정한 Linux GCC 14.2 `-O2` 환경에서는 1920×1080 합성 프레임을 1040×585 BGRA로 변환하는 시간의 중앙값이 11.61ms에서 10.16ms로 줄었다. 기존 경로와 변경 경로를 예열한 뒤 순서를 교대해 각각 25회 측정했으며 출력 픽셀이 일치했다. Windows의 Media Foundation 디코딩과 D3D11 업로드, 플레이 프레임 시간은 미측정이다.

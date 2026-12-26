@@ -33,6 +33,14 @@ int main() { try {
     std::vector<uint8_t> packed;
     check(pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed) && packed.size() == bytes(w, h), "pack failed");
     check(packed[0] == 0 && packed[5] == 11 && packed[8] == 100 && packed[11] == 103, "pack layout wrong");
+    const auto expected = packed;
+    check(pack(expected.data(), expected.size(), w, w, h, h, packed) && packed == expected,
+          "contiguous NV12 pack layout wrong");
+    std::vector<uint8_t> paddedLuma(w * aligned + w * h / 2, 0xee);
+    std::copy_n(expected.begin(), w * h, paddedLuma.begin());
+    std::copy_n(expected.begin() + w * h, w * h / 2, paddedLuma.begin() + w * aligned);
+    check(pack(paddedLuma.data(), paddedLuma.size(), w, w, h, aligned, packed) && packed == expected,
+          "bulk NV12 pack included luma padding or missed chroma");
     check(!pack(buffer.data(), buffer.size(), pitch, 3, 2, aligned, packed), "odd width accepted");
     check(!pack(buffer.data(), 10, pitch, w, h, aligned, packed), "short buffer accepted");
     check(pack(buffer.data(), buffer.size(), pitch, w, h, aligned, packed, 2, 2) &&

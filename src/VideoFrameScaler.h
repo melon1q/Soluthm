@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -64,7 +65,15 @@ public:
     // Preserve full-frame interpolation coordinates while decoding only the
     // source spans sampled by the CPU HUD. Other pixels are unspecified.
     void scaleRegions(const uint8_t* source, int sw, int sh, nv12::Matrix matrix, bool fullRange,
-                      int width, int height, const std::vector<Region>& regions, std::vector<uint32_t>& output) {
+                      int width, int height, std::span<const Region> regions, std::vector<uint32_t>& output) {
+        if (sw == width && sh == height) {
+            output.resize(static_cast<size_t>(width) * height);
+            for (const auto& r : regions)
+                for (int y = r.top; y < r.bottom; ++y)
+                    nv12::convertRow(source, sw, sh, matrix, fullRange, y, r.left, r.right,
+                                     output.data() + static_cast<size_t>(y) * width);
+            return;
+        }
         prepare(sw,sh,width,height,output);
         decoded_.resize(sw);
         for (const auto& r : regions) {
@@ -74,6 +83,11 @@ public:
                 return decoded_.data();
             },output);
         }
+    }
+    void scaleNv12(const uint8_t* source, int sw, int sh, nv12::Matrix matrix, bool fullRange,
+                   int width, int height, std::vector<uint32_t>& output) {
+        const Region canvas{0, 0, width, height};
+        scaleRegions(source, sw, sh, matrix, fullRange, width, height, std::span(&canvas, 1), output);
     }
     bool scale(int sw,int sh,const std::vector<uint32_t>& input,int width,int height,std::vector<uint32_t>& output) {
         if(sw<=0||sh<=0||uint64_t(sw)*sh>input.size()||width<=0||height<=0||uint64_t(width)*height*4>256ull*1024*1024)return false;

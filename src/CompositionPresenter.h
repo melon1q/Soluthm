@@ -115,7 +115,9 @@ class CompositionPresenter {
     std::shared_ptr<const BgaSourceImage> hybridSource_, uploadedSource_;
     // NV12 video BGA: dynamic NV12 texture -> D3D11 video processor -> BGRA texture -> D2D.
     nv12::View hybridVideo_;
-    std::shared_ptr<const void> uploadedVideoOwner_; uint64_t uploadedVideoGeneration_{};
+    std::shared_ptr<const std::vector<uint8_t>> uploadedVideoPlane_;
+    nv12::Matrix uploadedVideoMatrix_{};
+    bool uploadedVideoFullRange_{};
     Ptr<ID3D11VideoDevice> videoDevice_; Ptr<ID3D11VideoContext> videoContext_;
     Ptr<ID3D11VideoProcessorEnumerator> videoEnumerator_; Ptr<ID3D11VideoProcessor> videoProcessor_;
     Ptr<ID3D11Texture2D> videoNv12Upload_, videoNv12_, videoRgb_;
@@ -129,7 +131,7 @@ class CompositionPresenter {
     void releaseVideo() {
         videoBitmap_.Reset(); videoOutput_.Reset(); videoInput_.Reset(); videoRgb_.Reset(); videoNv12_.Reset(); videoNv12Upload_.Reset();
         videoProcessor_.Reset(); videoEnumerator_.Reset(); videoContext_.Reset(); videoDevice_.Reset();
-        videoWidth_ = videoHeight_ = 0; uploadedVideoOwner_.reset(); uploadedVideoGeneration_ = 0; videoActive_ = false;
+        videoWidth_ = videoHeight_ = 0; uploadedVideoPlane_.reset(); videoActive_ = false;
     }
     bool prepareVideo(int width, int height) {
         if (videoProcessor_ && width == videoWidth_ && height == videoHeight_) return true;
@@ -187,13 +189,17 @@ class CompositionPresenter {
     bool uploadVideo() {
         const auto& v = hybridVideo_;
         if (!prepareVideo(v.width, v.height)) return false;
-        if (v.owner == uploadedVideoOwner_ && v.generation == uploadedVideoGeneration_) return true;
+        // Resizing the CPU canvas can republish the same decoded plane.
+        // Retain the plane itself so the decoder cannot recycle it while cached here.
+        if (v.plane == uploadedVideoPlane_ && v.matrix == uploadedVideoMatrix_ &&
+            v.fullRange == uploadedVideoFullRange_) return true;
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(context_->Map(videoNv12Upload_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) { videoFailStage_ = "nv12-map"; return false; } // renamed: no GPU wait
         auto* target = static_cast<uint8_t*>(mapped.pData);
-        if (mapped.RowPitch == UINT(v.width)) std::memcpy(target, v.data, nv12::bytes(v.width, v.height));
+        const auto* source = v.plane->data();
+        if (mapped.RowPitch == UINT(v.width)) std::memcpy(target, source, v.plane->size());
         else for (int y = 0; y < v.height + v.height / 2; ++y)
-            std::memcpy(target + size_t(y) * mapped.RowPitch, v.data + size_t(y) * v.width, size_t(v.width));
+            std::memcpy(target + size_t(y) * mapped.RowPitch, source + size_t(y) * v.width, size_t(v.width));
         context_->Unmap(videoNv12Upload_.Get(), 0);
         context_->CopyResource(videoNv12_.Get(), videoNv12Upload_.Get()); // GPU-side copy, both planes
         D3D11_VIDEO_PROCESSOR_COLOR_SPACE in{};
@@ -203,7 +209,9 @@ class CompositionPresenter {
         D3D11_VIDEO_PROCESSOR_STREAM stream{}; stream.Enable = TRUE; stream.pInputSurface = videoInput_.Get();
         if (FAILED(videoContext_->VideoProcessorBlt(videoProcessor_.Get(), videoOutput_.Get(), 0, 1, &stream))) { videoFailStage_ = "processor-blt"; return false; }
         noteUpload(nv12::bytes(v.width, v.height)); ++videoUploads_;
-        uploadedVideoOwner_ = v.owner; uploadedVideoGeneration_ = v.generation;
+        uploadedVideoPlane_ = v.plane;
+        uploadedVideoMatrix_ = v.matrix;
+        uploadedVideoFullRange_ = v.fullRange;
         return true;
     }
     std::shared_ptr<const uint32_t> hybridLayerPixels_, uploadedLayerPixels_;
@@ -788,8 +796,8 @@ private:
         if (!videoActive_ && hybridVideo_.complete) {
             // The worker may have prepared only the HUD for this frame.
             try {
-                hybridPixels_ = hybridVideo_.complete(hybridVideo_.owner.get());
-                hybridPixelOwner_ = {hybridVideo_.owner, hybridPixels_};
+                hybridPixels_ = hybridVideo_.complete(hybridVideo_.fallbackOwner.get());
+                hybridPixelOwner_ = {hybridVideo_.fallbackOwner, hybridPixels_};
             } catch (...) { return false; }
         }
         if (videoActive_) {

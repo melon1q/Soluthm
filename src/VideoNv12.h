@@ -16,12 +16,14 @@ struct View {
     int width{}, height{};
     Matrix matrix{Matrix::Bt709};
     bool fullRange{};
-    uint64_t generation{};
-    const uint8_t* data{};
-    std::shared_ptr<const void> owner; // keeps `data` alive
+    std::shared_ptr<const std::vector<uint8_t>> plane;
     // Partial CPU frames must be completed before a failed video upload falls back to RGB.
+    std::shared_ptr<const void> fallbackOwner;
     const uint32_t* (*complete)(const void*){};
-    explicit operator bool() const { return data && width > 0 && height > 0; }
+    explicit operator bool() const {
+        return width > 0 && height > 0 && plane &&
+            plane->size() == static_cast<size_t>(width) * height * 3 / 2;
+    }
 };
 
 inline size_t bytes(int width, int height) { return static_cast<size_t>(width) * height * 3 / 2; }
@@ -39,11 +41,27 @@ inline void convertRow(const uint8_t* source, int width, int height, Matrix matr
     const auto clamp = [](int v) { return static_cast<uint32_t>(std::clamp(v >> 10, 0, 255)); };
     const uint8_t* luma = source + static_cast<size_t>(y) * width;
     const uint8_t* uv = uvPlane + static_cast<size_t>(y / 2) * width;
-    for (int x = left; x < right; ++x) {
+    struct Chroma { int r, g, b; };
+    const auto offsets = [&](int x) -> Chroma {
+        const int u = uv[x] - 128, v = uv[x + 1] - 128;
+        return {c.rv * v, -c.gu * u - c.gv * v, c.bu * u};
+    };
+    const auto convert = [&](int x, const Chroma& chroma) {
         const int l = (luma[x] - yOffset) * c.y + 512;
-        const int u = uv[x & ~1] - 128, v = uv[(x & ~1) + 1] - 128;
-        row[x] = 0xff000000u | (clamp(l + c.rv * v) << 16) | (clamp(l - c.gu * u - c.gv * v) << 8) | clamp(l + c.bu * u);
+        row[x] = 0xff000000u | (clamp(l + chroma.r) << 16) | (clamp(l + chroma.g) << 8) | clamp(l + chroma.b);
+    };
+    // HUD regions can begin or end inside a chroma pair.
+    int x = left;
+    if (x < right && (x & 1)) {
+        convert(x, offsets(x - 1));
+        ++x;
     }
+    for (; x + 1 < right; x += 2) {
+        const auto chroma = offsets(x);
+        convert(x, chroma);
+        convert(x + 1, chroma);
+    }
+    if (x < right) convert(x, offsets(x));
 }
 
 inline void toBgra(const uint8_t* source, int width, int height, Matrix matrix, bool fullRange, uint32_t* out) {
@@ -82,9 +100,18 @@ inline bool pack(const uint8_t* buffer, size_t length, size_t pitch, int width, 
                  width / 2, outputWidth / 2, outputHeight / 2, 2);
         return true;
     }
+    const size_t lumaBytes = static_cast<size_t>(width) * height;
+    if (pitch == static_cast<size_t>(width)) {
+        if (alignedHeight == height) std::copy_n(buffer, out.size(), out.data());
+        else {
+            std::copy_n(buffer, lumaBytes, out.data());
+            std::copy_n(buffer + chromaOffset, lumaBytes / 2, out.data() + lumaBytes);
+        }
+        return true;
+    }
     for (int y = 0; y < height; ++y)
         std::copy_n(buffer + static_cast<size_t>(y) * pitch, width, out.data() + static_cast<size_t>(y) * width);
-    uint8_t* uvOut = out.data() + static_cast<size_t>(width) * height;
+    uint8_t* uvOut = out.data() + lumaBytes;
     for (int y = 0; y < height / 2; ++y)
         std::copy_n(buffer + chromaOffset + static_cast<size_t>(y) * pitch, width, uvOut + static_cast<size_t>(y) * width);
     return true;

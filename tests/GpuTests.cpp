@@ -628,7 +628,7 @@ int main(int argc,char** argv) {
                 std::fill_n(frame->begin(), size * size, uint8_t(180)); // light gray (limited range)
                 auto full = std::make_shared<std::vector<uint32_t>>(size * size, 0xff000000u);
                 nv12::View view; view.width = size; view.height = size; view.matrix = nv12::Matrix::Bt709;
-                view.generation = 1; view.data = frame->data(); view.owner = frame;
+                view.plane = frame; view.fallbackOwner = full;
                 const auto before = renderer.uploadedBytes();
                 renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, view);
                 pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
@@ -644,10 +644,18 @@ int main(int argc,char** argv) {
                     renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, view);
                     GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
                     require(renderer.uploadedBytes() == again, "unchanged NV12 frame uploaded again");
+                    // A canvas resize republishes the CPU fallback without changing the decoded plane.
+                    const int half = size / 2;
+                    auto resized = std::make_shared<std::vector<uint32_t>>(half * half, 0xff000000u);
+                    view.fallbackOwner = resized;
+                    renderer.hybridBackground(resized->data(), 10, 0, {}, 0, {}, {resized, resized->data()}, {}, {}, view, {half, half});
+                    pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);
+                    require(renderer.uploadedBytes() == again, "resized CPU canvas re-uploaded the decoded NV12 plane");
+                    require((pixels[40 * size + 40] & 0xffffffu) == (p & 0xffffffu), "resized CPU canvas changed NV12 output");
                     // A real 1080p frame (the size BGA videos actually use).
                     auto hd = std::make_shared<std::vector<uint8_t>>(nv12::bytes(1920, 1080), uint8_t(128));
                     std::fill_n(hd->begin(), 1920 * 1080, uint8_t(180));
-                    nv12::View big = view; big.width = 1920; big.height = 1080; big.generation = 2; big.data = hd->data(); big.owner = hd;
+                    nv12::View big = view; big.width = 1920; big.height = 1080; big.plane = hd; big.fallbackOwner = full;
                     const auto beforeHd = renderer.uploadedBytes();
                     renderer.hybridBackground(full->data(), 9, 0, {}, 0, {}, {full, full->data()}, {}, {}, big);
                     pixels = GpuTestAccess::renderAndRead(renderer, cpu, empty, size);

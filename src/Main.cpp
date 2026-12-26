@@ -910,9 +910,9 @@ std::shared_ptr<const BgaSourceImage> gDirectBgaSource; // GPU-scaled still (SOL
 nv12::View gDirectBgaVideo; // NV12 video backdrop (SOLUTHM_VIDEO_NV12)
 nv12::View nv12ViewOf(const std::shared_ptr<const AsyncVideoBga::Frame>& frame) {
     nv12::View view;
-    if (!frame || !frame->plane || frame->plane->size() != nv12::bytes(frame->sourceWidth, frame->sourceHeight)) return view;
+    if (!frame || !frame->plane) return view;
     view.width = frame->sourceWidth; view.height = frame->sourceHeight; view.matrix = frame->nv12Matrix;
-    view.fullRange = frame->nv12FullRange; view.generation = frame->generation; view.data = frame->plane->data(); view.owner = frame;
+    view.fullRange = frame->nv12FullRange; view.plane = frame->plane; view.fallbackOwner = frame;
     view.complete = [](const void* owner) { return static_cast<const AsyncVideoBga::Frame*>(owner)->cpuPixels(); };
     return view;
 }
@@ -5216,7 +5216,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             if (gDirectBgaSource) {
                 BgaRaster::sampleRegions(*gDirectBgaSource,width,height,{{0,0,width,height}},pixels);
             } else {
-                const auto* complete = gDirectBgaVideo ? gDirectBgaVideo.complete(gDirectBgaVideo.owner.get()) : gDirectBgaFrame.get();
+                const auto* complete = gDirectBgaVideo ? gDirectBgaVideo.complete(gDirectBgaVideo.fallbackOwner.get()) : gDirectBgaFrame.get();
                 std::copy_n(complete, static_cast<size_t>(width) * height, pixels);
             }
             const RECT canvas{0,0,width,height};
@@ -5371,7 +5371,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                     sampledRevision = backdropRevision;
                 }
             } else {
-                const auto frame = std::static_pointer_cast<const AsyncVideoBga::Frame>(gDirectBgaVideo.owner);
+                const auto frame = std::static_pointer_cast<const AsyncVideoBga::Frame>(gDirectBgaVideo.fallbackOwner);
                 gDirectBgaFrame = {frame, frame->cpuPixels(partial ? &needed : nullptr)};
             }
         }
