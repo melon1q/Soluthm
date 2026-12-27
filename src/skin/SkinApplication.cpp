@@ -565,6 +565,7 @@ bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind
      catch(...){error_=SkinError{ErrorCode::InvalidModel,"skin application","Overlay update failed"};}
     impl_->cpuFailed=true;return false;
 }
+void SkinApplication::deferFontPages() noexcept {if(impl_)impl_->gpu.deferFontPages();}
 bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept {
     HUD_SCOPE(PrepareCheck);FRAME_STAGE(Prepare);
     const auto screen=snapshot.screen();

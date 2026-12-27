@@ -718,7 +718,8 @@ struct SkinRenderer::Impl {
         songTitleTextureBytes+=layer.bitmapBytes;
     }
 
-    BitmapFontCache bitmapFonts;
+    std::shared_ptr<BitmapFontCache> bitmapFonts;
+    bool deferFontPages{};
     ComPtr<ID2D1SolidColorBrush> textBrush;
     // beatoraja play skins: layers placed before the BGA are drawn with the BGA area cut out, because the BGA is
     // drawn beneath the whole skin (beatoraja draws it over them). bgaZ < 0: no BGA destination.
@@ -828,6 +829,7 @@ struct SkinRenderer::Impl {
         FRAME_STAGE(Prepare);
         if(snapshot&&(!snapshot->active()||snapshot->screen()!=screen))snapshot=nullptr;
         if(snapshot&&lua&&!luaLayers.empty())updateLua(*snapshot);
+        if(deferFontPages)bitmapFonts->collect();
         const auto prior=beatorajaState;
         if(snapshot)beatorajaState=snapshot->beatorajaPlay();
         const bool stateChanged=prior!=beatorajaState;
@@ -1081,7 +1083,17 @@ struct SkinRenderer::Impl {
                     ~TrimScratch(){if(pixels.capacity()>(1u<<20))std::vector<std::uint32_t>{}.swap(pixels);}
                 } trim{pixels};
                 int w{},h{};
-                if(const auto text=font->codepoints(layer.wide);text&&bitmapFonts.compose(*font,*text,pixels,w,h,screen==ScreenKind::Select)){
+                const auto text=font->codepoints(layer.wide);
+                if(text&&deferFontPages&&!bitmapFonts->ready(*font,*text)){
+                    // The slot may still hold another chart's title: blank until the next update finds the pages.
+                    if(layer.bitmap){
+                        stats.bitmapBytes-=layer.bitmapBytes;layer.bitmapBytes=0;layer.bitmap.Reset();
+                        layer.fillMask.Reset();layer.overflow=0;contentChanged(layer);
+                    }
+                    layer.display.clear();layer.initialized=false;
+                    continue;
+                }
+                if(text&&bitmapFonts->compose(*font,*text,pixels,w,h,screen==ScreenKind::Select)){
                     const auto bytes=std::uint64_t(w)*h*4;
                     if(stats.bitmapBytes-layer.bitmapBytes+bytes>limits.totalDecodedImageBytes)detail::fail(ErrorCode::LimitExceeded,e.id,"Text bitmap budget exceeded");
                     const auto existing=layer.bitmap?layer.bitmap->GetPixelSize():D2D1::SizeU(0,0);
@@ -1196,6 +1208,19 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             next->modern->CreateEffect(CLSID_D2D1ColorMatrix,&next->colorMatrix);
         const auto& layout=package->screens.at(screen);next->resolution=layout.resolution;next->screen=screen;next->scratch.reserve(16384);
         next->playfield=layout.playfield;
+        {
+            BitmapFontCache::Fonts fonts;
+            for(const auto& e:layout.elements)
+                if(e.beatoraja&&e.beatoraja->bitmapFont&&std::find(fonts.begin(),fonts.end(),e.beatoraja->bitmapFont)==fonts.end())
+                    fonts.push_back(e.beatoraja->bitmapFont);
+            next->deferFontPages=deferFontPages_&&screen==ScreenKind::Select;
+            if(screen==ScreenKind::Select&&selectFonts_&&selectFonts_->holds(fonts))next->bitmapFonts=selectFonts_;
+            else {
+                next->bitmapFonts=std::make_shared<BitmapFontCache>();
+                next->bitmapFonts->hold(std::move(fonts));
+            }
+            if(next->deferFontPages)next->bitmapFonts->preload();
+        }
         if(next->colorMatrix&&std::any_of(layout.elements.begin(),layout.elements.end(),[](const auto& e){
             return e.beatoraja&&(e.beatoraja->blend==3||e.beatoraja->blend==4);
         })){
@@ -1495,7 +1520,8 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
             });
         }
         next->optionValues.resize(next->optionIds.size());
-        next->update(nullptr,limits_);impl_=std::move(next);return {};
+        next->update(nullptr,limits_);impl_=std::move(next);
+        selectFonts_=screen==ScreenKind::Select?impl_->bitmapFonts:nullptr;return {};
     } catch(const detail::Failure& e){return e.error;}
       catch(const std::bad_alloc&){return SkinError{ErrorCode::AllocationFailed,"renderer","Skin render allocation failed"};}
       catch(const std::exception& e){return SkinError{ErrorCode::InvalidModel,"renderer",e.what()};}

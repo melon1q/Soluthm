@@ -9,6 +9,7 @@
 #include <string>
 
 namespace soluthm::skin {
+class BitmapFontCache; // BeatorajaBitmapFont.h
 // suppressNativeGear: the skin has no gear for this key mode; hide its (7K) native gear parts instead of
 // drawing them unattached, so the engine deck is shown alone.
 struct SkinGearState { bool active{}; bool suppressNativeGear{}; int mode{}; int position=1; bool mirrorUi{}; std::uint32_t judgementColor=RGB(74,222,128); double judgementScale=1; double centerX{},lineY{},gauge=20,speed=1,rotation{};
@@ -84,11 +85,17 @@ public:
     std::optional<SkinError> update(const SkinDataSnapshot* snapshot) noexcept;
     std::span<const BindingDiagnostic> diagnostics() const noexcept;
     std::string_view displayText(std::string_view elementId) const noexcept;
+    // A select screen that is drawn again every frame: bitmap font pages are decoded on a worker thread, and
+    // a text appears on the frame its pages are ready. Without this, update() decodes them itself.
+    void deferFontPages() noexcept {deferFontPages_=true;}
+    // Keeps the select screen's decoded font pages, so entering it again does not decode them again.
     void unload() noexcept;
     SkinRenderStats stats() const noexcept;
 private:
     struct Impl;
     Limits limits_;
+    bool deferFontPages_{};
+    std::shared_ptr<BitmapFontCache> selectFonts_;
     std::unique_ptr<Impl> impl_;
 };
 }

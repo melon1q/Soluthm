@@ -601,7 +601,9 @@ void renderBeatorajaSelect(const std::filesystem::path& skin,const std::filesyst
 }
 // Replay a fixed scroll through a large catalog against an actual beatoraja skin,
 // on an off-screen hardware target with no desktop capture or presentation queue.
-void profileBeatorajaScroll(const std::filesystem::path& skin, bool fullCatalog) {
+// deferred runs as the select screen does: font pages on the worker, one frame every 1/120 s. It then
+// releases the GPU resources as a play does and counts the texts the first frame after that can draw.
+void profileBeatorajaScroll(const std::filesystem::path& skin, bool fullCatalog, bool deferred) {
     using Clock = std::chrono::steady_clock;
     constexpr int width = 1920, height = 1080, rows = 1536, framesPerRow = 4;
     SkinApplication application;
@@ -651,6 +653,7 @@ void profileBeatorajaScroll(const std::filesystem::path& skin, bool fullCatalog)
 
     SkinDataProvider data;
     std::vector<double> updateTimes, frameTimes;
+    auto nextFrame = Clock::now();
     const auto render = [&](int count, bool measure) {
         for (int row = 0; row < count; ++row) {
             auto list = std::make_shared<BeatorajaSelectList>();
@@ -671,6 +674,11 @@ void profileBeatorajaScroll(const std::filesystem::path& skin, bool fullCatalog)
                 state.selectLamp = list->bars[center].lamp;
                 data.setBeatorajaPlay(state);
                 data.endFrame();
+                if (deferred) {
+                    application.deferFontPages();
+                    nextFrame = std::max(nextFrame + std::chrono::microseconds(8333), Clock::now());
+                    std::this_thread::sleep_until(nextFrame);
+                }
                 const auto start = Clock::now();
                 if (!application.prepareGpu(gpu.target.Get(), data.snapshot())) {
                     const auto& error = application.error();
@@ -689,9 +697,11 @@ void profileBeatorajaScroll(const std::filesystem::path& skin, bool fullCatalog)
             }
         }
     };
-    render(12, false);
+    render(1, false);
+    const auto entryLayouts = application.gpuStats().textLayouts;
+    render(11, false);
     const auto prior = application.gpuStats();
-    render(rows, true);
+    render(deferred ? 400 : rows, true);
     const auto current = application.gpuStats();
     const auto printTimes = [](const char* stage, std::vector<double>& times) {
         std::sort(times.begin(), times.end());
@@ -705,6 +715,12 @@ void profileBeatorajaScroll(const std::filesystem::path& skin, bool fullCatalog)
     std::cout << "text_layouts," << current.textLayouts - prior.textLayouts
               << "\ntext_uploads," << current.textUploads - prior.textUploads
               << "\nshared_cjk_glyphs," << cjk.size() << '\n';
+    if (deferred) {
+        application.releaseGpu();
+        render(1, false);
+        std::cout << "texts_after_first_entry," << entryLayouts
+                  << "\ntexts_after_reentry," << application.gpuStats().textLayouts << '\n';
+    }
 }
 
 // Beatoraja decide skin (type 6) as the host shows it: song texts, a stage image in the title box, then
@@ -778,10 +794,11 @@ void verifyLazyDcSurface(const std::filesystem::path& output,D3D_DRIVER_TYPE dri
 int wmain(int argc,wchar_t** argv) {
     try {
         if ((argc == 3 || argc == 4) && std::wstring_view(argv[1]) == L"--beatoraja-scroll") {
-            require(argc == 3 || std::wstring_view(argv[3]) == L"--full-catalog", "Unknown scroll test option");
+            const std::wstring_view option = argc == 4 ? argv[3] : L"";
+            require(argc == 3 || option == L"--full-catalog" || option == L"--deferred", "Unknown scroll test option");
             hr(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
             struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
-            profileBeatorajaScroll(argv[2], argc == 4);
+            profileBeatorajaScroll(argv[2], option == L"--full-catalog", option == L"--deferred");
             return 0;
         }
         if((argc==4||argc==5)&&std::wstring_view(argv[1])==L"--beatoraja-decide"){

@@ -1151,6 +1151,7 @@ bool presentBeatorajaSelect(int width,int height) {
     gBeatorajaSelectData.setBeatorajaRate(BeatorajaRate::RankingPosition,ranking->rowCount?double(ranking->offset)/double(ranking->rowCount):0.);
     gBeatorajaSelectData.setInternetRanking(ranking);
     gBeatorajaSelectData.setBeatorajaPlay(state);
+    gBeatorajaSelectSkin.deferFontPages(); // this scene is drawn on every select frame
     if(!target||!gBeatorajaSelectSkin.prepareGpu(target,gBeatorajaSelectData.snapshot()))return false;
     gCompositionPresenter.setFrameOverlay(nullptr);
     gCompositionPresenter.setFrameForeground(nullptr);

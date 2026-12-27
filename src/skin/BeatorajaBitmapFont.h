@@ -2,24 +2,32 @@
 // beatoraja bitmap fonts: AngelCode BMFont text descriptors (.fnt) with PNG or TGA pages.
 // Only the glyph table is read when a skin loads. Page images can be very large (2048x2048, up to
 // dozens of pages for a CJK font), so pages are decoded on demand. Select skins can reuse
-// recently decoded pages when the next title needs a different glyph from the same image.
+// recently decoded pages when the next title needs a different glyph from the same image, and the
+// select screen has them decoded on a worker thread: one page takes longer than two of its frames.
 #include <windows.h>
 #include <compressapi.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 #pragma comment(lib, "cabinet.lib")
@@ -154,10 +162,86 @@ public:
     BitmapFontCache(const BitmapFontCache&) = delete;
     BitmapFontCache& operator=(const BitmapFontCache&) = delete;
     ~BitmapFontCache() {
+        {
+            std::lock_guard lock(mutex_);
+            stopping_ = true;
+        }
+        wake_.notify_all();
+        if (worker_.joinable()) worker_.join();
         if (compressor_) CloseCompressor(compressor_);
         if (decompressor_) CloseDecompressor(decompressor_);
     }
     static constexpr std::uint64_t maxFileBytes=64ull<<20,maxPagePixels=8192ull*8192,maxCachedBytes=96ull<<20;
+
+    using Fonts = std::vector<std::shared_ptr<const BitmapFont>>;
+    // Glyphs are keyed by font address, so a cache that outlives a screen keeps its fonts alive.
+    void hold(Fonts fonts) { fonts_ = std::move(fonts); }
+    bool holds(const Fonts& fonts) const { return fonts_ == fonts; }
+
+    // Queues every page of the held fonts for the worker, behind the pages that texts wait for.
+    void preload() {
+        if (full_) return;
+        std::vector<std::filesystem::path> paths;
+        for (const auto& font : fonts_)
+            for (const auto& page : font->pages)
+                if (!page.empty() && !settled(page) && std::find(paths.begin(), paths.end(), page) == paths.end())
+                    paths.push_back(page);
+        if (paths.empty() || !startWorker()) return;
+        {
+            std::lock_guard lock(mutex_);
+            for (auto& path : paths) if (!known(path)) queue_.push_back(std::move(path));
+        }
+        wake_.notify_one();
+    }
+
+    // Takes over what the worker finished and gives ready() its time for this frame. Call once per update.
+    void collect() {
+        extraction_ = {};
+        std::vector<Finished> finished;
+        {
+            std::lock_guard lock(mutex_);
+            finished.swap(finished_);
+        }
+        if (finished.empty()) return;
+        wake_.notify_one();
+        for (auto& [path, page] : finished) {
+            const bool wanted = wanted_.erase(path) != 0;
+            if (!page) failed_.insert(path);
+            else if (page->bytes() > maxDecodedPageBytes) oversized_.insert(path);
+            else if (settled(path)) continue;
+            else if (!wanted && (pages_.size() >= maxDecodedPages || pageBytes_ + page->bytes() > maxDecodedPageBytes)) {
+                // Full: preloading on would only push out pages that are in use.
+                full_ = true;
+                std::lock_guard lock(mutex_);
+                std::erase_if(queue_, [&](const auto& queued) { return !wanted_.contains(queued); });
+            } else keep(path, std::move(*page));
+        }
+    }
+
+    // True when compose(..., true) can run without decoding a page. Otherwise the missing pages are
+    // on their way from the worker, or this frame has cut out enough glyphs; ask again after collect().
+    bool ready(const BitmapFont& font, std::u32string_view text) {
+        std::map<int, std::vector<char32_t>> missing;
+        for (const char32_t c : text) if (!glyphs_.contains({&font, c})) missing[font.glyph(c)->page].push_back(c);
+        bool complete = true;
+        for (const auto& [page, characters] : missing) {
+            const auto& path = font.pages[std::size_t(page)];
+            if (!settled(path)) {
+                if (!request(path)) return true; // no worker: decode here, as other screens do
+                complete = false;
+            } else if (!failed_.contains(path) && !oversized_.contains(path)) {
+                if (extraction_ >= maxExtraction) {
+                    complete = false;
+                    continue;
+                }
+                // Take the glyphs now, before another page can push this one out.
+                const auto start = std::chrono::steady_clock::now();
+                if (!loadPage(font, page, characters, text, true)) return true;
+                extraction_ += std::chrono::steady_clock::now() - start;
+            }
+        }
+        return complete;
+    }
 
     // Lays the string out on one line at the font's own size. False when a page cannot be read.
     bool compose(const BitmapFont& font,std::u32string_view text,std::vector<std::uint32_t>& pixels,int& width,int& height,
@@ -206,7 +290,6 @@ public:
         }
         return true;
     }
-    void clear() noexcept {glyphs_.clear();bytes_=0;pages_.clear();pageBytes_=0;}
 
 private:
     using Key=std::pair<const BitmapFont*,char32_t>;
@@ -273,6 +356,100 @@ private:
     };
     static constexpr std::uint64_t maxDecodedPageBytes = 64ull << 20;
     static constexpr std::size_t maxDecodedPages = 64;
+    static constexpr std::size_t maxFinishedPages = 4; // the worker waits while nobody collects
+    // Several pages can finish together; their glyphs are spread over frames once this much is spent.
+    static constexpr std::chrono::milliseconds maxExtraction{2};
+    std::chrono::steady_clock::duration extraction_{};
+    Fonts fonts_;
+    // Pages that will not come from the worker: unreadable, or too large to keep.
+    std::set<std::filesystem::path> failed_, oversized_;
+    std::set<std::filesystem::path> wanted_; // requested by a text, not collected yet
+    bool full_{}; // preloading reached the page budget
+
+    // Shared with the worker, under mutex_.
+    struct Finished { std::filesystem::path path; std::optional<DecodedPage> page; };
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    std::deque<std::filesystem::path> queue_;
+    std::filesystem::path inFlight_;
+    std::vector<Finished> finished_;
+    bool stopping_{};
+    std::thread worker_;
+
+    bool settled(const std::filesystem::path& path) const {
+        return failed_.contains(path) || oversized_.contains(path) ||
+            std::any_of(pages_.begin(), pages_.end(), [&](const auto& page) { return page.path == path; });
+    }
+    // Lock held.
+    bool known(const std::filesystem::path& path) const {
+        return inFlight_ == path || std::find(queue_.begin(), queue_.end(), path) != queue_.end() ||
+            std::any_of(finished_.begin(), finished_.end(), [&](const auto& item) { return item.path == path; });
+    }
+    bool startWorker() {
+        if (worker_.joinable()) return true;
+        try {
+            worker_ = std::thread(&BitmapFontCache::decodePages, this);
+        } catch (const std::system_error&) {
+            return false;
+        }
+        SetThreadPriority(worker_.native_handle(), THREAD_PRIORITY_BELOW_NORMAL);
+        return true;
+    }
+    bool request(const std::filesystem::path& path) {
+        if (wanted_.contains(path)) return true;
+        if (!startWorker()) return false;
+        wanted_.insert(path);
+        {
+            std::lock_guard lock(mutex_);
+            if (const auto queued = std::find(queue_.begin(), queue_.end(), path); queued != queue_.end()) queue_.erase(queued);
+            if (!known(path)) queue_.push_front(path); // what is on screen now goes first
+        }
+        wake_.notify_one();
+        return true;
+    }
+    const DecodedPage& keep(const std::filesystem::path& path, DecodedPage page) {
+        while (!pages_.empty() && (pages_.size() >= maxDecodedPages || pageBytes_ + page.bytes() > maxDecodedPageBytes)) {
+            pageBytes_ -= pages_.back().bytes();
+            pages_.pop_back();
+        }
+        page.path = path;
+        pages_.push_front(std::move(page));
+        pageBytes_ += pages_.front().bytes();
+        return pages_.front();
+    }
+    void decodePages() {
+        const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        {
+            Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+            COMPRESSOR_HANDLE compressor{};
+            CreateCompressor(COMPRESS_ALGORITHM_XPRESS, nullptr, &compressor);
+            std::unique_lock lock(mutex_);
+            for (;;) {
+                wake_.wait(lock, [&] {
+                    return stopping_ || (!queue_.empty() && finished_.size() < maxFinishedPages);
+                });
+                if (stopping_) break;
+                inFlight_ = std::move(queue_.front());
+                queue_.pop_front();
+                const auto path = inFlight_;
+                lock.unlock();
+                std::optional<DecodedPage> page;
+                try {
+                    page.emplace();
+                    if (decode(path, page->pixels, page->width, page->height, factory)) page->pack(compressor);
+                    else page.reset();
+                } catch (...) {
+                    page.reset();
+                }
+                lock.lock();
+                finished_.push_back({path, std::move(page)});
+                inFlight_.clear();
+            }
+            lock.unlock();
+            if (compressor) CloseCompressor(compressor);
+        }
+        if (SUCCEEDED(apartment)) CoUninitialize();
+    }
     std::list<DecodedPage> pages_;
     std::uint64_t pageBytes_{};
     COMPRESSOR_HANDLE compressor_{};
@@ -287,22 +464,15 @@ private:
                 pages_.splice(pages_.begin(), pages_, cached);
                 return &pages_.front();
             }
+            if (failed_.contains(path)) return nullptr;
         }
-        if (!decode(path, local.pixels, local.width, local.height)) return nullptr;
+        if (!decode(path, local.pixels, local.width, local.height, factory_)) return nullptr;
         if (!reusePages || local.bytes() > maxDecodedPageBytes) return &local;
         // Retain several fonts' page working sets under one fixed budget. Independently
         // packed rows let a new glyph read only its part of an already decoded page.
         if (!compressor_) CreateCompressor(COMPRESS_ALGORITHM_XPRESS, nullptr, &compressor_);
-        if (!decompressor_) CreateDecompressor(COMPRESS_ALGORITHM_XPRESS, nullptr, &decompressor_);
-        if (decompressor_) local.pack(compressor_);
-        while (!pages_.empty() && (pages_.size() >= maxDecodedPages || pageBytes_ + local.bytes() > maxDecodedPageBytes)) {
-            pageBytes_ -= pages_.back().bytes();
-            pages_.pop_back();
-        }
-        local.path = path;
-        pages_.push_front(std::move(local));
-        pageBytes_ += pages_.front().bytes();
-        return &pages_.front();
+        local.pack(compressor_);
+        return &keep(path, std::move(local));
     }
 
     bool loadPage(const BitmapFont& font,int page,const std::vector<char32_t>& characters,
@@ -310,6 +480,8 @@ private:
         DecodedPage local;
         const auto* image = pageImage(font.pages[std::size_t(page)], local, reusePages);
         if (!image) return false;
+        if (!image->strips.empty() && !decompressor_ &&
+            !CreateDecompressor(COMPRESS_ALGORITHM_XPRESS, nullptr, &decompressor_)) return false;
         std::vector<std::uint32_t> scratch;
         unsigned scratchStrip = UINT_MAX;
         for(const char32_t c:characters){
@@ -393,21 +565,22 @@ private:
         }
         return true;
     }
-    bool decode(const std::filesystem::path& file,std::vector<std::uint32_t>& out,unsigned& w,unsigned& h) {
+    static bool decode(const std::filesystem::path& file,std::vector<std::uint32_t>& out,unsigned& w,unsigned& h,
+        Microsoft::WRL::ComPtr<IWICImagingFactory>& factory) {
         const auto bytes=read(file);
         if(!bytes)return false;
         auto extension=file.extension().wstring();
         for(auto& c:extension)c=static_cast<wchar_t>(towlower(c));
         if(extension==L".tga")return decodeTga(*bytes,out,w,h);
         using Microsoft::WRL::ComPtr;
-        if(!factory_&&FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory_))))return false;
+        if(!factory&&FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))return false;
         ComPtr<IWICStream> stream;ComPtr<IWICBitmapDecoder> decoder;ComPtr<IWICBitmapFrameDecode> frame;ComPtr<IWICFormatConverter> converter;
-        if(FAILED(factory_->CreateStream(&stream))||
+        if(FAILED(factory->CreateStream(&stream))||
            FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(bytes->data()),static_cast<DWORD>(bytes->size())))||
-           FAILED(factory_->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder))||
+           FAILED(factory->CreateDecoderFromStream(stream.Get(),nullptr,WICDecodeMetadataCacheOnDemand,&decoder))||
            FAILED(decoder->GetFrame(0,&frame))||FAILED(frame->GetSize(&w,&h)))return false;
         if(!w||!h||std::uint64_t(w)*h>maxPagePixels)return false;
-        if(FAILED(factory_->CreateFormatConverter(&converter))||
+        if(FAILED(factory->CreateFormatConverter(&converter))||
            FAILED(converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
         out.assign(std::size_t(w)*h,0);
         return SUCCEEDED(converter->CopyPixels(nullptr,w*4,static_cast<UINT>(out.size()*4),reinterpret_cast<BYTE*>(out.data())));

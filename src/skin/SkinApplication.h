@@ -74,6 +74,8 @@ public:
     bool updateDc(int width,int height,const SkinDataSnapshot& snapshot) noexcept;
     // Update before BeginDraw, then draw inside the presenter's draw transaction.
     bool prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapshot& snapshot) noexcept;
+    // For a select screen drawn on every frame; see SkinRenderer::deferFontPages.
+    void deferFontPages() noexcept;
     bool drawGpu(float width,float height) const noexcept;
     bool drawGpuAll(float width,float height) const noexcept;
     bool drawGpuResult(int width,int height) const noexcept;

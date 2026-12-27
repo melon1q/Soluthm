@@ -644,6 +644,28 @@ return { type = 0, name = "BmzTimer", w = 1280, h = 720, source = { { id = 0, pa
             BitmapFontCache cache;std::vector<std::uint32_t> pixels;int w{},h{};
             check(cache.compose(font,*font.codepoints(L"BA"),pixels,w,h)&&w==4&&h==2&&
                   pixels[0]==0xff0000ffu&&pixels[2]==0xffff0000u&&pixels[7]==0xffff0000u,"bitmap font composes glyphs");
+            // Pages decoded by the worker: never on the caller, and the same picture once they are ready.
+            const auto waitUntilReady=[](BitmapFontCache& pages,const BitmapFont& face,const std::u32string& body) {
+                const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+                while(pages.collect(),!pages.ready(face,body)){
+                    if(std::chrono::steady_clock::now()>limit)return false;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                return true;
+            };
+            const BitmapFontCache::Fonts fonts{text.beatoraja->bitmapFont};
+            const auto body=*font.codepoints(L"BA");
+            BitmapFontCache deferred;deferred.hold(fonts);
+            check(deferred.holds(fonts)&&!deferred.holds({}),"font cache names its fonts");
+            check(!deferred.ready(font,body),"a page is not decoded on the caller");
+            std::vector<std::uint32_t> later;
+            check(waitUntilReady(deferred,font,body)&&deferred.compose(font,body,later,w,h,true)&&later==pixels,"deferred page composes the same glyphs");
+            check(deferred.ready(font,body),"a decoded page stays ready");
+            BitmapFontCache preloaded;preloaded.hold(fonts);preloaded.preload();
+            check(waitUntilReady(preloaded,font,body)&&preloaded.compose(font,body,later,w,h,true)&&later==pixels,"preloaded page composes the same glyphs");
+            auto broken=font;broken.pages.front()=root / L"fnt/none.tga";
+            BitmapFontCache unreadable;
+            check(waitUntilReady(unreadable,broken,body)&&!unreadable.compose(broken,body,later,w,h,true),"an unreadable page fails instead of waiting forever");
         }
 
         // BMZ select skins (Luxez-Flat): parts listed in a text file and loaded by beatoraja-relative paths,
