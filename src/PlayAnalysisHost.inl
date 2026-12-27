@@ -1,5 +1,6 @@
-// The window behind the menu bar's "play history analysis": every saved play as a list, and one play in detail
-// on a second page of the same window. The history file keeps totals and a replay per play; the detail comes
+// The window behind the menu bar's "play history analysis". It opens on two square buttons: the play history and
+// the skill profile (only its page so far). The history is every saved play as a list, and one play in detail
+// on another page of the same window. The history file keeps totals and a replay per play; the detail comes
 // from running that replay through the play's own judgement again (judgeReplaySilently), so older plays have
 // it too. It is shown only when the replay reproduces the result it was saved with.
 // A play has a second page with the patterns of its chart (PatternAnalysisHost.inl).
@@ -139,15 +140,18 @@ struct PlayAnalysisRow {
 };
 struct PlayAnalysisDetail { std::optional<std::string> replay; std::optional<bms::history::Play> previous; };
 
+enum class PlayAnalysisView { home, history, skill };
 struct PlayAnalysisWindow {
     static constexpr int playLimit = 1000;
+    PlayAnalysisView view = PlayAnalysisView::home;
+    int choice{}; // the home button that Enter opens
     std::vector<PlayAnalysisRow> rows;
     std::vector<int> shown; // indices into rows, after the filter
     bool loaded{}, hideQuits{};
     HWND search{};
     std::vector<std::wstring> query; // every word has to be found
     int selected{}, listScroll{};
-    int open = -1;          // the row on the detail page, -1 on the list
+    int open = -1;          // the row on the detail page, -1 on the list; only in the history view
     bool working{};
     int detailScroll{}, detailHeight{};
     std::optional<bms::history::Play> previous;
@@ -163,6 +167,7 @@ WPARAM gPlayAnalysisRequest{}; // the latest question to the history worker; old
 struct PlayAnalysisLayout {
     RECT client{}, top{}, back{}, search{}, filter{}, count{}, replay{}, body{};
     std::array<RECT, 2> tabs{}; // the play, its chart's patterns; under the bar of the detail page
+    std::array<RECT, 2> choices{}; // the squares of the home page
     int rowHeight = ui(28), margin = ui(20), tabHeight = ui(34);
     explicit PlayAnalysisLayout(HWND window) {
         GetClientRect(window, &client);
@@ -171,9 +176,12 @@ struct PlayAnalysisLayout {
         back = {ui(12), pad, ui(112), height - pad};
         count = {client.right - margin - ui(110), pad, client.right - margin, height - pad};
         filter = {count.left - ui(200), pad, count.left, height - pad};
-        search = {margin, pad, filter.left - ui(20), height - pad};
+        search = {back.right + ui(12), pad, filter.left - ui(20), height - pad};
         replay = {client.right - ui(152), pad, client.right - ui(12), height - pad};
         for (int i = 0; i < 2; ++i) tabs[static_cast<size_t>(i)] = {margin + i * ui(128), height, margin + i * ui(128) + ui(120), height + tabHeight};
+        const int gap = ui(32), side = std::max<int>(1, std::min<int>({ui(260), (client.right - margin * 2 - gap) / 2, client.bottom - margin * 2}));
+        const int left = (client.right - side * 2 - gap) / 2, upper = (client.bottom - side) / 2;
+        for (int i = 0; i < 2; ++i) choices[static_cast<size_t>(i)] = {left + i * (side + gap), upper, left + i * (side + gap) + side, upper + side};
         // The list has its column titles above the rows, the detail page its tabs.
         body = {0, height + (gPlayAnalysisWindow.open < 0 ? rowHeight : tabHeight), client.right, std::max<LONG>(client.bottom, height + rowHeight)};
     }
@@ -187,6 +195,7 @@ int playAnalysisContentHeight(const PlayAnalysisLayout& layout) {
 int& playAnalysisScroll() { return gPlayAnalysisWindow.open < 0 ? gPlayAnalysisWindow.listScroll : gPlayAnalysisWindow.detailScroll; }
 
 void syncPlayAnalysisScroll(HWND window) {
+    if (gPlayAnalysisWindow.view != PlayAnalysisView::history) { InvalidateRect(window, nullptr, FALSE); return; } // nothing to scroll
     const PlayAnalysisLayout layout(window);
     const int height = playAnalysisContentHeight(layout);
     int& scroll = playAnalysisScroll();
@@ -196,7 +205,25 @@ void syncPlayAnalysisScroll(HWND window) {
     SetScrollInfo(window, SB_VERT, &info, TRUE);
     InvalidateRect(window, nullptr, FALSE);
 }
-void scrollPlayAnalysis(HWND window, int to) { playAnalysisScroll() = to; syncPlayAnalysisScroll(window); }
+void scrollPlayAnalysis(HWND window, int to) {
+    if (gPlayAnalysisWindow.view != PlayAnalysisView::history) return;
+    playAnalysisScroll() = to;
+    syncPlayAnalysisScroll(window);
+}
+// The list keeps its search, selection and scroll position while another view is shown.
+void showPlayAnalysisView(HWND window, PlayAnalysisView view) {
+    auto& state = gPlayAnalysisWindow;
+    const bool history = view == PlayAnalysisView::history;
+    SetFocus(window);
+    state.view = view;
+    ShowWindow(state.search, history ? SW_SHOWNA : SW_HIDE);
+    ShowScrollBar(window, SB_VERT, history);
+    syncPlayAnalysisScroll(window);
+}
+void openPlayAnalysisChoice(HWND window, int choice) {
+    gPlayAnalysisWindow.choice = choice;
+    showPlayAnalysisView(window, choice ? PlayAnalysisView::skill : PlayAnalysisView::history);
+}
 
 // The pattern page (PatternAnalysisHost.inl)
 bool patternPageShown();
@@ -245,7 +272,7 @@ LRESULT CALLBACK playAnalysisSearchProc(HWND edit, UINT message, WPARAM wParam, 
     const HWND window = GetParent(edit);
     if (message == WM_KEYDOWN) {
         switch (wParam) {
-        case VK_ESCAPE: // clears the search first; only another press closes the window
+        case VK_ESCAPE: // clears the search first; only another press leaves the list
             if (lParam & (1LL << 30)) return 0;
             if (GetWindowTextLengthW(edit)) { SetWindowTextW(edit, L""); return 0; }
             return SendMessageW(window, message, wParam, lParam);
@@ -493,6 +520,7 @@ void paintPlayAnalysisList(HDC dc, const PlayAnalysisLayout& layout) {
     }
     // Over the rows: the bar and the column titles stay in place.
     fillRect(dc, {0, 0, layout.client.right, layout.body.top}, uiBackground());
+    playAnalysisButton(dc, layout.back, L"← " + chartUiText(L"처음"), true);
     const int box = ui(16), boxTop = (layout.filter.top + layout.filter.bottom - box) / 2;
     const RECT check{layout.filter.left, boxTop, layout.filter.left + box, boxTop + box};
     playAnalysisOutlined(dc, check, state.hideQuits ? playAnalysisColor(0) : uiBackground(), state.hideQuits ? playAnalysisColor(0) : uiMuted());
@@ -764,12 +792,62 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
     return y + ui(16);
 }
 
+void paintPlayAnalysisHome(HDC dc, const PlayAnalysisLayout& layout) {
+    const auto& state = gPlayAnalysisWindow;
+    constexpr const wchar_t* names[]{L"플레이 기록 분석", L"실력 프로필"};
+    constexpr const wchar_t* notes[]{L"지난 플레이를 찾아 자세히 봅니다", L"종합 실력, 가능한 난이도, 강점과 약점"};
+    for (int i = 0; i < 2; ++i) {
+        const RECT& box = layout.choices[static_cast<size_t>(i)];
+        const bool hover = PtInRect(&box, state.mouse) != FALSE;
+        playAnalysisOutlined(dc, box, hover ? uiHover() : uiButton(), state.choice == i ? playAnalysisColor(0) : uiBorder());
+        const int side = box.right - box.left, middle = (box.left + box.right) / 2, icon = side / 9, center = box.top + side * 3 / 10;
+        const COLORREF ink = playAnalysisColor(0);
+        if (!i) { // the rows of a list
+            for (int row = -1; row <= 1; ++row) {
+                const int y = center + row * icon * 3 / 4, half = std::max(1, icon / 6);
+                playAnalysisBox(dc, {middle - icon, y - half, middle - icon + half * 2, y + half}, ink, half);
+                playAnalysisBox(dc, {middle - icon + half * 4, y - half, middle + icon, y + half}, ink, half);
+            }
+        } else { // a radar without figures
+            Gdiplus::Graphics graphics(dc);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            const Gdiplus::Pen pen(Gdiplus::Color(GetRValue(ink), GetGValue(ink), GetBValue(ink)), static_cast<float>(std::max(2, ui(2))));
+            for (const float size : {1.0f, .5f}) {
+                std::array<Gdiplus::PointF, 6> points;
+                for (size_t at = 0; at < points.size(); ++at) {
+                    const float angle = static_cast<float>(at) * 1.0471976f;
+                    points[at] = {static_cast<float>(middle) + std::sin(angle) * static_cast<float>(icon) * size, static_cast<float>(center) - std::cos(angle) * static_cast<float>(icon) * size};
+                }
+                graphics.DrawPolygon(&pen, points.data(), static_cast<int>(points.size()));
+            }
+        }
+        const int pad = ui(12), title = box.top + side / 2;
+        SelectObject(dc, gFont);
+        playAnalysisText(dc, {box.left + pad, title, box.right - pad, title + ui(32)}, chartUiText(names[i]), uiForeground(), DT_CENTER);
+        SelectObject(dc, gSmallFont);
+        RECT note{box.left + pad, title + ui(38), box.right - pad, box.bottom - ui(34)};
+        SetTextColor(dc, uiMuted());
+        DrawTextW(dc, chartUiText(notes[i]).c_str(), -1, &note, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        if (i) playAnalysisText(dc, {box.left + pad, box.bottom - ui(32), box.right - pad, box.bottom - ui(10)}, chartUiText(L"준비 중"), uiMuted(), DT_CENTER);
+    }
+}
+// The profile itself is not made yet, and the page says so.
+void paintSkillProfile(HDC dc, const PlayAnalysisLayout& layout) {
+    playAnalysisButton(dc, layout.back, L"← " + chartUiText(L"처음"), true);
+    fillRect(dc, {0, layout.top.bottom - 1, layout.client.right, layout.top.bottom}, uiBorder());
+    playAnalysisText(dc, {layout.margin, layout.top.bottom, layout.client.right - layout.margin, layout.client.bottom}, chartUiText(L"실력 프로필은 아직 준비 중입니다."), uiMuted(), DT_CENTER);
+    SelectObject(dc, gFont);
+    playAnalysisText(dc, {layout.back.right + ui(16), layout.top.top, layout.client.right - layout.margin, layout.top.bottom}, chartUiText(L"실력 프로필"), uiForeground());
+}
+
 void paintPlayAnalysis(HWND window, HDC dc) {
     auto& state = gPlayAnalysisWindow;
     const PlayAnalysisLayout layout(window);
     fillRect(dc, layout.client, uiBackground());
     SetBkMode(dc, TRANSPARENT);
     SelectObject(dc, gSmallFont);
+    if (state.view == PlayAnalysisView::home) { paintPlayAnalysisHome(dc, layout); return; }
+    if (state.view == PlayAnalysisView::skill) { paintSkillProfile(dc, layout); return; }
     if (state.open < 0) { paintPlayAnalysisList(dc, layout); return; }
     const int from = layout.body.top - state.detailScroll;
     const int height = (patternPageShown() ? paintPatternPage(dc, layout.body, layout.margin, from, state.mouse) : paintPlayAnalysisDetail(dc, layout, from)) - from;
@@ -799,6 +877,18 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
     const POINT point{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
     switch (message) {
     case WM_KEYDOWN: {
+        if (state.view != PlayAnalysisView::history) {
+            const bool home = state.view == PlayAnalysisView::home;
+            switch (wParam) {
+            case VK_ESCAPE: state.escapeDown = true; break;
+            case VK_BACK: if (!home) showPlayAnalysisView(window, PlayAnalysisView::home); break;
+            case VK_LEFT: case VK_RIGHT: case VK_TAB:
+                if (home) { state.choice = wParam == VK_TAB ? 1 - state.choice : wParam == VK_RIGHT; InvalidateRect(window, nullptr, FALSE); }
+                break;
+            case VK_RETURN: case VK_SPACE: if (home && !(lParam & (1LL << 30))) openPlayAnalysisChoice(window, state.choice); break;
+            }
+            return 0;
+        }
         const PlayAnalysisLayout layout(window);
         const bool list = state.open < 0;
         const int page = std::max(1, layout.visible() / layout.rowHeight - 1), step = ui(60);
@@ -808,7 +898,7 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         case VK_TAB: if (list) SetFocus(state.search); else showPatternPage(window, !patternPageShown()); break;
         case VK_LEFT: case VK_RIGHT: if (!list) showPatternPage(window, wParam == VK_RIGHT); break;
         case VK_RETURN: if (list && !(lParam & (1LL << 30))) openPlayAnalysisDetail(window, state.selected); break;
-        case VK_BACK: if (!list) leavePlayAnalysisDetail(window); break;
+        case VK_BACK: if (!list) leavePlayAnalysisDetail(window); else if (!(lParam & (1LL << 30))) showPlayAnalysisView(window, PlayAnalysisView::home); break;
         case VK_UP: list ? selectPlayAnalysisRow(window, state.selected - 1) : scrollPlayAnalysis(window, state.detailScroll - step); break;
         case VK_DOWN: list ? selectPlayAnalysisRow(window, state.selected + 1) : scrollPlayAnalysis(window, state.detailScroll + step); break;
         case VK_PRIOR: list ? selectPlayAnalysisRow(window, state.selected - page) : scrollPlayAnalysis(window, state.detailScroll - layout.visible()); break;
@@ -822,6 +912,7 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
     case WM_KEYUP:
         if (wParam == VK_ESCAPE && std::exchange(state.escapeDown, false)) {
             if (state.open >= 0) leavePlayAnalysisDetail(window);
+            else if (state.view != PlayAnalysisView::home) showPlayAnalysisView(window, PlayAnalysisView::home);
             else closeChartWindow();
         }
         return 0;
@@ -847,12 +938,18 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         return reinterpret_cast<LRESULT>(uiBrush());
     case WM_LBUTTONDOWN: {
         const PlayAnalysisLayout layout(window);
-        SetFocus(state.open < 0 && PtInRect(&layout.search, point) ? state.search : window);
+        SetFocus(state.view == PlayAnalysisView::history && state.open < 0 && PtInRect(&layout.search, point) ? state.search : window);
         return 0;
     }
     case WM_LBUTTONUP: {
         const PlayAnalysisLayout layout(window);
-        if (state.open >= 0) {
+        if (state.view == PlayAnalysisView::home) {
+            for (int i = 0; i < 2; ++i) if (PtInRect(&layout.choices[static_cast<size_t>(i)], point)) { openPlayAnalysisChoice(window, i); break; }
+        } else if (state.open < 0 && PtInRect(&layout.back, point)) {
+            showPlayAnalysisView(window, PlayAnalysisView::home);
+        } else if (state.view == PlayAnalysisView::skill) {
+            return 0;
+        } else if (state.open >= 0) {
             if (PtInRect(&layout.back, point)) leavePlayAnalysisDetail(window);
             else if (PtInRect(&layout.replay, point)) watchPlayAnalysisReplay();
             else if (PtInRect(&layout.tabs[0], point)) showPatternPage(window, false);
@@ -931,8 +1028,10 @@ void openPlayAnalysisWindow() {
     createChartWindow(L"SoluthmPlayAnalysis", playAnalysisProc, chartUiText(L"플레이 기록 분석"), ui(980), ui(720));
     if (!gChartWindow) return;
     SetWindowTheme(gChartWindow, gLightUi ? L"Explorer" : L"DarkMode_Explorer", nullptr); // its scroll bar
+    gPlayAnalysisWindow.view = PlayAnalysisView::history;
     syncPlayAnalysisScroll(gChartWindow);
     createPlayAnalysisSearch(gChartWindow); // after the scroll bar has taken its width
+    showPlayAnalysisView(gChartWindow, PlayAnalysisView::home);
     ++gPlayAnalysisRequest;
     gHistory.post([request = gPlayAnalysisRequest, target = gWindow](bms::history::Store& store) {
         auto out = std::make_unique<std::vector<bms::history::Play>>(store.recentPlays(PlayAnalysisWindow::playLimit));
