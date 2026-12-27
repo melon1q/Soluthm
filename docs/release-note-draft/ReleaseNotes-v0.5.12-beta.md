@@ -50,8 +50,8 @@ Since v0.5.11-beta: a skill profile and chart pattern radar in the play history 
 SHA-256:
 
 ```
-d2c181a803a332d5b57fbd609c719b986e2e4a45b32e43bfb5984d460eb71627  SoluthmSetup-0.5.12-beta.exe
-8afb863c23280eeda85d6ad5660455fdbb4aca5f3e2db9af54e4664128b5f0d6  Soluthm-0.5.12-beta.zip
+277754e5bae4d8d7352dce5c92b3c723bd295bed7184219db3ce6870c37a55a2  SoluthmSetup-0.5.12-beta.exe
+04a8a8fab637228b3d7332be07249b2e0d5a5030eebf271cb8bdc0df8d14c502  Soluthm-0.5.12-beta.zip
 ```
 
 ---
@@ -108,8 +108,8 @@ v0.5.11-beta 이후 플레이 기록 분석 창에 실력 프로필과 채보 �
 SHA-256:
 
 ```
-d2c181a803a332d5b57fbd609c719b986e2e4a45b32e43bfb5984d460eb71627  SoluthmSetup-0.5.12-beta.exe
-8afb863c23280eeda85d6ad5660455fdbb4aca5f3e2db9af54e4664128b5f0d6  Soluthm-0.5.12-beta.zip
+277754e5bae4d8d7352dce5c92b3c723bd295bed7184219db3ce6870c37a55a2  SoluthmSetup-0.5.12-beta.exe
+04a8a8fab637228b3d7332be07249b2e0d5a5030eebf271cb8bdc0df8d14c502  Soluthm-0.5.12-beta.zip
 ```
 
 **Full Changelog**: https://github.com/melon1q/Soluthm/compare/v0.5.11-beta...v0.5.12-beta
