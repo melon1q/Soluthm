@@ -134,6 +134,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "PlayAnalysis.h"
 #include "PatternAnalysis.h"
 #include "PatternCache.h"
+#include "SkillProfile.h"
 #include "TimingOffsets.h"
 #include "TimingCalibration.h"
 #include "UserBackground.h"

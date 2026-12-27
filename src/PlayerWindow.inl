@@ -198,6 +198,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         setPatternResult(wParam, std::move(*patterns));
         return 0;
     }
+    case WM_SKILL_PROFILE: {
+        const std::unique_ptr<SkillAnswer> answer(reinterpret_cast<SkillAnswer*>(lParam));
+        setSkillAnswer(wParam, std::move(*answer));
+        return 0;
+    }
     case WM_LIBRARY_INDEX: {
         if(gSettingsWindow&&gSongIndexWorker.hasPending()){
             gLibraryIndexStatus=L"라이브러리 확인 완료 · 설정을 닫으면 목록에 반영됩니다.";syncLibrarySettings();return 0;

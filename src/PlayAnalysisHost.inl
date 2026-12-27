@@ -1,11 +1,11 @@
 // The window behind the menu bar's "play history analysis". It opens on two square buttons: the play history and
-// the skill profile (only its page so far). The history is every saved play as a list, and one play in detail
+// the skill profile (SkillProfileHost.inl). The history is every saved play as a list, and one play in detail
 // on another page of the same window. The history file keeps totals and a replay per play; the detail comes
 // from running that replay through the play's own judgement again (judgeReplaySilently), so older plays have
 // it too. It is shown only when the replay reproduces the result it was saved with.
 // A play has a second page with the patterns of its chart (PatternAnalysisHost.inl).
 // Included from Main.cpp after the chart windows, before the top menu bar.
-constexpr UINT WM_PLAY_ANALYSIS_LIST = WM_APP + 133, WM_PLAY_ANALYSIS_DETAIL = WM_APP + 134, WM_PATTERN_ANALYSIS = WM_APP + 135;
+constexpr UINT WM_PLAY_ANALYSIS_LIST = WM_APP + 133, WM_PLAY_ANALYSIS_DETAIL = WM_APP + 134, WM_PATTERN_ANALYSIS = WM_APP + 135, WM_SKILL_PROFILE = WM_APP + 136;
 
 // The chart a replay was judged on and what the play got of each note, for the pattern page.
 struct PlayedNotes { bms::Chart chart; std::vector<float> credit; };
@@ -154,6 +154,8 @@ struct PlayAnalysisWindow {
     int open = -1;          // the row on the detail page, -1 on the list; only in the history view
     bool working{};
     int detailScroll{}, detailHeight{};
+    int skillScroll{}, skillHeight{};
+    bool fromSkill{};       // the open play was chosen in the skill profile and leads back there
     std::optional<bms::history::Play> previous;
     std::shared_ptr<const bms::ReplayData> replay;
     PlayAnalysisResult result;
@@ -183,19 +185,23 @@ struct PlayAnalysisLayout {
         const int left = (client.right - side * 2 - gap) / 2, upper = (client.bottom - side) / 2;
         for (int i = 0; i < 2; ++i) choices[static_cast<size_t>(i)] = {left + i * (side + gap), upper, left + i * (side + gap) + side, upper + side};
         // The list has its column titles above the rows, the detail page its tabs.
-        body = {0, height + (gPlayAnalysisWindow.open < 0 ? rowHeight : tabHeight), client.right, std::max<LONG>(client.bottom, height + rowHeight)};
+        body = {0, height + (gPlayAnalysisWindow.view == PlayAnalysisView::skill ? 0 : gPlayAnalysisWindow.open < 0 ? rowHeight : tabHeight), client.right, std::max<LONG>(client.bottom, height + rowHeight)};
     }
     int visible() const { return body.bottom - body.top; }
 };
 
 int playAnalysisContentHeight(const PlayAnalysisLayout& layout) {
     const auto& state = gPlayAnalysisWindow;
+    if (state.view == PlayAnalysisView::skill) return state.skillHeight;
     return state.open < 0 ? static_cast<int>(state.shown.size()) * layout.rowHeight : state.detailHeight;
 }
-int& playAnalysisScroll() { return gPlayAnalysisWindow.open < 0 ? gPlayAnalysisWindow.listScroll : gPlayAnalysisWindow.detailScroll; }
+int& playAnalysisScroll() {
+    if (gPlayAnalysisWindow.view == PlayAnalysisView::skill) return gPlayAnalysisWindow.skillScroll;
+    return gPlayAnalysisWindow.open < 0 ? gPlayAnalysisWindow.listScroll : gPlayAnalysisWindow.detailScroll;
+}
 
 void syncPlayAnalysisScroll(HWND window) {
-    if (gPlayAnalysisWindow.view != PlayAnalysisView::history) { InvalidateRect(window, nullptr, FALSE); return; } // nothing to scroll
+    if (gPlayAnalysisWindow.view == PlayAnalysisView::home) { InvalidateRect(window, nullptr, FALSE); return; } // nothing to scroll
     const PlayAnalysisLayout layout(window);
     const int height = playAnalysisContentHeight(layout);
     int& scroll = playAnalysisScroll();
@@ -206,19 +212,23 @@ void syncPlayAnalysisScroll(HWND window) {
     InvalidateRect(window, nullptr, FALSE);
 }
 void scrollPlayAnalysis(HWND window, int to) {
-    if (gPlayAnalysisWindow.view != PlayAnalysisView::history) return;
+    if (gPlayAnalysisWindow.view == PlayAnalysisView::home) return;
     playAnalysisScroll() = to;
     syncPlayAnalysisScroll(window);
 }
+void enterSkillProfile(HWND window); // SkillProfileHost.inl
+void leaveSkillProfile(HWND window);
 // The list keeps its search, selection and scroll position while another view is shown.
 void showPlayAnalysisView(HWND window, PlayAnalysisView view) {
     auto& state = gPlayAnalysisWindow;
-    const bool history = view == PlayAnalysisView::history;
+    const bool history = view == PlayAnalysisView::history, skill = view == PlayAnalysisView::skill;
     SetFocus(window);
+    if (state.view == PlayAnalysisView::skill && !skill) leaveSkillProfile(window);
     state.view = view;
-    ShowWindow(state.search, history ? SW_SHOWNA : SW_HIDE);
-    ShowScrollBar(window, SB_VERT, history);
+    ShowWindow(state.search, history && state.open < 0 ? SW_SHOWNA : SW_HIDE);
+    ShowScrollBar(window, SB_VERT, history || skill);
     syncPlayAnalysisScroll(window);
+    if (skill) enterSkillProfile(window);
 }
 void openPlayAnalysisChoice(HWND window, int choice) {
     gPlayAnalysisWindow.choice = choice;
@@ -330,13 +340,12 @@ std::wstring playAnalysisLamp(const bms::history::Play& play) {
 double playAnalysisExRate(const bms::history::Play& play) { return play.notes > 0 ? play.ex * 50.0 / play.notes : 0; }
 std::wstring signedText(double value, int precision) { return (value >= 0 ? L"+" : L"") + number(value, precision); }
 
-void openPlayAnalysisDetail(HWND window, int row) {
+// `row` is one of state.rows, whether the list shows it or not.
+void openPlayAnalysisRow(HWND window, int row) {
     auto& state = gPlayAnalysisWindow;
-    if (row < 0 || row >= static_cast<int>(state.shown.size())) return;
     SetFocus(window); // the search box is on the list page only
     ShowWindow(state.search, SW_HIDE);
-    state.selected = row;
-    state.open = state.shown[static_cast<size_t>(row)];
+    state.open = row;
     state.detailScroll = state.detailHeight = 0;
     state.previous.reset(); state.replay.reset(); state.result = {};
     state.working = true;
@@ -350,6 +359,19 @@ void openPlayAnalysisDetail(HWND window, int row) {
     });
     syncPlayAnalysisScroll(window);
 }
+void openPlayAnalysisDetail(HWND window, int row) { // a row of the list
+    auto& state = gPlayAnalysisWindow;
+    if (row < 0 || row >= static_cast<int>(state.shown.size())) return;
+    state.selected = row;
+    openPlayAnalysisRow(window, state.shown[static_cast<size_t>(row)]);
+}
+void openSkillPlay(HWND window, int row) {
+    auto& state = gPlayAnalysisWindow;
+    state.open = row; // before the view changes: the search box stays hidden
+    showPlayAnalysisView(window, PlayAnalysisView::history);
+    state.fromSkill = true;
+    openPlayAnalysisRow(window, row);
+}
 void leavePlayAnalysisDetail(HWND window) {
     auto& state = gPlayAnalysisWindow;
     state.open = -1;
@@ -357,6 +379,7 @@ void leavePlayAnalysisDetail(HWND window) {
     state.previous.reset(); state.replay.reset(); state.result = {};
     clearPatternPage();
     ++gPlayAnalysisRequest;
+    if (std::exchange(state.fromSkill, false)) { showPlayAnalysisView(window, PlayAnalysisView::skill); return; }
     ShowWindow(state.search, SW_SHOWNA);
     syncPlayAnalysisScroll(window);
 }
@@ -381,6 +404,7 @@ void setPlayAnalysisList(WPARAM request, std::vector<bms::history::Play> plays) 
     state.loaded = true;
     filterPlayAnalysis();
     syncPlayAnalysisScroll(gChartWindow);
+    if (state.view == PlayAnalysisView::skill) enterSkillProfile(gChartWindow);
 }
 
 void setPlayAnalysisDetail(WPARAM request, PlayAnalysisDetail detail) {
@@ -467,6 +491,7 @@ void playAnalysisButton(HDC dc, const RECT& rect, const std::wstring& text, bool
 }
 
 #include "PatternAnalysisHost.inl"
+#include "SkillProfileHost.inl"
 
 bool patternPageShown() { return gPatternPage.shown; }
 void showPatternPage(HWND window, bool shown) {
@@ -795,7 +820,7 @@ int paintPlayAnalysisDetail(HDC dc, const PlayAnalysisLayout& layout, int top) {
 void paintPlayAnalysisHome(HDC dc, const PlayAnalysisLayout& layout) {
     const auto& state = gPlayAnalysisWindow;
     constexpr const wchar_t* names[]{L"플레이 기록 분석", L"실력 프로필"};
-    constexpr const wchar_t* notes[]{L"지난 플레이를 찾아 자세히 봅니다", L"종합 실력, 가능한 난이도, 강점과 약점"};
+    constexpr const wchar_t* notes[]{L"지난 플레이를 찾아 자세히 봅니다", L"종합 실력, 가능한 난이도,\n강점과 약점"};
     for (int i = 0; i < 2; ++i) {
         const RECT& box = layout.choices[static_cast<size_t>(i)];
         const bool hover = PtInRect(&box, state.mouse) != FALSE;
@@ -825,19 +850,10 @@ void paintPlayAnalysisHome(HDC dc, const PlayAnalysisLayout& layout) {
         SelectObject(dc, gFont);
         playAnalysisText(dc, {box.left + pad, title, box.right - pad, title + ui(32)}, chartUiText(names[i]), uiForeground(), DT_CENTER);
         SelectObject(dc, gSmallFont);
-        RECT note{box.left + pad, title + ui(38), box.right - pad, box.bottom - ui(34)};
+        RECT note{box.left + pad, title + ui(38), box.right - pad, box.bottom - ui(12)};
         SetTextColor(dc, uiMuted());
         DrawTextW(dc, chartUiText(notes[i]).c_str(), -1, &note, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
-        if (i) playAnalysisText(dc, {box.left + pad, box.bottom - ui(32), box.right - pad, box.bottom - ui(10)}, chartUiText(L"준비 중"), uiMuted(), DT_CENTER);
     }
-}
-// The profile itself is not made yet, and the page says so.
-void paintSkillProfile(HDC dc, const PlayAnalysisLayout& layout) {
-    playAnalysisButton(dc, layout.back, L"← " + chartUiText(L"처음"), true);
-    fillRect(dc, {0, layout.top.bottom - 1, layout.client.right, layout.top.bottom}, uiBorder());
-    playAnalysisText(dc, {layout.margin, layout.top.bottom, layout.client.right - layout.margin, layout.client.bottom}, chartUiText(L"실력 프로필은 아직 준비 중입니다."), uiMuted(), DT_CENTER);
-    SelectObject(dc, gFont);
-    playAnalysisText(dc, {layout.back.right + ui(16), layout.top.top, layout.client.right - layout.margin, layout.top.bottom}, chartUiText(L"실력 프로필"), uiForeground());
 }
 
 void paintPlayAnalysis(HWND window, HDC dc) {
@@ -847,7 +863,12 @@ void paintPlayAnalysis(HWND window, HDC dc) {
     SetBkMode(dc, TRANSPARENT);
     SelectObject(dc, gSmallFont);
     if (state.view == PlayAnalysisView::home) { paintPlayAnalysisHome(dc, layout); return; }
-    if (state.view == PlayAnalysisView::skill) { paintSkillProfile(dc, layout); return; }
+    if (state.view == PlayAnalysisView::skill) {
+        const int from = layout.body.top - state.skillScroll, height = paintSkillPage(dc, layout, from) - from;
+        paintSkillBar(dc, layout);
+        if (height != state.skillHeight) { state.skillHeight = height; syncPlayAnalysisScroll(window); }
+        return;
+    }
     if (state.open < 0) { paintPlayAnalysisList(dc, layout); return; }
     const int from = layout.body.top - state.detailScroll;
     const int height = (patternPageShown() ? paintPatternPage(dc, layout.body, layout.margin, from, state.mouse) : paintPlayAnalysisDetail(dc, layout, from)) - from;
@@ -864,7 +885,7 @@ void paintPlayAnalysis(HWND window, HDC dc) {
         playAnalysisText(dc, tab, chartUiText(i ? L"패턴 분석" : L"플레이 분석"), front || hover ? uiForeground() : uiMuted(), DT_CENTER);
         if (front) fillRect(dc, {tab.left, tab.bottom - ui(3), tab.right, tab.bottom}, playAnalysisColor(0));
     }
-    playAnalysisButton(dc, layout.back, L"← " + chartUiText(L"목록"), true);
+    playAnalysisButton(dc, layout.back, L"← " + chartUiText(state.fromSkill ? L"프로필" : L"목록"), true);
     if (state.replay) playAnalysisButton(dc, layout.replay, chartUiText(L"리플레이 보기"), playAnalysisCanReplay());
     const auto& title = state.rows[static_cast<size_t>(state.open)].title;
     SelectObject(dc, gFont);
@@ -882,7 +903,14 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
             switch (wParam) {
             case VK_ESCAPE: state.escapeDown = true; break;
             case VK_BACK: if (!home) showPlayAnalysisView(window, PlayAnalysisView::home); break;
+            case VK_UP: if (!home) scrollPlayAnalysis(window, state.skillScroll - ui(60)); break;
+            case VK_DOWN: if (!home) scrollPlayAnalysis(window, state.skillScroll + ui(60)); break;
+            case VK_PRIOR: if (!home) scrollPlayAnalysis(window, state.skillScroll - PlayAnalysisLayout(window).visible()); break;
+            case VK_NEXT: if (!home) scrollPlayAnalysis(window, state.skillScroll + PlayAnalysisLayout(window).visible()); break;
+            case VK_HOME: if (!home) scrollPlayAnalysis(window, 0); break;
+            case VK_END: if (!home) scrollPlayAnalysis(window, state.skillHeight); break;
             case VK_LEFT: case VK_RIGHT: case VK_TAB:
+                if (const size_t count = gSkillPage.modes.size(); !home && count > 1) chooseSkillMode(window, (gSkillPage.mode + (wParam == VK_LEFT ? count - 1 : 1)) % count);
                 if (home) { state.choice = wParam == VK_TAB ? 1 - state.choice : wParam == VK_RIGHT; InvalidateRect(window, nullptr, FALSE); }
                 break;
             case VK_RETURN: case VK_SPACE: if (home && !(lParam & (1LL << 30))) openPlayAnalysisChoice(window, state.choice); break;
@@ -948,7 +976,7 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         } else if (state.open < 0 && PtInRect(&layout.back, point)) {
             showPlayAnalysisView(window, PlayAnalysisView::home);
         } else if (state.view == PlayAnalysisView::skill) {
-            return 0;
+            clickSkillPage(window, layout, point);
         } else if (state.open >= 0) {
             if (PtInRect(&layout.back, point)) leavePlayAnalysisDetail(window);
             else if (PtInRect(&layout.replay, point)) watchPlayAnalysisReplay();
@@ -987,12 +1015,18 @@ LRESULT CALLBACK playAnalysisProc(HWND window, UINT message, WPARAM wParam, LPAR
         scrollPlayAnalysis(window, to);
         return 0;
     }
+    case WM_TIMER:
+        if (wParam == ID_SKILL_STEP) stepSkillProfile(window);
+        return 0;
     case WM_CLOSE:
         closeChartWindow();
         return 0;
     case WM_DESTROY:
         gChartWindow = nullptr;
         ++gPlayAnalysisRequest;
+        saveSkillPlays();
+        ++gSkillRequest;
+        gSkillPage = {};
         state = {};
         clearPatternPage();
         gPatternPage = {};

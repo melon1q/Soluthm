@@ -3,6 +3,7 @@
 //   --bench <list>  time of parsing, analysis and the cache over those charts, and of very large synthetic charts
 #include "PatternAnalysis.h"
 #include "PatternCache.h"
+#include "SkillProfile.h"
 #include "ChartRules.h"
 #include "LaneOption.h"
 #include <algorithm>
@@ -374,6 +375,62 @@ void cacheTests(const fs::path& folder) {
     require(!unpack(data.data(), data.size()), "a value that is no number was read");
 }
 
+void skillTests(const fs::path& folder) {
+    using namespace bms::skill;
+    const auto at = [](Metric metric) { return static_cast<std::size_t>(metric); };
+    // A play of a chart that scores `level` everywhere: `rate` in general, `jack` on its jacks.
+    const auto play = [&](double level, double rate, double jack) {
+        bms::skill::Play out;
+        out.mode = ChartMode::SevenKey;
+        for (std::size_t i = 0; i < metricCount; ++i) { out.raw[i] = sevenKeyReference[i] * std::pow(level / 100, 1 / curve[i]); out.notes[i] = 100; out.rate[i] = rate; }
+        out.rate[at(Metric::Jack)] = jack;
+        out.timed = 100; out.meanMs = -5; out.deviationMs = 10;
+        return out;
+    };
+    const auto close = [](double a, double b) { return std::abs(a - b) < 1e-6; };
+    require(!summarize({}).overall && !summarize({}).accuracy && !summarize({}).meanMs, "a profile of nothing has figures");
+    std::vector<bms::skill::Play> plays{play(100, 0.9, 0.8), play(100, 0.9, 0.8)};
+    require(!summarize(plays).overall && summarize(plays).weaknesses.empty(), "two charts were enough for a skill");
+    plays.push_back(play(100, 0.9, 0.81));
+    require(summarize(plays).overall && summarize(plays)[Metric::Jack].lean && summarize(plays).weaknesses.empty(), "three charts made a weakness");
+    for (int i = 0; i < 2; ++i) plays.push_back(play(100, 0.9, 0.81));
+    auto profile = summarize(plays);
+    require(close(*profile.overall, 90) && close(*profile.accuracy, 90) && close(*profile.meanMs, -5) && close(*profile.deviationMs, 10), "figures of equal plays");
+    require(profile.weaknesses == std::vector{Metric::Jack} && profile.strengths.empty() && close(*profile[Metric::Jack].lean, -9.4), "the weak pattern was not found");
+    require(!profile[Metric::Notes].lean && !profile[Metric::SofLan].skill, "NOTES or SOF-LAN was judged as a pattern");
+    // Easy charts played as well add nothing against the hard ones, and never read as a weakness.
+    const double before = *profile.overall;
+    for (int i = 0; i < 40; ++i) plays.push_back(play(20, 0.99, 0.99));
+    profile = summarize(plays);
+    require(*profile.overall < before && *profile.overall > 25, "the best charts do not weigh most");
+    for (int i = 0; i < 20; ++i) plays.push_back(play(110, 0.95, 0.95));
+    require(close(*summarize(plays).overall, 104.5), "more than the best charts count");
+    // A lean that changes sides from chart to chart is no strength.
+    require(summarize({play(100, 0.9, 0.97), play(100, 0.9, 0.84), play(100, 0.9, 0.96), play(100, 0.9, 0.85), play(100, 0.9, 0.96)}).strengths.empty(), "noise was called a strength");
+    auto few = play(100, 0.9, 0.5);
+    few.notes[at(Metric::Jack)] = fewestNotes - 1;
+    require(summarize({few, few, few, few, few}).weaknesses.empty() && summarize({few, few, few, few, few})[Metric::Jack].charts == 0, "a few notes made a weakness");
+
+    const std::vector<Level> levels{{L"!", 9, 9, 0, 0}, {L"1", 4, 4, 1, 0}, {L"2", 10, 7, 0, 0}, {L"3", 10, 6, 0, 0}, {L"4", 2, 2, 0, 0}, {L"5", 1, 0, 0, 3}, {L"6", 0, 0, 0, 2}, {L"OLD", 5, 5, 0, 0}};
+    require(limits(levels).steady == 2 && limits(levels).highest == 4 && limits({}).steady == -1, "the levels in reach");
+    require(reach(levels[3]) == Reach::Trying && reach(levels[4]) == Reach::TooFew && reach(levels[6]) == Reach::None, "the state of a level");
+
+    const auto file = folder / L"skill.sqlite";
+    const auto data = pack(plays[0]);
+    {
+        Cache cache(3);
+        require(cache.open(file) && !cache.loadPlay(L"0") && cache.savePlays({{L"0", data}, {L"1", data}, {L"1", data}}), "plays were not saved");
+        require(cache.loadPlay(L"0") == data && unpack(*cache.loadPlay(L"1"))->rate == plays[0].rate, "a saved play changed");
+        for (int i = 2; i < 8; ++i) cache.savePlays({{std::to_wstring(i), data}});
+        require(!cache.loadPlay(L"0") && cache.loadPlay(L"7") && cache.rows() == 0, "the plays have no limit, or are among the charts");
+        require(!cache.loadPlay(L"7", engineFingerprint() + 1), "a play of another engine was read");
+    }
+    { Cache cache; require(cache.open(file, engineFingerprint() + 1) && !cache.loadPlay(L"7"), "plays of another engine were kept"); }
+    auto broken = plays[0];
+    broken.rate[2] = 5;
+    require(!unpack(data.substr(1)) && !unpack(pack(broken)), "a broken play was read");
+}
+
 // ---- Real charts ----
 std::vector<std::pair<fs::path, std::string>> readList(const wchar_t* file) { // path, then anything after a tab
     std::ifstream input(file);
@@ -451,7 +508,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc == 3 && std::wstring_view(argv[1]) == L"--dump") dump(argv[2]);
         else if (argc == 3 && std::wstring_view(argv[1]) == L"--bench") bench(argv[2], folder);
         else {
-            strengthTests(); selectivityTests(); balanceTests(); invariantTests(); timingTests(folder); edgeTests(); cacheTests(folder);
+            strengthTests(); selectivityTests(); balanceTests(); invariantTests(); timingTests(folder); edgeTests(); cacheTests(folder); skillTests(folder);
             std::cout << "Pattern analysis tests passed (" << checks << " checks)\n";
         }
     } catch (const std::exception& error) {

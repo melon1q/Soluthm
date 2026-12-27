@@ -285,6 +285,10 @@ void analyzeReplay(const std::filesystem::path& path,const std::shared_ptr<const
     }
     for(std::size_t i=0;i<units.size();++i)judged+=units[i]/2.0*bms::judgementWeights[i]/100;
     require(std::abs(credited-judged)<1e-3,name+": the notes do not add up to the play: "+std::to_string(credited)+" against "+std::to_string(judged));
+    const auto skill=skillPlayOf(result);
+    require(skill&&skill->mode==result.played->chart.mode&&skill->timed==result.data->timing().count&&
+        std::abs(skill->rate[0]-std::accumulate(result.played->credit.begin(),result.played->credit.end(),0.0)/static_cast<double>(result.played->credit.size()))<1e-6,
+        name+": the skill profile got another play");
     const auto bars=result.data->histogram();
     require(std::accumulate(bars.begin(),bars.end(),0)==std::accumulate(result.data->timing().fine.begin(),result.data->timing().fine.end(),0),name+": histogram");
     require(gActiveChartIndex==-1&&gAutoplay&&gPlayAutoScratch&&gPractice.enabled&&gPracticeStandby&&!gPlaying&&!gReplay&&!gGhostPass&&!gPlayAnalysis&&

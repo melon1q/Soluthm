@@ -88,7 +88,11 @@ class Cache {
         exec("PRAGMA journal_mode=WAL");
         exec("PRAGMA synchronous=NORMAL");
         if (exec("CREATE TABLE IF NOT EXISTS results(chart TEXT NOT NULL,layout TEXT NOT NULL,engine INTEGER NOT NULL,data BLOB NOT NULL,UNIQUE(chart,layout))") &&
-            prepare("SELECT chart,layout,engine,data FROM results LIMIT 0")) return true;
+            prepare("SELECT chart,layout,engine,data FROM results LIMIT 0")) {
+            // What single plays got (SkillProfile.h). Without this table only the skill profile works everything out anew.
+            exec("CREATE TABLE IF NOT EXISTS plays(play TEXT PRIMARY KEY,engine INTEGER NOT NULL,data BLOB NOT NULL)");
+            return true;
+        }
         db_.reset();
         return false;
     }
@@ -106,7 +110,7 @@ public:
             for (const auto* suffix : {L"", L"-wal", L"-shm"}) { auto part = file; part += suffix; std::filesystem::remove(part, error); }
             if (!openOnce(file)) return false;
         }
-        if (auto old = prepare("DELETE FROM results WHERE engine<>?")) {
+        for (const auto* sql : {"DELETE FROM results WHERE engine<>?", "DELETE FROM plays WHERE engine<>?"}) if (auto old = prepare(sql)) {
             sqlite3_bind_int64(old.get(), 1, static_cast<sqlite3_int64>(engine));
             sqlite3_step(old.get());
         }
@@ -133,6 +137,37 @@ public:
             sqlite3_step(trim.get());
         }
         return true;
+    }
+    // Single plays under a name of the caller's, packed by it.
+    std::optional<std::string> loadPlay(const std::wstring& play, std::uint64_t engine = engineFingerprint()) const {
+        auto find = prepare("SELECT data FROM plays WHERE play=? AND engine=?");
+        if (!find) return std::nullopt;
+        const auto name = history::utf8(play);
+        sqlite3_bind_text(find.get(), 1, name.c_str(), static_cast<int>(name.size()), SQLITE_TRANSIENT);
+        sqlite3_bind_int64(find.get(), 2, static_cast<sqlite3_int64>(engine));
+        if (sqlite3_step(find.get()) != SQLITE_ROW) return std::nullopt;
+        const auto* data = static_cast<const char*>(sqlite3_column_blob(find.get(), 0));
+        return data ? std::string(data, static_cast<std::size_t>(sqlite3_column_bytes(find.get(), 0))) : std::string{};
+    }
+    bool savePlays(const std::vector<std::pair<std::wstring, std::string>>& plays, std::uint64_t engine = engineFingerprint()) const {
+        if (!exec("BEGIN IMMEDIATE")) return false;
+        bool good = true;
+        for (const auto& [play, data] : plays) {
+            auto put = prepare("INSERT OR REPLACE INTO plays(play,engine,data) VALUES(?,?,?)");
+            if (!put) { good = false; break; }
+            const auto name = history::utf8(play);
+            sqlite3_bind_text(put.get(), 1, name.c_str(), static_cast<int>(name.size()), SQLITE_TRANSIENT);
+            sqlite3_bind_int64(put.get(), 2, static_cast<sqlite3_int64>(engine));
+            sqlite3_bind_blob(put.get(), 3, data.data(), static_cast<int>(data.size()), SQLITE_TRANSIENT);
+            good = good && sqlite3_step(put.get()) == SQLITE_DONE;
+        }
+        if (auto trim = prepare("DELETE FROM plays WHERE rowid<=(SELECT MAX(rowid) FROM plays)-?")) {
+            sqlite3_bind_int(trim.get(), 1, limit_);
+            sqlite3_step(trim.get());
+        }
+        if (good && exec("COMMIT")) return true;
+        exec("ROLLBACK");
+        return false;
     }
     int rows() const {
         auto count = prepare("SELECT COUNT(*) FROM results");
