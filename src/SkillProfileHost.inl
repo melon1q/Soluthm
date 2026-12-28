@@ -7,10 +7,12 @@
 
 struct SkillChart { int row{}; bms::skill::Play play; }; // a row of the history list
 struct SkillTable { std::wstring name, symbol; std::vector<bms::skill::Level> levels; bms::skill::Limits limits; };
+struct SkillRecommendation { std::wstring key, title, reason; double rank{}; };
 struct SkillAnswer { // from the history worker: the plays that were worked out before, or one replay
     std::vector<std::pair<int, bms::skill::Play>> known;
     std::optional<std::string> replay;
     int row = -1;
+    std::optional<std::vector<SkillRecommendation>> recommendations;
 };
 struct SkillPage {
     static constexpr int chartLimit = 300, bestRows = 10;
@@ -23,6 +25,9 @@ struct SkillPage {
     std::vector<std::pair<std::wstring, std::string>> unsaved;
     bms::skill::Profile profile;
     std::vector<SkillTable> tables;
+    std::vector<SkillRecommendation> recommendations;
+    std::vector<std::pair<RECT, std::wstring>> recommendationHits;
+    bool recommending{};
     // Where the last drawing put what can be clicked.
     std::vector<RECT> tabs;
     std::vector<std::pair<RECT, int>> best;
@@ -127,7 +132,7 @@ void chooseSkillMode(HWND window, size_t mode) {
     page.mode = mode;
     page.queue.clear(); page.charts.clear();
     page.failed = 0;
-    page.profile = {};
+    page.profile = {}; page.recommendations.clear(); page.recommending = false;
     readSkillTables(page.modes[mode]);
     std::unordered_map<std::wstring_view, int> best;
     const auto library = skillLibrary();
@@ -201,10 +206,90 @@ void stepSkillProfile(HWND window) {
         if (PostMessageW(target, WM_SKILL_PROFILE, request, reinterpret_cast<LPARAM>(out.get()))) out.release();
     });
 }
+void requestSkillRecommendations() {
+    auto& page = gSkillPage;
+    if (page.recommending || !page.profile.overall || page.charts.empty()) return;
+    const auto mode = page.modes[page.mode];
+    const auto library = skillLibrary();
+    auto levelOf = [](const bms::Chart& chart) {
+        try {
+            size_t end{};
+            double n = std::stod(chart.playLevel, &end);
+            return end == chart.playLevel.size() && std::isfinite(n) ? n : -1.0;
+        } catch (...) { return -1.0; }
+    };
+    std::vector<double> levels;
+    for (const auto& entry : page.charts) {
+        const auto& play = gPlayAnalysisWindow.rows[static_cast<size_t>(entry.row)].play;
+        const auto it = library.find(play.chart);
+        if (it == library.end()) continue;
+        const double level = levelOf(gCharts[static_cast<size_t>(it->second)]);
+        if (level >= 0) levels.push_back(level);
+        if (levels.size() >= 20) break;
+    }
+    if (levels.empty()) return;
+    std::sort(levels.begin(), levels.end());
+    const double level = levels[levels.size() / 2];
+    struct Candidate { std::wstring key, title; std::filesystem::path path; double distance; };
+    std::vector<Candidate> candidates;
+    for (const auto& [key, index] : library) {
+        const auto& chart = gCharts[static_cast<size_t>(index)];
+        if (!chart.playable || chart.mode != mode || isIgnoredChart(chart)) continue;
+        const double n = levelOf(chart);
+        if (n < 0 || std::abs(n - level) > 2) continue;
+        if (const auto* record = gPlayRecordStore.findPlayed(std::wstring(key)); record && record->cleared) continue;
+        candidates.push_back({std::wstring(key), chart.title + L" " + chart.subtitle, chart.path, std::abs(n - level)});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+        return a.distance == b.distance ? a.key < b.key : a.distance < b.distance;
+    });
+    if (candidates.size() > 120) candidates.resize(120);
+    page.recommending = true;
+    gHistory.post([candidates = std::move(candidates), profile = page.profile, mode,
+                   file = skillCacheFile(), request = gSkillRequest, target = gWindow](bms::history::Store&) {
+        auto out = std::make_unique<SkillAnswer>();
+        auto& rows = out->recommendations.emplace();
+        bms::pattern::Cache cache;
+        if (!file.empty()) cache.open(file);
+        using namespace bms::pattern;
+        for (const auto& candidate : candidates) try {
+            const auto result = analyzePatterns({request, candidate.key, candidate.path, file, {}, {}, {}}, cache, [] { return false; });
+            if (!result.original || result.original->mode != mode || !result.original->notes) continue;
+            const auto& analysis = *result.original;
+            double demand = 0;
+            for (auto metric : {Metric::Notes, Metric::Peak, Metric::Complex, Metric::Stamina})
+                demand += score(mode, metric, analysis[metric].raw) / 4;
+            const double ratio = demand / std::max(1.0, *profile.overall);
+            if (ratio < 0.65 || ratio > 1.5) continue;
+            double rank = 1 - std::abs(ratio - 1.1), bonus = 0;
+            std::wstring reason = L"적정 난이도";
+            for (auto metric : profile.weaknesses) {
+                if (analysis[metric].count < bms::skill::fewestNotes || !profile[metric].skill) continue;
+                const double load = score(mode, metric, analysis[metric].raw) / std::max(1.0, *profile[metric].skill);
+                if (load >= 0.7 && load <= 1.6 && 0.4 - std::abs(load - 1.1) * 0.3 > bonus) {
+                    bonus = 0.4 - std::abs(load - 1.1) * 0.3;
+                    reason = std::wstring(name(metric)) + L" 연습";
+                }
+            }
+            rows.push_back({candidate.key, candidate.title, std::move(reason), rank + bonus});
+        } catch (const std::exception&) {}
+        std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.rank > b.rank; });
+        if (rows.size() > 15) rows.resize(15);
+        if (PostMessageW(target, WM_SKILL_PROFILE, request, reinterpret_cast<LPARAM>(out.get()))) out.release();
+    });
+}
+
 void setSkillAnswer(WPARAM request, SkillAnswer answer) {
     auto& page = gSkillPage;
     auto& state = gPlayAnalysisWindow;
-    if (request != gSkillRequest || !gChartWindow || !page.waiting) return;
+    if (request != gSkillRequest || !gChartWindow) return;
+    if (answer.recommendations) {
+        page.recommending = false;
+        page.recommendations = std::move(*answer.recommendations);
+        syncPlayAnalysisScroll(gChartWindow);
+        return;
+    }
+    if (!page.waiting) return;
     page.waiting = false;
     if (answer.row < 0) {
         for (auto& [row, play] : answer.known) {
@@ -229,6 +314,7 @@ void setSkillAnswer(WPARAM request, SkillAnswer answer) {
         if (page.queue.empty()) saveSkillPlays();
     }
     summarizeSkill();
+    if (page.queue.empty()) requestSkillRecommendations();
     if (state.view != PlayAnalysisView::skill) return;
     syncPlayAnalysisScroll(gChartWindow);
     if (!page.queue.empty()) SetTimer(gChartWindow, ID_SKILL_STEP, USER_TIMER_MINIMUM, nullptr);
@@ -246,7 +332,7 @@ int paintSkillPage(HDC dc, const PlayAnalysisLayout& layout, int top) {
     const int left = layout.margin, right = layout.client.right - layout.margin, line = ui(24), gap = ui(18);
     const bool hovering = PtInRect(&layout.body, state.mouse) != FALSE;
     int y = top + ui(12);
-    page.best.clear();
+    page.best.clear(); page.recommendationHits.clear();
     if (!state.loaded || page.modes.empty()) {
         const bool failed = gHistory.file().empty() || gHistoryFailureShown;
         playAnalysisText(dc, {left, y, right, y + ui(80)}, chartUiText(!state.loaded ? failed ? L"플레이 이력 파일을 열 수 없습니다." : L"불러오는 중…" :
@@ -316,6 +402,23 @@ int paintSkillPage(HDC dc, const PlayAnalysisLayout& layout, int top) {
         }
     }
     y = pointsTop + ui(32) + static_cast<int>(std::max<size_t>({1, profile.strengths.size(), profile.weaknesses.size()})) * (line * 2 + ui(6)) + ui(6);
+
+    heading({left, y, right, y + ui(28)}, chartUiText(L"맞춤 채보 추천"), chartUiText(L"누르면 일반 플레이를 시작합니다"));
+    y += ui(32);
+    if (page.recommendations.empty()) {
+        playAnalysisText(dc, {left, y, right, y + line}, chartUiText(working || page.recommending ? L"분석 중…" : L"추천에 필요한 기록 또는 적합한 채보가 없습니다."), uiMuted());
+        y += line;
+    }
+
+    for (const auto& recommendation : page.recommendations) {
+        const RECT box{left, y, right, y + ui(30)};
+        page.recommendationHits.push_back({box, recommendation.key});
+        if (hovering && PtInRect(&box, state.mouse)) playAnalysisBox(dc, box, uiHover());
+        playAnalysisText(dc, {left + ui(8), y, right - ui(200), box.bottom}, recommendation.title, uiForeground());
+        playAnalysisText(dc, {right - ui(200), y, right - ui(8), box.bottom}, chartUiText(recommendation.reason), uiMuted(), DT_RIGHT);
+        y = box.bottom;
+    }
+    y += gap;
 
     // The radar with its figures beside it
     heading({left, y, right, y + ui(28)}, chartUiText(L"실력 레이더"), chartUiText(profileOf(mode).basis == Basis::Fitted ? L"100 = 기준 채보를 완벽히 친 값" : L"100 = 기준값(이 키 모드는 추정)"));
@@ -440,5 +543,13 @@ void clickSkillPage(HWND window, const PlayAnalysisLayout& layout, POINT point) 
     auto& page = gSkillPage;
     for (size_t i = 0; i < page.tabs.size(); ++i) if (PtInRect(&page.tabs[i], point)) { if (i != page.mode) chooseSkillMode(window, i); return; }
     if (!PtInRect(&layout.body, point)) return;
+    for (const auto& [box, key] : page.recommendationHits) if (PtInRect(&box, point)) {
+        const int index = playAnalysisChart(key);
+        if (index >= 0 && !gPlaying && !gLoading) {
+            closeChartWindow();
+            beginSelectedChart(false, false, {}, index);
+        }
+        return;
+    }
     for (const auto& [box, row] : page.best) if (PtInRect(&box, point)) { openSkillPlay(window, row); return; }
 }
