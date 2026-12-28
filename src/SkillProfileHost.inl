@@ -7,7 +7,7 @@
 
 struct SkillChart { int row{}; bms::skill::Play play; }; // a row of the history list
 struct SkillTable { std::wstring name, symbol; std::vector<bms::skill::Level> levels; bms::skill::Limits limits; };
-struct SkillRecommendation { std::wstring key, title, reason; double rank{}; };
+struct SkillRecommendation { std::wstring key, title, difficulty, reason; double rank{}; };
 struct SkillAnswer { // from the history worker: the plays that were worked out before, or one replay
     std::vector<std::pair<int, bms::skill::Play>> known;
     std::optional<std::string> replay;
@@ -230,7 +230,7 @@ void requestSkillRecommendations() {
     if (levels.empty()) return;
     std::sort(levels.begin(), levels.end());
     const double level = levels[levels.size() / 2];
-    struct Candidate { std::wstring key, title; std::filesystem::path path; double distance; };
+    struct Candidate { std::wstring key, title, difficulty; std::filesystem::path path; double distance; };
     std::vector<Candidate> candidates;
     for (const auto& [key, index] : library) {
         const auto& chart = gCharts[static_cast<size_t>(index)];
@@ -238,12 +238,18 @@ void requestSkillRecommendations() {
         const double n = levelOf(chart);
         if (n < 0 || std::abs(n - level) > 2) continue;
         if (const auto* record = gPlayRecordStore.findPlayed(std::wstring(key)); record && record->cleared) continue;
-        candidates.push_back({std::wstring(key), chart.title + L" " + chart.subtitle, chart.path, std::abs(n - level)});
+        candidates.push_back({std::wstring(key), chart.title + L" " + chart.subtitle, L"Lv." + chart.playLevel, chart.path, std::abs(n - level)});
     }
     std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
         return a.distance == b.distance ? a.key < b.key : a.distance < b.distance;
     });
     if (candidates.size() > 120) candidates.resize(120);
+    for (auto& candidate : candidates) {
+        const auto found = library.find(candidate.key);
+        if (found == library.end()) continue;
+        const auto& table = chartTableText(gCharts[static_cast<size_t>(found->second)]);
+        if (!table.level.empty()) candidate.difficulty += L" / " + table.level;
+    }
     page.recommending = true;
     gHistory.post([candidates = std::move(candidates), profile = page.profile, mode,
                    file = skillCacheFile(), request = gSkillRequest, target = gWindow](bms::history::Store&) {
@@ -271,7 +277,7 @@ void requestSkillRecommendations() {
                     reason = std::wstring(name(metric)) + L" 연습";
                 }
             }
-            rows.push_back({candidate.key, candidate.title, std::move(reason), rank + bonus});
+            rows.push_back({candidate.key, candidate.title, candidate.difficulty, std::move(reason), rank + bonus});
         } catch (const std::exception&) {}
         std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.rank > b.rank; });
         if (rows.size() > 15) rows.resize(15);
@@ -414,7 +420,8 @@ int paintSkillPage(HDC dc, const PlayAnalysisLayout& layout, int top) {
         const RECT box{left, y, right, y + ui(30)};
         page.recommendationHits.push_back({box, recommendation.key});
         if (hovering && PtInRect(&box, state.mouse)) playAnalysisBox(dc, box, uiHover());
-        playAnalysisText(dc, {left + ui(8), y, right - ui(200), box.bottom}, recommendation.title, uiForeground());
+        playAnalysisText(dc, {left + ui(8), y, left + ui(160), box.bottom}, recommendation.difficulty, uiForeground());
+        playAnalysisText(dc, {left + ui(168), y, right - ui(200), box.bottom}, recommendation.title, uiForeground());
         playAnalysisText(dc, {right - ui(200), y, right - ui(8), box.bottom}, chartUiText(recommendation.reason), uiMuted(), DT_RIGHT);
         y = box.bottom;
     }
