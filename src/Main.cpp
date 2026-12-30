@@ -366,6 +366,7 @@ constexpr int ID_GREEN_NUMBER=1320, ID_NORMALIZE_PLAY=1321, ID_NORMALIZE_PREVIEW
 constexpr int ID_LANE_AUTO_JUDGE=1325, ID_LANE_JUDGE_RESET=1326;
 constexpr int ID_AUTO_LANE=1330,ID_AUTO_LANE_2P=1339; // lane auto play: one on/off setting per key, 1P 1-9 then 2P 1-7
 constexpr int autoLaneKeys1P=9,autoLaneKeys2P=7;
+constexpr int ID_HIDE_AUTO_LANES=1346;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -432,6 +433,7 @@ bool gAutoplay{};
 // scratch or key; such a play is not a record.
 int gAutoLanes{}, gAutoLanes2P{};
 std::uint32_t gPlayAutoLanes{};
+bool gHideAutoLanes{}; // the notes of the lanes the game plays are not drawn (not under full autoplay)
 bool gAutoScratch{}, gAutoScratch2P{}, gPlayAutoScratch{}, gPlayAutoScratch1P{}, gPlayAutoScratch2P{};
 // Display options (beatoraja bpmguide, showhiddennote, markprocessednote). BPM guide draws the coming BPM changes and
 // STOPs; on a chart whose BPM changes it is an assist (gPlayBpmGuideAssist), so that play is not a record.
@@ -1914,6 +1916,7 @@ void loadDisplaySettings() {
     gAutoScratch2P=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch2P",gAutoScratch?1:0,gSettingsFile.c_str())!=0;
     gAutoLanes=static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AutoLanes",0,gSettingsFile.c_str()))&((1<<autoLaneKeys1P)-1);
     gAutoLanes2P=static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AutoLanes2P",0,gSettingsFile.c_str()))&((1<<autoLaneKeys2P)-1);
+    gHideAutoLanes=GetPrivateProfileIntW(L"Gameplay",L"HideAutoLanes",0,gSettingsFile.c_str())!=0;
     gBgaVideoScalePercent = bms::normalizeBgaVideoScalePercent(static_cast<int>(
         GetPrivateProfileIntW(L"Display", L"BgaVideoScalePercent", 100, gSettingsFile.c_str())));
     gBgaSharpening = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BgaSharpening", 0, gSettingsFile.c_str())),
@@ -2047,6 +2050,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"AutoScratch2P",std::to_wstring(gAutoScratch2P).c_str());
     profile.write(L"Gameplay",L"AutoLanes",std::to_wstring(gAutoLanes).c_str());
     profile.write(L"Gameplay",L"AutoLanes2P",std::to_wstring(gAutoLanes2P).c_str());
+    profile.write(L"Gameplay",L"HideAutoLanes",std::to_wstring(gHideAutoLanes).c_str());
     profile.write(L"Display", L"BgaVideoScalePercent", std::to_wstring(gBgaVideoScalePercent).c_str());
     profile.write(L"Display", L"BgaSharpening", std::to_wstring(gBgaSharpening).c_str());
     profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());

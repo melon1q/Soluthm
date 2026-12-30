@@ -40,6 +40,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"auto-lane-2p-5",ID_AUTO_LANE_2P+4,RmlSettingBinding::Check},
         {"auto-lane-2p-6",ID_AUTO_LANE_2P+5,RmlSettingBinding::Check},
         {"auto-lane-2p-7",ID_AUTO_LANE_2P+6,RmlSettingBinding::Check},
+        {"hide-auto-lanes",ID_HIDE_AUTO_LANES,RmlSettingBinding::Check},
         {"bga-auto-only",ID_BGA_AUTO_ONLY,RmlSettingBinding::Select},
         {"bga-video-resolution",ID_BGA_VIDEO_RESOLUTION,RmlSettingBinding::Select},
         {"bga-sharpening",ID_BGA_SHARPENING,RmlSettingBinding::Select},

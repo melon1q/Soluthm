@@ -61,6 +61,7 @@ int readSettingValue(int id) {
     case ID_START_WAIT: return gStartWaitEnabled;
     case ID_AUTO_SCRATCH: return gAutoScratch;
     case ID_AUTO_SCRATCH_2P: return gAutoScratch2P;
+    case ID_HIDE_AUTO_LANES: return gHideAutoLanes;
     case ID_BGA_AUTO_ONLY: return gBgaAutoOnly;
     case ID_BPM_GUIDE: return gBpmGuide;
     case ID_HIDDEN_NOTE: return gShowHiddenNotes;
@@ -163,6 +164,7 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_START_WAIT:gStartWaitEnabled=value;break;
     case ID_AUTO_SCRATCH:gAutoScratch=value!=0;break;
     case ID_AUTO_SCRATCH_2P:gAutoScratch2P=value!=0;break;
+    case ID_HIDE_AUTO_LANES:gHideAutoLanes=value!=0;break;
     case ID_BGA_AUTO_ONLY:gBgaAutoOnly=value!=0;gBgaBackplateDirty=true;break;
     case ID_BPM_GUIDE:gBpmGuide=value!=0;break; // takes effect from the next play
     case ID_HIDDEN_NOTE:gShowHiddenNotes=value!=0;break;

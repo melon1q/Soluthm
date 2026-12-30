@@ -517,13 +517,17 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     }
     // beatoraja note sprites loop on wall time (divx x divy frames per `cycle`).
     gNoteImages.setAnimationTime(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    std::uint32_t hiddenLanes = 0; // lane auto play's lanes, when their notes are not to be drawn
     {
         // BMZ note.auto images apply to the lanes AUTO SCRATCH plays (not to full autoplay).
         std::uint32_t autoLanes = 0;
         if (gPlayAutoScratch && !gAutoplay)
             for (int lane = 0; lane < bms::maxLanes; ++lane) if (autoPlayedLane(lane)) autoLanes |= 1u << lane;
         gNoteImages.setAutoLanes(autoLanes);
+        if (gHideAutoLanes) hiddenLanes = autoLanes;
+        if (gGhost && bms::hasScratch(chart.mode)) hiddenLanes &= 0xffu; // lanes 8-15 show the ghost's notes
     }
+    const auto laneHidden = [&](int lane) { return lane >= 0 && lane < bms::maxLanes && (hiddenLanes >> lane & 1); };
     const bool star = gChartOptions.crazy.contains(L"star");
     const bool dark = gChartOptions.crazy.contains(L"dark2");
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -540,6 +544,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     const auto drawLongNote = [&](int lane,int x, int right, double headY, double tailY, int height,
         double fallbackTop, double fallbackBottom, COLORREF color, bool textured, bool scratch, int colorIndex,
         float opacity, const LongNoteHold* hold = nullptr,bool hcn=false) {
+        if(laneHidden(lane))return;
         const bool held=hold!=nullptr;
         const bool shapedLane=beatorajaPlay&&lane>=0&&(lane<8||chart.mode==bms::ChartMode::Keyboard24);
         RECT clip=noteBounds;
@@ -620,7 +625,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         const double drawTop=note.longNote()?std::min(headY,tailY):headY;
         const double drawBottom=note.longNote()?std::max(headY+noteHeight,tailY):headY+noteHeight;
         if(drawBottom<top || drawTop>fieldBottom)return false;
-        if(visibility<=0)return true;
+        if(visibility<=0||laneHidden(note.lane))return true;
         const int colorIndex = gLaneColors[static_cast<size_t>(layout.colorSlot(note.lane))];
         COLORREF color = gPalette[colorIndex].color;
         if(star)color=RGB(static_cast<int>((std::sin(gPlayhead*12)+1)*127),static_cast<int>((std::sin(gPlayhead*12+2)+1)*127),static_cast<int>((std::sin(gPlayhead*12+4)+1)*127));
@@ -751,6 +756,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
             [&](double position, const auto& mine) { return position < playScrollPosition(chart, mine.timeSeconds); });
     }
     const auto drawMine=[&](const bms::MineNote& mine) {
+        if(laneHidden(mine.lane))return;
         double y=noteY((playScrollPosition(chart,mine.timeSeconds)-scrollPosition)*pixelsPerSecond);
         int height=defaultNoteHeight;
         if(beatorajaPlay&&mine.lane>=0&&mine.lane<bms::maxLanes){
