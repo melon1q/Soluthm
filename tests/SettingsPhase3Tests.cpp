@@ -76,11 +76,11 @@ int wmain(int argc,wchar_t** argv) {
         ensureBackBuffer(nullptr,gWindowWidth,gWindowHeight);
         bms::ui::SongListVisualRow listRow;listRow.title=L"Shared runtime fixture";listRow.level=L"7";listRow.height=58;
         require(!gRmlSongList.enabled()||gRmlSongList.paint(gBackBufferDc,320,180,{listRow}),"initial list render failed");
-        HWND settings=createSettings(); selectSettingsCategory(3);
+        HWND settings=createSettings(); selectSettingsCategory(generalSettingsCategory);
         if (!gRmlSettingsPageActive) {
             wchar_t reason[1024]{}; GetWindowTextW(gSettingsStatus,reason,1024); std::wcerr<<reason<<L'\n';
         }
-        require(gRmlSettingsPageActive,"migrated Other page did not open");
+        require(gRmlSettingsPageActive,"general page did not open");
         paintPage();
         listRow.selected=true;
         require(!gRmlSongList.enabled()||gRmlSongList.paint(gBackBufferDc,320,180,{listRow}),"settings stylesheet reload broke the active list");
@@ -88,10 +88,10 @@ int wmain(int argc,wchar_t** argv) {
         require(!(GetWindowLongPtrW(gSettingsBody,GWL_STYLE)&WS_VISIBLE),"native body overlaps migrated page");
         require(gRmlSettingsPage.value("resource-usage")=="1","initial persisted checkbox value was not displayed");
         require(settingsController().drain().empty(),"state synchronization enqueued a write");
-        click("resource-usage"); paintPage(output/L"settings-other-off.png");
+        click("resource-usage"); paintPage(output/L"settings-general-off.png");
         require(!gShowResourceUsage && GetPrivateProfileIntW(L"System",L"ShowUsage",9,config.c_str())==0,"RML checkbox did not apply/save off");
         const auto offHash=gameInfoHash();
-        click("resource-usage"); paintPage(output/L"settings-other-on.png");
+        click("resource-usage"); paintPage(output/L"settings-general-on.png");
         require(gShowResourceUsage && GetPrivateProfileIntW(L"System",L"ShowUsage",9,config.c_str())==1,"RML checkbox did not apply/save on");
         require(gameInfoHash()!=offHash,"FPS/BPM/speed area did not follow migrated checkbox");
         // Phase 4: every migrated control reads the canonical snapshot, including aliases.
@@ -218,7 +218,7 @@ int wmain(int argc,wchar_t** argv) {
         SendMessageW(settings,WM_CLOSE,0,0);gRmlSettingsAssetRoot.clear();
         settings=createSettings();selectSettingsCategory(3);require(gRmlSettingsPageActive,"valid settings assets did not recover after failed sessions");
         SendMessageW(settings,WM_CLOSE,0,0);
-        std::cout<<"Phase3: embedded Other page, real setting/save, gameplay info, native navigation, reopen, and missing/invalid CSS fallback passed.\n";
+        std::cout<<"Phase3: embedded general page, real setting/save, gameplay info, native navigation, reopen, and missing/invalid CSS fallback passed.\n";
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';result=1;}
     if(gSettingsWindow)SendMessageW(gSettingsWindow,WM_CLOSE,0,0);
     if(gWindow)DestroyWindow(gWindow);
