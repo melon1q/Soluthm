@@ -18,6 +18,8 @@ int readSettingValue(int id) {
     if (id >= ID_VOLUME_BASE && id < ID_VOLUME_BASE + 4) return gVolumes[id - ID_VOLUME_BASE];
     if (id >= ID_COLOR_BASE && id < ID_COLOR_BASE + 8) return gLaneColors[id - ID_COLOR_BASE];
     if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7) return gLaneSeparators[id - ID_SEPARATOR_BASE];
+    if (id >= ID_AUTO_LANE && id < ID_AUTO_LANE + autoLaneKeys1P) return gAutoLanes >> (id - ID_AUTO_LANE) & 1;
+    if (id >= ID_AUTO_LANE_2P && id < ID_AUTO_LANE_2P + autoLaneKeys2P) return gAutoLanes2P >> (id - ID_AUTO_LANE_2P) & 1;
     switch (id) {
     case ID_FPS: return gTargetFps;
     case ID_SPEED: return int(std::lround(gNoteSpeed * 4));
@@ -119,6 +121,13 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         return true;
     }
     if (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7) { gLaneSeparators[id - ID_SEPARATOR_BASE] = value != 0; return true; }
+    if (id >= ID_AUTO_LANE && id < ID_AUTO_LANE_2P + autoLaneKeys2P) { // takes effect from the next play
+        const bool second = id >= ID_AUTO_LANE_2P;
+        const int bit = 1 << (id - (second ? ID_AUTO_LANE_2P : ID_AUTO_LANE));
+        int& lanes = second ? gAutoLanes2P : gAutoLanes;
+        lanes = value ? lanes | bit : lanes & ~bit;
+        return true;
+    }
     switch (id) {
     case ID_FPS: gTargetFps = value; gFramePacer.reset(value); break;
     case ID_SPEED: gNoteSpeed = value / 4.0; break;

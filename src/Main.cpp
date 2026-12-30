@@ -364,6 +364,8 @@ constexpr int ID_TOP_MENU_BAR=1314;
 constexpr int ID_DISCORD_PRESENCE=1315, ID_READY_BPM_BEEP=1316, ID_RECORD_SCREENSHOT=1317, ID_CONTROLLER_POLL_RATE=1318;
 constexpr int ID_GREEN_NUMBER=1320, ID_NORMALIZE_PLAY=1321, ID_NORMALIZE_PREVIEW=1322, ID_NO_MINE=1323, ID_LEGACY_NOTE=1324;
 constexpr int ID_LANE_AUTO_JUDGE=1325, ID_LANE_JUDGE_RESET=1326;
+constexpr int ID_AUTO_LANE=1330,ID_AUTO_LANE_2P=1339; // lane auto play: one on/off setting per key, 1P 1-9 then 2P 1-7
+constexpr int autoLaneKeys1P=9,autoLaneKeys2P=7;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -424,7 +426,12 @@ PracticeMode gPractice;
 bool gAutoplay{};
 // Auto scratch (LR2 buttons 44 / 45, the 1P and 2P assist): the game plays that side's scratch lane, the player the
 // keys. gAutoScratch / gAutoScratch2P are the settings; gPlayAutoScratch1P / 2P are what the play that started (and
-// its result) used, and gPlayAutoScratch is either of them.
+// its result) used.
+// Lane auto play does the same for single keys: gAutoLanes / gAutoLanes2P are the settings (bit 0 = key 1),
+// gPlayAutoLanes the note lanes this play gives to the game. gPlayAutoScratch is set when the game plays any lane,
+// scratch or key; such a play is not a record.
+int gAutoLanes{}, gAutoLanes2P{};
+std::uint32_t gPlayAutoLanes{};
 bool gAutoScratch{}, gAutoScratch2P{}, gPlayAutoScratch{}, gPlayAutoScratch1P{}, gPlayAutoScratch2P{};
 // Display options (beatoraja bpmguide, showhiddennote, markprocessednote). BPM guide draws the coming BPM changes and
 // STOPs; on a chart whose BPM changes it is an assist (gPlayBpmGuideAssist), so that play is not a record.
@@ -1154,14 +1161,23 @@ bms::PlayRecordExclusions playRecordExclusions() {
     return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption) || gGhost != nullptr || gIrBattleEx.has_value(), gPlayPitch.speed() != 1.0};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
-// True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch.
+// True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch
+// and the checked keys under lane auto play.
 bool autoPlayedLane(int lane) {
     if (gAutoplay) return true;
     if (!gPlayAutoScratch || lane < 0 || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) return false;
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
+    if (lane < bms::maxLanes && (gPlayAutoLanes >> lane & 1)) return true;
     return bms::isScratchLane(chart, lane) && (lane == bms::laneOptionScratch(chart, 1) ? gPlayAutoScratch2P : gPlayAutoScratch1P);
 }
-// The autoplay schedule for the chart being played, from where the play starts (auto scratch: the scratch lanes' share).
+// Sets which lanes this play gives to the game: at the start by the listed chart, then by the arranged one (BATTLE
+// adds the 2P keys, and a library row may hold metadata only).
+void setPlayAutoLanes(const bms::Chart& chart) {
+    const bool allowed = !gAutoplay && !gReplay && !gNoInputBenchmark && !gCourse.running();
+    gPlayAutoLanes = allowed ? bms::autoPlayKeyLanes(chart, gAutoLanes, gAutoLanes2P) : 0;
+    gPlayAutoScratch = gPlayAutoScratch1P || gPlayAutoScratch2P || gPlayAutoLanes != 0;
+}
+// The autoplay schedule for the chart being played, from where the play starts (or only the lanes the game plays).
 void resetAutoPlay() {
     if (!(gAutoplay || gPlayAutoScratch) || gActiveChartIndex < 0 || gActiveChartIndex >= static_cast<int>(gCharts.size())) { gAutoPlayCursor.clear(); return; }
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
@@ -1896,6 +1912,8 @@ void loadDisplaySettings() {
     gAutoScratch=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch",0,gSettingsFile.c_str())!=0;
     // Before the sides were separate one value covered both, so a missing 2P value follows it.
     gAutoScratch2P=GetPrivateProfileIntW(L"Gameplay",L"AutoScratch2P",gAutoScratch?1:0,gSettingsFile.c_str())!=0;
+    gAutoLanes=static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AutoLanes",0,gSettingsFile.c_str()))&((1<<autoLaneKeys1P)-1);
+    gAutoLanes2P=static_cast<int>(GetPrivateProfileIntW(L"Gameplay",L"AutoLanes2P",0,gSettingsFile.c_str()))&((1<<autoLaneKeys2P)-1);
     gBgaVideoScalePercent = bms::normalizeBgaVideoScalePercent(static_cast<int>(
         GetPrivateProfileIntW(L"Display", L"BgaVideoScalePercent", 100, gSettingsFile.c_str())));
     gBgaSharpening = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BgaSharpening", 0, gSettingsFile.c_str())),
@@ -2027,6 +2045,8 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"StartWait",std::to_wstring(gStartWaitEnabled).c_str());
     profile.write(L"Gameplay",L"AutoScratch",std::to_wstring(gAutoScratch).c_str());
     profile.write(L"Gameplay",L"AutoScratch2P",std::to_wstring(gAutoScratch2P).c_str());
+    profile.write(L"Gameplay",L"AutoLanes",std::to_wstring(gAutoLanes).c_str());
+    profile.write(L"Gameplay",L"AutoLanes2P",std::to_wstring(gAutoLanes2P).c_str());
     profile.write(L"Display", L"BgaVideoScalePercent", std::to_wstring(gBgaVideoScalePercent).c_str());
     profile.write(L"Display", L"BgaSharpening", std::to_wstring(gBgaSharpening).c_str());
     profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());
@@ -4058,7 +4078,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     if (gCourse.running() && (bms::dpOptionBattle(gPlayDpOption) || gCourse.constraints().grade)) gPlayDpOption = bms::DpOption::Off;
     gPlayAutoScratch2P = assistAllowed && gAutoScratch2P && (bms::laneOptionScratch(gCharts[static_cast<size_t>(index)], 1) >= 0 ||
         bms::dpOptionBattle(bms::effectiveDpOption(gPlayDpOption, gCharts[static_cast<size_t>(index)].mode)));
-    gPlayAutoScratch = gPlayAutoScratch1P || gPlayAutoScratch2P;
+    setPlayAutoLanes(gCharts[static_cast<size_t>(index)]);
     // G-BATTLE leaves the chart as it is: the best replay of it is arranged again and shown beside the player.
     gIrBattleEx.reset();
     gIrBattleRequested=false;
@@ -4558,7 +4578,7 @@ void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
     if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !gPlayExtraAssist && !changedSpeed &&
         !bms::dpOptionBattle(gPlayDpOption))) return;
-    std::wstring text = uiText(gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음");
+    std::wstring text = uiText(gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoLanes ? L"LANE AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음");
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;

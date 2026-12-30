@@ -95,6 +95,20 @@ inline int laneOptionScratch(const Chart& chart, int side = 0) {
     return chart.mode == ChartMode::TenKey || chart.mode == ChartMode::FourteenKey ? 8 : -1;
 }
 
+// Lane auto play: the note lanes (bit = Note::lane) of the checked keys, which count from the left of each side
+// (bit 0 = key 1), so one setting fits every mode. Keys the chart does not have are left out. 24K has more keys
+// than the setting covers and takes none.
+inline std::uint32_t autoPlayKeyLanes(const Chart& chart, int keys1P, int keys2P) {
+    std::uint32_t mask = 0;
+    if (chart.mode == ChartMode::Keyboard24) return mask;
+    for (int side = 0; side < 2; ++side) {
+        const auto lanes = laneOptionKeys(chart, side);
+        for (size_t key = 0; key < lanes.size(); ++key)
+            if ((side ? keys2P : keys1P) >> key & 1) mask |= 1u << lanes[key];
+    }
+    return mask;
+}
+
 // Which original key sits on each key of a side (BMZ numbers 450-459 / 460-469): entry i is the key at position
 // i from the left, counted from 1, with the scratch lane after the last key. target is what applyLaneOption
 // returned for that side. All zero without a fixed arrangement (S-RANDOM, SPIRAL and the like) or without that side.

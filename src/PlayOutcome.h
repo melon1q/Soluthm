@@ -10,7 +10,7 @@ namespace bms {
 struct PlayRecordExclusions {
     bool practice{}, noInputBenchmark{}, diagnostic{}, autoplay{}, replay{};
     bool course{}; // a course stage: the run is recorded as a course, not as plays of its charts
-    bool assist{}; // auto scratch: the game plays the scratch (beatoraja does not update the score of an assisted play either)
+    bool assist{}; // auto scratch, lane auto play: the game plays some lanes (beatoraja does not update the score of an assisted play either)
     bool changedSpeed{}; // the pitch control runs the song faster or slower; records and replays keep no speed
 };
 constexpr bool playSavesRecord(const PlayRecordExclusions& play) noexcept {

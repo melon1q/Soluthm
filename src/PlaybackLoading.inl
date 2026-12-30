@@ -151,6 +151,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
     gHolds.fill(LongNoteHold{});
     resetMines();
+    setPlayAutoLanes(playingChart);
     resetAutoPlay();
     // Like auto scratch, the guide stays off in a course and the no-input benchmark. Whether it is an assist needs the
     // fully parsed chart (a library row may hold metadata only), so it is decided here, before recording starts.

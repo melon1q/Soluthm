@@ -169,6 +169,7 @@ constexpr ChartUiTranslation uiTranslations[]{
     {L"BATTLE  ·  기록되지 않음", L"BATTLE  ·  not recorded", L"BATTLE  ·  記録されません"},
     {L"BATTLE L-ASSIST  ·  기록되지 않음", L"BATTLE L-ASSIST  ·  not recorded", L"BATTLE L-ASSIST  ·  記録されません"},
     {L"AUTO SCRATCH  ·  기록되지 않음", L"AUTO SCRATCH  ·  not recorded", L"AUTO SCRATCH  ·  記録されません"},
+    {L"LANE AUTO PLAY  ·  기록되지 않음", L"LANE AUTO PLAY  ·  not recorded", L"LANE AUTO PLAY  ·  記録されません"},
     {L"BPM GUIDE  ·  기록되지 않음", L"BPM GUIDE  ·  not recorded", L"BPM GUIDE  ·  記録されません"},
     {L"ASSIST  ·  기록되지 않음", L"ASSIST  ·  not recorded", L"ASSIST  ·  記録されません"},
     {L"PITCH  ·  기록되지 않음", L"PITCH  ·  not recorded", L"PITCH  ·  記録されません"},

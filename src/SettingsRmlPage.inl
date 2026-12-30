@@ -119,7 +119,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
         if(binding.kind==RmlSettingBinding::Check) gRmlSettingsPage.setChecked(binding.element,value!=0);
         else gRmlSettingsPage.setValue(binding.element,std::to_string(value));
         if(binding.kind==RmlSettingBinding::Select)
-            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","ready-bpm-beep","record-screenshot","auto-scratch","auto-scratch-2p","bga-auto-only","bpm-guide","hidden-note","processed-note","low-latency","gear-position","auto-judge-mode","lane-auto-judge"})
+            for(const char* segment:{"screen-mode","summary-screen","game-gauge","summary-gauge","intro-enabled","start-wait","ready-bpm-beep","record-screenshot","bga-auto-only","bpm-guide","hidden-note","processed-note","low-latency","gear-position","auto-judge-mode","lane-auto-judge"})
                 if(std::string(segment)==binding.element)
                     for(int option=0;option<grooveGaugeModeCount;++option)gRmlSettingsPage.setClass(std::string(segment)+":"+std::to_string(option),"on",option==value);
         if(binding.kind==RmlSettingBinding::Range) {

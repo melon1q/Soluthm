@@ -1,4 +1,5 @@
 #include "AutoPlay.h"
+#include "LaneOption.h"
 #include "LongNoteHold.h"
 #include "PlayOutcome.h"
 
@@ -166,6 +167,17 @@ int main() {
             require(cursor.remaining() == 4, "a release left over from a skipped note is dropped");
             const auto practice = Simulation::run(chart, 1.0 / 120, 1.5);
             require(practice.everyNoteOnce && practice.presses == 2, "notes after a later start are all played");
+        }
+        // Lane auto play: checked keys count from the left of each side, whatever lane numbers the mode uses.
+        {
+            bms::Chart chart;
+            const auto lanes = [&](bms::ChartMode mode, int keys1P, int keys2P) { chart.mode = mode; return bms::autoPlayKeyLanes(chart, keys1P, keys2P); };
+            require(lanes(bms::ChartMode::SevenKey, 0b1000001, 0b1111111) == (1u << 1 | 1u << 7), "7K keys 1 and 7, no 2P side");
+            require(lanes(bms::ChartMode::FiveKey, 0b1100000, 0) == 0, "5K has no keys 6 and 7");
+            require(lanes(bms::ChartMode::PopnNine, 0b100000001, 0) == (1u << 0 | 1u << 8), "PMS buttons 1 and 9");
+            require(lanes(bms::ChartMode::FourteenKey, 1, 0b1000001) == (1u << 1 | 1u << 9 | 1u << 15), "14K 2P keys 1 and 7");
+            require(lanes(bms::ChartMode::TenKey, 0, 0b1111111) == 0b11111u << 9, "10K has five 2P keys");
+            require(lanes(bms::ChartMode::Keyboard24, 0b111111111, 0) == 0, "24K takes none");
         }
         // Records: autoplay joins practice, the benchmark and diagnostics as plays that save nothing.
         {
