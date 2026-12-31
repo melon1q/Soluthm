@@ -230,6 +230,11 @@ struct SkinApplication::Impl {
                 if(box.screen==kind)renderer->updateBox(mode,box.pixels.data(),box.width,box.height);
             prepared[static_cast<std::size_t>(kind)]=std::move(renderer);
         }
+        width=w;height=h;renderers=std::move(prepared);surface=std::move(next);
+        GdiFlush();overlays={};cpuFailed=false;entered.fill(false);scene.reset();
+    }
+    // What the host asks of the package itself. Known before any renderer exists.
+    void inspectPackage() {
         needsText=false;imageHud=false;playGraphs=false;
         const auto play=package->screens.find(ScreenKind::Play);
         gaugeGraphColors.clear();
@@ -242,8 +247,6 @@ struct SkinApplication::Impl {
                     }
         if(play==package->screens.end())needsText=true;
         else for(const auto& e:play->second.elements)if(e.visible){if(e.binding=="play.judgement"||(e.binding=="play.judgementCombo"&&!e.hud.images()))needsText=true;if(e.binding=="play.judgementCombo"&&e.hud.images())imageHud=true;}
-        width=w;height=h;renderers=std::move(prepared);surface=std::move(next);
-        GdiFlush();overlays={};cpuFailed=false;entered.fill(false);scene.reset();
     }
 };
 SkinApplication::SkinApplication()=default;
@@ -503,7 +506,10 @@ std::optional<SkinError> SkinApplication::load(const std::filesystem::path& file
             if(judgementMode_>=0)e.hud.judgementMode=judgementMode_?"image":"font";if(comboMode_>=0)e.hud.comboMode=comboMode_?"image":"font";}
         auto next=std::make_unique<Impl>();next->externalGear=externalGear;next->source=std::move(source);next->package=std::move(runtime);
         next->width=width;next->height=height;
-        next->deferredDc=next->package->beatoraja&&(beatorajaTarget==ScreenKind::Select||beatorajaTarget==ScreenKind::SongIntro);
+        next->inspectPackage();
+        // These screens are drawn on the GPU; the GDI renderers are built only if a GDI frame is needed.
+        next->deferredDc=next->package->beatoraja&&(beatorajaTarget==ScreenKind::Select||beatorajaTarget==ScreenKind::SongIntro||
+            beatorajaTarget==ScreenKind::Result);
         if(!next->deferredDc)next->resize(width,height);
         impl_=std::move(next);error_.reset();return {};
     }catch(const detail::Failure& e){error_=e.error;}
@@ -517,9 +523,6 @@ bool SkinApplication::drawDc(HDC destination,int width,int height,const SkinData
 }
 bool SkinApplication::drawPreparedPlayDc(HDC destination,int width,int height) noexcept {
     return destination&&drawDcPass(destination,width,height,ScreenKind::Play,nullptr,SkinDrawPass::AfterNotes);
-}
-bool SkinApplication::updateDc(int width,int height,const SkinDataSnapshot& snapshot) noexcept {
-    return snapshot.active()&&drawDcPass(nullptr,width,height,snapshot.screen(),&snapshot,SkinDrawPass::All);
 }
 bool SkinApplication::drawDcPass(HDC destination,int width,int height,ScreenKind screen,
                                  const SkinDataSnapshot* snapshot,SkinDrawPass pass) noexcept {
@@ -576,6 +579,10 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
     if(impl_->gpuTarget.Get()!=target||impl_->gpuWidth!=targetSize.width||impl_->gpuHeight!=targetSize.height||impl_->gpuScreen!=screen) {
         impl_->gpuWidth=targetSize.width;impl_->gpuHeight=targetSize.height;impl_->gpuScreen=screen;
         HUD_COUNT(PrepareTargetChanges);
+        // A new target in the middle of a result (a resized window) goes on where the old one was.
+        const bool sameScene=impl_->deferredDc&&screen==ScreenKind::Result&&impl_->gpuEntered;
+        SkinRenderer previous;
+        if(sameScene)previous.swapPrepared(impl_->gpu);
         releaseGpu();impl_->gpuTarget=target;
         if(screen==ScreenKind::Result){
             // Match the transparent target used by drawDc, including destination-dependent blends.
@@ -590,6 +597,7 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
             impl_->gpu.prewarmText();
             for(const auto& [mode,box]:impl_->gpuBoxes)
                 if(box.screen==screen)impl_->gpu.updateBox(mode,box.pixels.data(),box.width,box.height);
+            if(sameScene){impl_->gpu.inheritSceneTime(previous);impl_->gpuEntered=true;}
         }
     }
     if(impl_->gpuFailed)return false;
@@ -600,7 +608,7 @@ bool SkinApplication::prepareGpu(ID2D1RenderTarget* target,const SkinDataSnapsho
         if(screen==ScreenKind::Result){
             const auto index=static_cast<std::size_t>(screen);
             if(!impl_->entered[index]||impl_->scene!=screen)enterScreen(screen);
-            impl_->gpu.inheritSceneTime(*impl_->renderers[index]);
+            if(const auto& renderer=impl_->renderers[index])impl_->gpu.inheritSceneTime(*renderer);
         }
         impl_->gpuEntered=true;
     }

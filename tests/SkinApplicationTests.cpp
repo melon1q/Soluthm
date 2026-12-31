@@ -390,7 +390,6 @@ void verifyBeatorajaResultGpu(const std::filesystem::path& output) {
     const auto outgoingReads=skin.readbacks();
     require(!presentBeatorajaResult(640,480,outgoing),"Result skin covered the outgoing gameplay image");
     for(int frame=0;frame<frames;++frame){
-        drawResultScreen(gBackBufferDc,gResultFade.outgoing(outgoing));
         drawResultFade(gBackBufferDc,outgoing);
     }
     GdiFlush();

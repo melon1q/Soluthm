@@ -224,8 +224,9 @@ void finishPlayback() {
         SetTimer(gWindow, ID_RESULT_SOUND, static_cast<UINT>(resultSoundDelay), nullptr);
     } else triggerSystemSound(resultSound);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    // Once the clear, the record and the replays of this play are settled.
-    if(!gLr2ResultScene)showBeatorajaResultSkin();
+    // The clear, the record and the replays of this play are settled now. Building the skin takes a tenth of
+    // a second or more, so it waits until the outgoing picture has faded to black (see WM_PAINT).
+    gBeatorajaResultSkinDue=!gLr2ResultScene;
 #endif
     gVideoBga.reset();
     gBgaVideos.reset();gBgaSwitch.reset();
@@ -241,7 +242,7 @@ void finishPlayback() {
     } else
 #endif
     {
-        gResultFade.start();
+        gResultFade.start(ResultFade::Clock::now(), true); // revealed by the first frame of the result
         SetTimer(gWindow, ID_RESULT_FADE, 4, nullptr);
     }
     SetFocus(gWindow);

@@ -74,6 +74,7 @@ private:
 
 // A result skin that moves is drawn on the transition clock, which follows the monitor.
 bool resultSceneAnimating() {
+    if (gShowingResult && gResultFade.active()) return true;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if (!gShowingResult) return false;
     if (gLr2ResultScene) return true;
@@ -388,7 +389,8 @@ int runPlayerLoop(bool welcomePending) {
             waitForPlaybackWork(timer, timer ? INFINITE : 1);
         } else if (gLoading && gLoadResult.playback) {
             { FRAME_STAGE(Prepare); pollPreparingPlayback(); }
-            tickTransitionFrame();
+            // Right after a frame there is the most time until the next one.
+            if (tickTransitionFrame() && gPlaybackJob.active && gPlaybackJob.applied && !gLoadCancelled) prewarmPlayTextStep();
             frameprof::loopWait.begin(frameprof::Wait::Limiter);
             waitForTransitionFrame();
         } else if (resultSceneAnimating()) {

@@ -207,10 +207,16 @@ void restoreBeatorajaResultSkin() {
     if(path&&!path->empty()&&std::filesystem::path(*path).is_absolute())applyBeatorajaResultSkin(*path,false);
     else gBeatorajaResultSkin.clear();
 }
+// Whether a result skin moves is known once its first frame has prepared a renderer.
+bool gResultAnimationPending{};
+void startResultAnimation(const soluthm::skin::SkinApplication& skin) {
+    if(!std::exchange(gResultAnimationPending,false))return;
+    if(skin.animating()&&IsWindow(gWindow))SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
+}
 void enterBeatorajaResultSkinScreen() {
     if(!gBeatorajaResultSkin.active())return;
     gBeatorajaResultSkin.enterScreen(soluthm::skin::ScreenKind::Result);
-    if(gBeatorajaResultSkin.animating()&&IsWindow(gWindow))SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
+    gResultAnimationPending=true;
 }
 bool applySkinFile(const std::filesystem::path& file,bool persist=true) {
     std::error_code ec;const auto absolute=std::filesystem::absolute(file,ec);
@@ -355,7 +361,7 @@ bool presentBeatorajaResult(int width,int height,ResultFade::Clock::time_point f
     if(!gCourseResultShown)irSkinTimers(skin);
     if(!captureSoluthmSkinData(gSkinData))return false;
     setBeatorajaSkinPointer(skin);
-    const auto fallback=[&]{skin.releaseGpu();gCompositionPresenter.reset();gGpuUnavailable=true;return false;};
+    const auto fallback=[&]{skin.releaseGpu();gCompositionPresenter.reset();gGpuUnavailable=true;gResultAnimationPending=true;return false;};
     gCompositionPresenter.setModernDrawing(false,true);
     // A child swap chain leaves the native Next button above the result skin.
     gCompositionPresenter.setDirectComposition(false);
@@ -380,18 +386,20 @@ bool presentBeatorajaResult(int width,int height,ResultFade::Clock::time_point f
             result.failed=!result.skin.drawGpuResult(w,h);
         },&draw,true});
     if(!presented||draw.failed)return fallback();
+    startResultAnimation(skin);
     notePresentWork();
     if(gCompositionPresenter.submittedFrames()!=previous)notePresentSubmitted(true);
     return true;
 }
 void setBeatorajaSkinPointer(soluthm::skin::SkinApplication& skin);
-bool drawSkinOnly(HDC dc,bool resultCovered=false){
+bool drawSkinOnly(HDC dc){
     fillRect(dc,{0,0,gWindowWidth,gWindowHeight},RGB(0,0,0));
     const auto drawResult=[&](soluthm::skin::SkinApplication& skin){
         if(!captureSoluthmSkinData(gSkinData))return false;
         setBeatorajaSkinPointer(skin);
-        if(resultCovered)return skin.updateDc(gWindowWidth,gWindowHeight,gSkinData.snapshot());
-        return skin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot());
+        if(!skin.drawDc(dc,gWindowWidth,gWindowHeight,gSkinData.snapshot()))return false;
+        startResultAnimation(skin);
+        return true;
     };
     if(gShowingResult&&gCourseResultShown&&!gPlaying&&!gLoading&&!gStartupSplash&&gBeatorajaCourseResultSkin.active()&&
        drawResult(gBeatorajaCourseResultSkin))return true;

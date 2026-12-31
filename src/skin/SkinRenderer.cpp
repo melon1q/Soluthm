@@ -21,8 +21,11 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <future>
+#include <thread>
 #include <tuple>
 #include <list>
 #include <limits>
@@ -1189,6 +1192,51 @@ struct SkinRenderer::Impl {
         conditionsReady=true;
     }
 };
+namespace {
+struct DecodedImage {std::shared_ptr<const Bytes> encoded;Bytes pixels;bool used{};};
+// Decoding the big atlases one after another is most of what preparing a screen costs, and the screen change
+// waits for it. This decodes them side by side; the caller's thread takes its share. An image that fails is
+// left out: getPixels meets it again and reports the error in the usual order.
+void decodeAtlases(const SkinPackage& package,const SkinScreen& layout,unsigned largestSide,std::uint64_t budget,
+                   std::vector<DecodedImage>& output) {
+    std::vector<const SkinResource*> images;
+    std::uint64_t total=0;
+    const auto add=[&](const std::string& id){
+        const auto found=package.resources.find(id);
+        if(found==package.resources.end())return;
+        const auto& image=found->second;
+        const auto pixels=std::uint64_t(image.width)*image.height;
+        if(pixels<512*512||image.width>largestSide||image.height>largestSide||total+pixels*4>budget||
+           std::any_of(images.begin(),images.end(),[&](const auto* other){return other->bytes==image.bytes||*other->bytes==*image.bytes;}))return;
+        total+=pixels*4;images.push_back(&image);
+    };
+    for(const auto& e:layout.elements) {
+        if(!e.beatoraja)continue;
+        if(e.beatoraja->kind!=BeatorajaLayer::Kind::Plain)for(const auto& atlas:e.beatoraja->atlases)add(atlas.resource);
+        else if((e.kind==ElementKind::Image||e.kind==ElementKind::Sprite)&&e.visible&&e.opacity!=0&&e.tint.a!=0)add(e.resource);
+    }
+    if(images.size()<2)return;
+    std::vector<Bytes> pixels(images.size());
+    std::atomic_size_t next{};
+    const auto work=[&]() noexcept {
+        const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        {
+            ComPtr<IWICImagingFactory> factory;
+            if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))
+                for(std::size_t i;(i=next++)<images.size();)
+                    try {pixels[i]=detail::decodeImage(factory.Get(),*images[i]);} catch(...) {pixels[i].clear();}
+        }
+        if(SUCCEEDED(initialized))CoUninitialize();
+    };
+    {
+        const auto helpers=std::min<std::size_t>(images.size(),std::clamp(std::thread::hardware_concurrency()/2,1u,4u))-1;
+        std::vector<std::future<void>> workers; // joined by their destructors
+        try {for(std::size_t i=0;i<helpers;++i)workers.push_back(std::async(std::launch::async,work));} catch(...) {} // fewer threads
+        work();
+    }
+    for(std::size_t i=0;i<images.size();++i)if(!pixels[i].empty())output.push_back({images[i]->bytes,std::move(pixels[i])});
+}
+}
 SkinRenderer::SkinRenderer(Limits limits):limits_(limits){}
 SkinRenderer::~SkinRenderer()=default;
 void SkinRenderer::unload() noexcept {impl_.reset();}
@@ -1242,16 +1290,17 @@ std::optional<SkinError> SkinRenderer::prepare(std::shared_ptr<const SkinPackage
         struct Apartment {bool own;~Apartment(){if(own)CoUninitialize();}} apartment{SUCCEEDED(initialized)};
         ComPtr<IWICImagingFactory> factory;
         check(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)),"renderer","Cannot create WIC factory");
-        struct Decoded {std::shared_ptr<const Bytes> encoded;Bytes pixels;};
-        std::vector<Decoded> decoded;decoded.reserve(package->resources.size()); // Keep atlas pixel references stable during preparation.
+        std::vector<DecodedImage> decoded;decoded.reserve(package->resources.size()); // Keep atlas pixel references stable during preparation.
         using Key=std::tuple<std::size_t,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned,unsigned>;
         std::map<Key,ComPtr<ID2D1Bitmap>> bitmaps;
         std::uint64_t decodedBytes=0;
+        decodeAtlases(*package,layout,target->GetMaximumBitmapSize(),limits_.totalDecodedImageBytes,decoded);
         const auto getPixels=[&](const SkinResource& r)->const Bytes& {
             auto found=std::find_if(decoded.begin(),decoded.end(),[&](const auto& d){return d.encoded==r.bytes||*d.encoded==*r.bytes;});
-            if(found!=decoded.end())return found->pixels;
+            if(found!=decoded.end()&&found->used)return found->pixels;
             const auto bytes=std::uint64_t(r.width)*r.height*4;if(bytes>limits_.totalDecodedImageBytes-decodedBytes)detail::fail(ErrorCode::LimitExceeded,r.path,"Decoded image budget exceeded");
-            auto pixels=detail::decodeImage(factory.Get(),r);decodedBytes+=bytes;decoded.push_back({r.bytes,std::move(pixels)});++next->stats.decodedImages;return decoded.back().pixels;
+            if(found!=decoded.end()){found->used=true;decodedBytes+=bytes;++next->stats.decodedImages;return found->pixels;}
+            auto pixels=detail::decodeImage(factory.Get(),r);decodedBytes+=bytes;decoded.push_back({r.bytes,std::move(pixels),true});++next->stats.decodedImages;return decoded.back().pixels;
         };
         std::map<std::string,ComPtr<ID2D1Bitmap>> atlasTextures;
         const auto atlasBitmap=[&](const SkinAtlas& atlas)->ComPtr<ID2D1Bitmap>{

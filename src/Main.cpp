@@ -31,6 +31,7 @@ bool skinOwnsJudgement();
 int selectSkinShortcutAt(int x,int y);
 bool skinNeedsJudgementText();
 void prepareSkinForPlayback();
+extern bool gBeatorajaResultSkinDue;
 bool preparingSkinAnimated();
 bool drawPreparingSkin(HDC);
 bool skinCoversLegacySlots(int left,int top,int right,int bottom);
@@ -236,7 +237,7 @@ template <class... T> std::wstring uiFormat(std::wstring_view korean, const T&..
 }
 std::wstring uiInsert(std::wstring_view text, std::span<const std::wstring> values);
 int uiMessageBox(HWND owner, std::wstring_view text, std::wstring_view caption, UINT flags);
-void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool gPrewarmTextPending=false;
+void beginPresentDiagnostics();void finishPresentDiagnostics();void prewarmPlayText();bool prewarmPlayTextStep();bool gPrewarmTextPending=false;
 void applyPresentTuning();void updateVblankAlignment();
 // Pacing toggles (env, read at startup):
 //   SOLUTHM_CAP_VBLANK_PACING=0/1    FPS caps at a refresh multiple (default 1)
@@ -1132,6 +1133,16 @@ void syncNativeResultNext() {
 
 void drawResultFade(HDC dc,ResultFade::Clock::time_point now=ResultFade::Clock::now()) {
     if (!gResultFade.active()) return;
+    // The usual outgoing frame: the captured picture, dimmed straight into the back buffer.
+    if (gResultFade.outgoing(now) && dc == gBackBufferDc && gBackBufferPixels && !gResultFadePixels.empty() &&
+        gResultFadeWidth == gBackBufferWidth && gResultFadeHeight == gBackBufferHeight) {
+        GdiFlush();
+        const uint32_t left = 255u - gResultFade.alpha(now), scale = left + (left >> 7); // 0-256
+        std::transform(gResultFadePixels.begin(), gResultFadePixels.end(), static_cast<uint32_t*>(gBackBufferPixels), [scale](uint32_t pixel) {
+            return ((((pixel & 0xff00ffu) * scale + 0x800080u) >> 8) & 0xff00ffu) | ((((pixel & 0xff00u) * scale + 0x8000u) >> 8) & 0xff00u) | 0xff000000u;
+        });
+        return;
+    }
     RECT client{}; GetClientRect(gWindow, &client);
     if (gResultFade.outgoing(now)) {
         if (!gResultFadePixels.empty()) {
@@ -3425,13 +3436,15 @@ void followSelectMonitor() {
 // to repaint every 16 ms, which looked choppy on high refresh monitors; now they follow the monitor.
 SelectFrameClock gTransitionFrameClock;
 bool gTransitionClockActive{};
-void tickTransitionFrame() {
+// True when this call painted a frame.
+bool tickTransitionFrame() {
     if(!gTransitionClockActive) {gTransitionFrameClock.setRate(monitorRefreshHz());gTransitionClockActive=true;}
     const auto now=SelectFrameClock::Clock::now();
-    if(!gTransitionFrameClock.due(now))return;
+    if(!gTransitionFrameClock.due(now))return false;
     frameprof::loopWait.end();
     gTransitionFrameClock.advance(now);
     InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
+    return true;
 }
 DWORD transitionWaitMilliseconds() {return gTransitionFrameClock.waitMilliseconds(SelectFrameClock::Clock::now());}
 
@@ -3924,6 +3937,7 @@ void showBrowseView() {
     gSongIntro.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(leavingResult)releaseBeatorajaResultGpu();
+    gBeatorajaResultSkinDue=false;
     gLr2ResultScene.reset();
     gLr2ResultExitStart={};
     KillTimer(gWindow,ID_LR2_RESULT_ANIMATION);
@@ -4871,20 +4885,32 @@ void retryPendingGpuOutput() {
 }
 
 // Load judgement glyphs and grow raster surfaces before the first note, not on it.
-void prewarmPlayText() {
-    gPrewarmTextPending = false;
+// One raster per call, so the loading screen can spread them over its frames; false when nothing was left.
+// Rasters that are already there cost nothing, and none is needed where the skin draws the judgement.
+bool prewarmPlayTextStep() {
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    if (skinOwnsJudgement()) return false;
+#endif
     const HFONT font = gJudgementFont ? gJudgementFont : gFont;
-    if (!font) return;
+    if (!font) return false;
     for (const wchar_t* word : {L"GREAT", L"GOOD", L"BAD", L"POOR", L"MINE"}) {
         const std::wstring text = std::wstring(word) + L" 0123456789";
         const bool rainbowWord = std::wstring_view(word) == L"GREAT"; // PGREAT uses the rainbow phase
         for (const int phase : {-1, 0}) {
             if (phase == 0 && !rainbowWord) continue;
-            gHudTextRaster.prewarm(text, font, phase < 0 ? RGB(0,0,0) : RGB(0,0,1),
+            const COLORREF key = phase < 0 ? RGB(0,0,0) : RGB(0,0,1);
+            if (gHudTextRaster.contains(text, font, key)) continue;
+            return gHudTextRaster.prewarm(text, font, key,
                 [phase](HDC dc, const std::wstring& body, RECT bounds, HFONT face, COLORREF) { drawHudTextBody(dc, body, bounds, face, RGB(0,0,0), phase); });
         }
-        gHudMaskRaster.prewarm(text, font, RGB(255,255,255), drawHudGlyphMask);
+        if (!gHudMaskRaster.contains(text, font, RGB(255,255,255)))
+            return gHudMaskRaster.prewarm(text, font, RGB(255,255,255), drawHudGlyphMask);
     }
+    return false;
+}
+void prewarmPlayText() {
+    gPrewarmTextPending = false;
+    while (prewarmPlayTextStep()) {}
 }
 
 void drawAnimatedCenteredText(HDC dc, const std::wstring& text, RECT rect, HFONT font, COLORREF color, double scale, bool rainbow = false) {
@@ -6677,7 +6703,7 @@ bool enterBeatorajaCourseResultSkin() {
     gBeatorajaResultArtwork={};
     rebuildBeatorajaResultSkin(true);
     gBeatorajaCourseResultSkin.enterScreen(soluthm::skin::ScreenKind::Result);
-    if(gBeatorajaCourseResultSkin.animating()&&IsWindow(gWindow))SetTimer(gWindow,ID_SKIN_ANIMATION,16,nullptr);
+    gResultAnimationPending=true;
     return true;
 }
 void enterBeatorajaResultSkin() {
@@ -6703,6 +6729,8 @@ void enterBeatorajaResultSkin() {
         gBeatorajaResultTiming=beatorajaResultTiming(++revision);
     }
 }
+// Set by finishPlayback; the first result frame after the fade out builds the skin.
+bool gBeatorajaResultSkinDue{};
 // The skin of the finished play: built from its values where the skin asks for them, with the chart's images.
 void showBeatorajaResultSkin() {
     if(!gBeatorajaResultSkin.active())return;

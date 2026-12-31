@@ -646,9 +646,15 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             return 0;
         }
         if (wParam == ID_RESULT_FADE) {
-            if (gResultFade.finished(ResultFade::Clock::now())) {
+            // The result's frames follow the monitor clock. This timer ends the fade, and draws it
+            // only behind a modal window, where that clock stands still.
+            const auto now = ResultFade::Clock::now();
+            if (gResultFade.finished(now)) {
                 resetResultFade();
                 syncNativeResultNext();
+            } else {
+                if (IsIconic(window) || !IsWindowVisible(window)) gResultFade.reveal(now); // no frame will come to do it
+                if (gTransitionFrameClock.running(now)) return 0;
             }
             InvalidateRect(window, nullptr, FALSE);
             UpdateWindow(window);
@@ -688,6 +694,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         ensureBackBuffer(dc, width, height);
         const auto resultFadeNow=gShowingResult&&gResultFade.active()?ResultFade::Clock::now():ResultFade::Clock::time_point{};
         const bool resultCovered=gShowingResult&&gResultFade.outgoing(resultFadeNow);
+        // The first result frame is drawn on black, whatever it costs. The fade in starts when it is done.
+        struct FadeReveal {
+            bool dark;
+            ~FadeReveal() { if (dark) gResultFade.reveal(ResultFade::Clock::now()); }
+        } const fadeReveal{gShowingResult&&gResultFade.dark(resultFadeNow)};
 #ifdef BMS_ENABLE_SKIN_BINDINGS
         if(presentLr2Select(width,height)) {
             EndPaint(window,&ps);
@@ -798,6 +809,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             EndPaint(window,&ps);
             return 0;
         }
+        if(gBeatorajaResultSkinDue&&gShowingResult&&!resultCovered) {
+            gBeatorajaResultSkinDue=false;
+            showBeatorajaResultSkin();
+        }
         if(presentBeatorajaResult(width,height,resultFadeNow)) {
             EndPaint(window,&ps);
             return 0;
@@ -878,7 +893,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
 #endif
             {FRAME_STAGE(GdiPaint);
             if (gPlaying) drawGameScreen(gBackBufferDc,upscale?&*upscale:nullptr);
-            else if (gShowingResult) drawResultScreen(gBackBufferDc,resultCovered);
+            else if (gShowingResult) {if(!resultCovered)drawResultScreen(gBackBufferDc);} // covered: the fade fills the window
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(gBackBufferDc);
             else if (gStartupSplash) drawStartupSplash(gBackBufferDc);
             else drawBrowseScreen(gBackBufferDc);
@@ -945,7 +960,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             gGpuFrame = false;
         } else {
             if (gPlaying) drawGameScreen(dc);
-            else if (gShowingResult) { drawResultScreen(dc,resultCovered); drawResultFade(dc,resultFadeNow); }
+            else if (gShowingResult) { if(!resultCovered)drawResultScreen(dc); drawResultFade(dc,resultFadeNow); }
             else if (gLoading && gLoadResult.playback) drawPreparingPlayback(dc);
             else if (gStartupSplash) drawStartupSplash(dc);
             else drawBrowseScreen(dc);
