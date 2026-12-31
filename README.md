@@ -19,7 +19,7 @@ To practise part of a chart, open **Chart > Chart Preview**, drag across the bar
 
 During a replay, **Left / Right** seeks by 5 seconds, **Page Up / Page Down** moves back or forward by 30 seconds, and **Home** restarts the replay. **Ctrl + Left / Right** seeks to the previous or next measure marker when the chart supplies them.
 
-In **Settings > Graphics > BGA**, choose the chart BGA, a universal image or looping video, or a live key viewer in the skin's BGA area. Configure the output before starting a chart.
+In **Settings > Graphics > BGA**, choose the chart BGA, a universal image or looping video, or a live key viewer with per-key press counts in the skin's BGA area. The key viewer can keep counts between songs for the current session. Configure the output before starting a chart.
 
 ## Controls
 

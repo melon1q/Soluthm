@@ -159,8 +159,12 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
     gGearStaticKey={coverSetting,gLaneHiddenPercent,judgeY};
     gGearBandStamp.reset();
 
+    // Native right-side placement represents 2P. For imported SP skins use the authored scratch position.
+    const bool viewerScratchRight=layout.authored&&gearLayout.players==1&&!gearLayout.keyboard&&!gearLayout.popn&&!gearLayout.scratchless&&
+        layout.width(0)>0&&layout.width(1)>0 ? layout.left(0)>layout.left(1) : gGearPosition==2;
+
     if(lr2Play)fillRect(dc,client,RGB(0,0,0));
-    else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth()); }
+    else { BMS_PERF_SCOPE(bgaMs); HUD_SCOPE(Backdrop);drawBgaBackplate(dc, chart, client, fieldX, laneWidth, top, judgeY, scratchWidth, nullptr, layout.totalWidth(), viewerScratchRight); }
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     bool playSkinDcPrepared=false;
     if (lr2Play || beatorajaPlay) {
@@ -366,7 +370,7 @@ void drawGameScreen(HDC dc, const soluthm::skin::lr2::FrameScale* upscale) {
         if(frame.hasBga&&frame.bgaEnabled&&gLr2PlayScene->hasBga()) {
             const auto canvas=playBgaCanvas(canvasWidth,canvasHeight,upscale);
             std::uint64_t revision=0;
-            drawBgaBackplate(dc,chart,canvas,fieldX,laneWidth,top,judgeY,scratchWidth,&revision);
+            drawBgaBackplate(dc,chart,canvas,fieldX,laneWidth,top,judgeY,scratchWidth,&revision,layout.totalWidth(),viewerScratchRight);
             if(revision)frame.bga=gLr2PlayScene->updateBga(static_cast<const uint32_t*>(gBgaBackplatePixels),
                 canvas.right,canvas.bottom,revision);
         }

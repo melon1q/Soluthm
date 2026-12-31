@@ -74,6 +74,7 @@ const std::vector<SettingRow>& settingRows() {
         {1,L"Custom FPS (1-1500)",K::Range,ID_FPS,1,1500,10,L" FPS"},
         {graphicsSettingsCategory,L"BGA Autoplay Only",K::Select,ID_BGA_AUTO_ONLY},
         {graphicsSettingsCategory,L"BGA Output Mode",K::Select,ID_BGA_OUTPUT_MODE},
+        {graphicsSettingsCategory,L"Keep Key Viewer Counts",K::Check,ID_BGA_KEY_COUNT_RETAIN},
         {graphicsSettingsCategory,L"Universal BGA File...",K::Open},
         {graphicsSettingsCategory,L"BGA Video Resolution Scale",K::Select,ID_BGA_VIDEO_RESOLUTION},
         {graphicsSettingsCategory,L"BGA Sharpening Strength",K::Select,ID_BGA_SHARPENING},

@@ -427,6 +427,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
                           [](int mode) { return std::wstring(mode == 1 ? L"고정" : mode == 2 ? L"숨기기" : L"자동 숨김"); });
         performanceChoice(L"BGA 출력 유형",ID_BGA_OUTPUT_MODE,24,674,std::array{0,1,2},
                           [](int mode){return std::wstring(mode==1?L"범용 BGA":mode==2?L"키 뷰어":L"기본값(BGA)");});
+        const HWND retainKeyCount=settingsControl(window,L"BUTTON",L"키 뷰어 카운트 유지",WS_TABSTOP|BS_AUTOCHECKBOX,ID_BGA_KEY_COUNT_RETAIN,400,700,300,30);
+        SendMessageW(retainKeyCount,BM_SETCHECK,gBgaKeyCountRetain?BST_CHECKED:BST_UNCHECKED,0);
         settingsControl(window,L"STATIC",L"범용 BGA 파일",0,0,24,740,330,24);
         settingsControl(window,L"STATIC",gUniversalBgaFile.empty()?L"선택된 파일 없음":gUniversalBgaFile.c_str(),SS_PATHELLIPSIS,ID_BGA_MEDIA_NAME,24,767,700,24);
         settingsControl(window,L"BUTTON",L"이미지 또는 영상 선택...",WS_TABSTOP|BS_PUSHBUTTON,ID_BGA_MEDIA_PICK,24,800,260,35);
@@ -724,7 +726,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (id == ID_LOW_LATENCY && HIWORD(wParam) == CBN_SELCHANGE) {
             applyNativeSetting(id, int(SendMessageW(gLowLatencyChoice, CB_GETCURSEL, 0, 0))); return 0;
         }
-        if (id == ID_SONG_PREVIEW || id == ID_EQUALIZER || id == ID_EFFECTOR || id == ID_PITCH || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
+        if (id == ID_BGA_KEY_COUNT_RETAIN || id == ID_SONG_PREVIEW || id == ID_EQUALIZER || id == ID_EFFECTOR || id == ID_PITCH || id == ID_NOTE_SUBPIXEL || id == ID_NOTE_ANTIALIAS || id == ID_DIRECT_COMPOSITION ||
             id == ID_COMPOSITION || id == ID_DISCORD_PRESENCE || id == ID_RESOURCE_USAGE || id == ID_CPU_PERFORMANCE ||
             (id >= ID_NORMALIZE_PLAY && id <= ID_LEGACY_NOTE) ||
             (id >= ID_SEPARATOR_BASE && id < ID_SEPARATOR_BASE + 7)) {

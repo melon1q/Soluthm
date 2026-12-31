@@ -149,6 +149,7 @@ bool prepareSelectedChartData(bool deferred=false) {
     gMissScanIndex = 0;
     gAutoJudge.reset();gAutoJudgeUsedThisPlay=false;gAutoJudgePending=false;
     gPressed.fill(false);gKeyboardPressed.fill(false);gControllerPressed.fill(false);gController.mapper.reset();clearAccuracyRestart();
+    gBgaKeyCounter.transition(gBgaKeyCountRetain);
     gHolds.fill(LongNoteHold{});
     resetMines();
     setPlayAutoLanes(playingChart);

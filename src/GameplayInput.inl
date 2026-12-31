@@ -31,6 +31,7 @@ void pressLane(int lane, int autoNote = -1,int direction=0) {
     const auto& chart = gCharts[static_cast<size_t>(gActiveChartIndex)];
     updateBgaState(chart, gPlayhead);
     gPressed[static_cast<size_t>(lane)] = true;
+    if(!automatic&&!replaying()&&!gGhostPass)gBgaKeyCounter.press(chart.mode,lane);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene) {gLr2Play.keyOn[lane]=gPlayhead;gLr2Play.keyOff[lane]=-1;}
     if(const int slot=beatorajaTimerSlot(lane);slot>=0){setBeatorajaSkinTimer(beatorajaKeyTimer(100,slot),true);setBeatorajaSkinTimer(beatorajaKeyTimer(120,slot),false);}
@@ -184,6 +185,7 @@ std::array<unsigned char,bms::maxLanes> gScratchKeys{};
 
 void reverseScratch(int lane){
     if(!gPlaying||gPaused||gActiveChartIndex<0||!gHolds[lane].bss()||!gHolds[lane].active()||(replaying()&&!gReplayClock))return;
+    if(!replaying()&&!gGhostPass)gBgaKeyCounter.press(gCharts[gActiveChartIndex].mode,lane);
     gPlayhead=heardPlayhead();
     const auto t=laneJudgePlayhead(lane);
     gReplayRecorder.add({bms::ReplayAction::Reverse,lane,gPlayhead,judgePlayhead()});

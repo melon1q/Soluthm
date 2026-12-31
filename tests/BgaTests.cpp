@@ -40,8 +40,35 @@ int wmain(int argc, wchar_t** argv) {
         require(universal.isUniversalBga() && universal.hasContent(false) && !universal.visible(0), "configured universal BGA policy failed");
         const auto viewer = resolvePlayBgaOutput(BgaOutputMode::KeyViewer, false);
         require(viewer.isKeyViewer() && viewer.hasContent(false) && viewer.visible(0), "key viewer must be visible without chart BGA or BGA brightness");
+        const auto findViewerKey=[](const BgaViewerLayout& layout,int lane){
+            for(int i=0;i<layout.count;++i)if(layout.keys[i].lane==lane)return layout.keys[i];
+            throw std::runtime_error("key viewer lane is missing");
+        };
+        const RECT viewerArea{0,0,320,200};
+        const auto leftDeck=bgaViewerLayout(viewerArea,LaneLayout{},false);
+        const auto rightDeck=bgaViewerLayout(viewerArea,LaneLayout{},true);
+        require(leftDeck.count==8&&rightDeck.count==8,"7K key viewer lanes missing");
+        require(findViewerKey(leftDeck,1).rect.top>findViewerKey(leftDeck,2).rect.top&&
+            findViewerKey(leftDeck,3).rect.top==findViewerKey(leftDeck,1).rect.top,"key viewer keys are not staggered");
+        const auto leftScratch=findViewerKey(leftDeck,0),rightScratch=findViewerKey(rightDeck,0);
+        require(leftScratch.scratch&&leftScratch.rect.right<findViewerKey(leftDeck,1).rect.left&&
+            rightScratch.rect.left>findViewerKey(rightDeck,7).rect.right&&
+            leftScratch.rect.right-leftScratch.rect.left==leftScratch.rect.bottom-leftScratch.rect.top,"key viewer scratch side or shape failed");
+        const auto dpDeck=bgaViewerLayout(viewerArea,LaneLayout{0,60,108,5,2},false);
+        require(dpDeck.count==12&&findViewerKey(dpDeck,0).rect.left<findViewerKey(dpDeck,1).rect.left&&
+            findViewerKey(dpDeck,8).rect.left>findViewerKey(dpDeck,13).rect.left,"DP key viewer scratch placement failed");
+        BgaKeyCounter counter;
+        counter.press(ChartMode::SevenKey,1);counter.press(ChartMode::SevenKey,1);
+        counter.press(ChartMode::SevenKey,0);counter.press(ChartMode::FiveKey,1);
+        counter.press(ChartMode::TenKey,6);counter.press(ChartMode::TenKey,9);
+        require(counter.counts(ChartMode::SevenKey)[1]==2&&counter.counts(ChartMode::SevenKey)[0]==1&&
+            counter.counts(ChartMode::FiveKey)[1]==1&&counter.counts(ChartMode::TenKey)[6]==0&&counter.counts(ChartMode::TenKey)[9]==1,"key count lane/profile tracking failed");
+        counter.transition(true);
+        require(counter.counts(ChartMode::SevenKey)[1]==2,"retained key count was cleared");
+        counter.transition(false);
+        require(counter.counts(ChartMode::SevenKey)[1]==0&&counter.counts(ChartMode::FiveKey)[1]==0,"key counts did not clear with retention off");
         {
-            constexpr int width=240, height=100;
+            constexpr int width=320, height=200;
             BITMAPINFO info{}; info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
             info.bmiHeader.biWidth=width; info.bmiHeader.biHeight=-height;
             info.bmiHeader.biPlanes=1; info.bmiHeader.biBitCount=32; info.bmiHeader.biCompression=BI_RGB;
@@ -51,16 +78,27 @@ int wmain(int argc, wchar_t** argv) {
             const auto original=SelectObject(dc,bitmap);
             auto* pixels=static_cast<uint32_t*>(bits);
             std::array<bool,LaneLayout::maxLanes> keys{};
+            BgaKeyCounter::Counts counts{};
             const auto countPressed=[&]{GdiFlush();return std::count_if(pixels,pixels+width*height,[](uint32_t pixel){return (pixel&0xffffffu)==0x49caffu;});};
             for(const auto layout:{LaneLayout{},LaneLayout{0,60,108,5,2},LaneLayout{0,60,108,7,1,false,true}}) {
                 std::fill_n(pixels,width*height,0u);
-                keys.fill(false); drawBgaKeyViewer(dc,{0,0,width,height},layout,keys,nullptr);
+                keys.fill(false); drawBgaKeyViewer(dc,{0,0,width,height},layout,false,keys,counts,nullptr);
                 require(countPressed()==0,"idle key viewer showed a pressed key");
-                keys[layout.laneAt(0)]=true; drawBgaKeyViewer(dc,{0,0,width,height},layout,keys,nullptr);
+                keys[layout.laneAt(0)]=true; drawBgaKeyViewer(dc,{0,0,width,height},layout,false,keys,counts,nullptr);
                 require(countPressed()>0,"key viewer did not highlight the pressed lane");
-                keys.fill(false); drawBgaKeyViewer(dc,{0,0,width,height},layout,keys,nullptr);
+                keys.fill(false); drawBgaKeyViewer(dc,{0,0,width,height},layout,false,keys,counts,nullptr);
                 require(countPressed()==0,"key viewer did not clear a released lane");
             }
+            const auto font=static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+            std::fill_n(pixels,width*height,0u);
+            drawBgaKeyViewer(dc,viewerArea,LaneLayout{},false,keys,counts,font);GdiFlush();
+            const std::vector<uint32_t> before(pixels,pixels+width*height);
+            const auto scratch=leftScratch.rect;
+            const auto center=static_cast<size_t>((scratch.top+scratch.bottom)/2)*width+(scratch.left+scratch.right)/2;
+            require((pixels[static_cast<size_t>(scratch.top)*width+scratch.left]&0xffffffu)==0&&
+                (pixels[center]&0xffffffu)!=0,"scratch viewer did not draw a round button");
+            counts[1]=42;drawBgaKeyViewer(dc,viewerArea,LaneLayout{},false,keys,counts,font);GdiFlush();
+            require(!std::equal(before.begin(),before.end(),pixels),"key count text did not update pixels");
             SelectObject(dc,original); DeleteObject(bitmap); DeleteDC(dc);
         }
         require(normalizeBgaOutputMode(-1) == BgaOutputMode::ChartBga && normalizeBgaOutputMode(3) == BgaOutputMode::ChartBga &&

@@ -211,6 +211,7 @@ void finishPlayback() {
     if (!failureEnding) gAudio.releaseSong();
     gBgaRaster.reset();
     gUniversalBga.reset();
+    gBgaKeyCounter.transition(gBgaKeyCountRetain);
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gLr2PlayScene.reset();
 #endif
@@ -404,6 +405,7 @@ void quitPausedPlayback() {
 
 // Everything a run starts from, on the chart as it is now: a restart, and the practice setup and its runs.
 void resetPlayState(const bms::Chart& chart) {
+    gBgaKeyCounter.transition(gBgaKeyCountRetain);
     gPlayhead = gPractice.enabled ? gPractice.playFromSeconds() : 0;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(gLr2PlayScene||beatorajaSkinActive()||lr2SlotActive(gLr2ResultFile)) {

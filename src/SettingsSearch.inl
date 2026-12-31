@@ -49,6 +49,7 @@ const wchar_t* description(const SettingRow& row){
     case ID_LEGACY_NOTE:return L"LN 제거 · 롱노트를 일반 노트로 바꿉니다. 기록은 따로 저장됩니다.";
     case ID_LANE_OPTION:case ID_LANE_OPTION_2P:return L"다음 플레이에서 노트 레인 배치를 바꿉니다.";
     case ID_BGA_DARKNESS:return L"플레이 중 배경 영상의 밝기를 조절합니다.";
+    case ID_BGA_KEY_COUNT_RETAIN:return L"곡 종료나 재시작 이후에도 실행 중 키 모드별 입력 카운트를 유지합니다.";
     case ID_BGA_VIDEO_FPS:return L"BGA 영상 프레임만 제한합니다. 노트 표시 FPS는 유지됩니다.";
     case ID_FPS:return L"플레이 화면의 목표 프레임을 설정합니다.";
     case ID_SELECT_FPS:return L"선곡 화면의 목표 프레임을 설정합니다.";

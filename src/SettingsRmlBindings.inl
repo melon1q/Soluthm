@@ -43,6 +43,7 @@ const std::vector<RmlSettingBinding>& rmlSettingBindings() {
         {"hide-auto-lanes",ID_HIDE_AUTO_LANES,RmlSettingBinding::Check},
         {"bga-auto-only",ID_BGA_AUTO_ONLY,RmlSettingBinding::Select},
         {"bga-output-mode",ID_BGA_OUTPUT_MODE,RmlSettingBinding::Select},
+        {"bga-key-count-retain",ID_BGA_KEY_COUNT_RETAIN,RmlSettingBinding::Check},
         {"bga-video-resolution",ID_BGA_VIDEO_RESOLUTION,RmlSettingBinding::Select},
         {"bga-sharpening",ID_BGA_SHARPENING,RmlSettingBinding::Select},
         {"bga-video-fps",ID_BGA_VIDEO_FPS,RmlSettingBinding::Select},

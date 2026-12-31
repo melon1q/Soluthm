@@ -69,6 +69,7 @@ int readSettingValue(int id) {
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
     case ID_BGA_OUTPUT_MODE: return static_cast<int>(gBgaOutputMode);
+    case ID_BGA_KEY_COUNT_RETAIN: return gBgaKeyCountRetain;
     case ID_BGA_VIDEO_RESOLUTION: return gBgaVideoScalePercent;
     case ID_BGA_SHARPENING: return gBgaSharpening;
     case ID_LANE_COVER: return gLaneCoverPercent;
@@ -211,6 +212,10 @@ bool applySettingValue(int id, int value, std::wstring& error) {
     case ID_BGA_OUTPUT_MODE:
         if (!playToolsAvailable()) { error = L"곡 선택 화면에서 변경하세요."; return false; }
         gBgaOutputMode = bms::normalizeBgaOutputMode(value); gBgaBackplateDirty = true; break;
+    case ID_BGA_KEY_COUNT_RETAIN:
+        gBgaKeyCountRetain = value != 0;
+        if (!gPlaying && !gLoading) gBgaKeyCounter.transition(gBgaKeyCountRetain);
+        gBgaBackplateDirty = true; break;
     case ID_BGA_SHARPENING: gBgaSharpening = value; break;
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
@@ -356,7 +361,7 @@ HWND settingControl(int id) {
     switch (id) {
     case ID_FPS: return gFpsChoice; case ID_SPEED: return gSpeedChoice;
     case ID_JUDGE_POSITION: return gJudgePosition; case ID_LANE_TRANSPARENCY: return gLaneTransparencySlider;
-    case ID_BGA_OUTPUT_MODE: case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
+    case ID_BGA_OUTPUT_MODE: case ID_BGA_KEY_COUNT_RETAIN: case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
     case ID_SELECT_POWER_SAVING: case ID_SELECT_POWER_DELAY: case ID_SELECT_POWER_FPS:
     case ID_TOP_MENU_BAR: case ID_DISCORD_PRESENCE:
     case ID_NORMALIZE_PLAY: case ID_NORMALIZE_PREVIEW: case ID_NO_MINE: case ID_LEGACY_NOTE:

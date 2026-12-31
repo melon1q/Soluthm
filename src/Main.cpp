@@ -372,6 +372,7 @@ constexpr int ID_AUTO_LANE=1330,ID_AUTO_LANE_2P=1339; // lane auto play: one on/
 constexpr int autoLaneKeys1P=9,autoLaneKeys2P=7;
 constexpr int ID_HIDE_AUTO_LANES=1346;
 constexpr int ID_BGA_OUTPUT_MODE=1347, ID_BGA_MEDIA_PICK=1348, ID_BGA_MEDIA_CLEAR=1349, ID_BGA_MEDIA_NAME=1350;
+constexpr int ID_BGA_KEY_COUNT_RETAIN=1351;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -835,6 +836,8 @@ WINDOWPLACEMENT gWindowedPlacement{sizeof(WINDOWPLACEMENT)};
 std::wstring gFullscreenDevice;
 int gBgaBrightness = 50;
 bms::BgaOutputMode gBgaOutputMode = bms::BgaOutputMode::ChartBga;
+BgaKeyCounter gBgaKeyCounter;
+bool gBgaKeyCountRetain{};
 std::filesystem::path gUniversalBgaFile;
 bool gUniversalBgaAvailable{};
 int gBgaVideoScalePercent = 100;
@@ -1901,6 +1904,7 @@ void loadDisplaySettings() {
     const int brightness = startup.brightness;
     gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
     gBgaOutputMode = bms::normalizeBgaOutputMode(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BgaOutputMode", 0, gSettingsFile.c_str())));
+    gBgaKeyCountRetain = GetPrivateProfileIntW(L"Display", L"BgaKeyCountRetain", 0, gSettingsFile.c_str()) != 0;
     std::array<wchar_t, 32768> bgaMediaPath{};
     GetPrivateProfileStringW(L"Display", L"UniversalBgaFile", L"", bgaMediaPath.data(), static_cast<DWORD>(bgaMediaPath.size()), gSettingsFile.c_str());
     gUniversalBgaFile = bgaMediaPath.data();
@@ -2085,6 +2089,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"HideAutoLanes",std::to_wstring(gHideAutoLanes).c_str());
     profile.write(L"Display", L"BgaVideoScalePercent", std::to_wstring(gBgaVideoScalePercent).c_str());
     profile.write(L"Display", L"BgaOutputMode", std::to_wstring(static_cast<int>(gBgaOutputMode)).c_str());
+    profile.write(L"Display", L"BgaKeyCountRetain", gBgaKeyCountRetain ? L"1" : L"0");
     profile.write(L"Display", L"UniversalBgaFile", gUniversalBgaFile.c_str());
     profile.write(L"Display", L"BgaSharpening", std::to_wstring(gBgaSharpening).c_str());
     profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());
@@ -4007,6 +4012,7 @@ void showBrowseView() {
     gAudio.releaseSong();
     gBgaRaster.reset();
     gUniversalBga.reset();
+    gBgaKeyCounter.transition(gBgaKeyCountRetain);
     gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     releaseBgaBackplate();
     startUiEffects();
@@ -5171,7 +5177,7 @@ bool ensureBgaBackplate(HDC referenceDc, int width, int height) {
 
 void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0,
-    std::uint64_t* lr2Revision = nullptr, int gearWidth = 0) {
+    std::uint64_t* lr2Revision = nullptr, int gearWidth = 0, bool viewerScratchRight = false) {
     FRAME_STAGE(Bga);
     const auto output = playBgaOutput();
     bool fixedSize = false;
@@ -5282,14 +5288,16 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         }
     } else if (output.isUniversalBga() || output.isKeyViewer()) {
         static std::array<bool, bms::maxLanes> previousKeys{};
-        static std::array<long, 8> previousShape{};
-        const std::array<long, 8> shape{width, height, fieldX, layout.totalWidth(), static_cast<long>(chart.mode),
-            bgaDarknessShown(), bgaShownBrightness(), gLaneTransparency};
+        static BgaKeyCounter::Counts previousCounts{};
+        const auto& keyCounts = gBgaKeyCounter.counts(chart.mode);
+        static std::array<long, 9> previousShape{};
+        const std::array<long, 9> shape{width, height, fieldX, layout.totalWidth(), static_cast<long>(chart.mode),
+            bgaDarknessShown(), bgaShownBrightness(), gLaneTransparency, viewerScratchRight};
         const bool mediaChanged = output.isUniversalBga() && output.visible(bgaShownBrightness()) &&
             gUniversalBga.update(std::max(0.0, gPlayhead), width, height);
-        const bool keysChanged = output.isKeyViewer() && previousKeys != gPressed;
+        const bool keysChanged = output.isKeyViewer() && (previousKeys != gPressed || previousCounts != keyCounts);
         if (gBgaBackplateDirty || mediaChanged || keysChanged || previousShape != shape) {
-            previousShape = shape; previousKeys = gPressed;
+            previousShape = shape; previousKeys = gPressed; previousCounts = keyCounts;
             gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
             auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
             const size_t count = static_cast<size_t>(width) * height;
@@ -5303,7 +5311,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                 std::fill_n(pixels, count, 0xff000000u);
                 if (output.isKeyViewer()) {
                     const RECT area = customViewport ? canvas : practiceBesideLanes(width, height, fieldX, layout.totalWidth());
-                    drawBgaKeyViewer(gBgaBackplateDc, area, layout, gPressed, gSmallFont ? gSmallFont : gFont);
+                    drawBgaKeyViewer(gBgaBackplateDc, area, layout, viewerScratchRight, gPressed, keyCounts, gSmallFont ? gSmallFont : gFont);
                     GdiFlush();
                     for (size_t i = 0; i < count; ++i) pixels[i] |= 0xff000000u;
                 } else if (mediaVisible) {

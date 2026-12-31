@@ -82,6 +82,7 @@ constexpr SettingsTranslation settingsTranslations[] = {
     {"기본값(BGA)", "Default (BGA)", "標準 (BGA)"},
     {"범용 BGA", "Universal BGA", "共通BGA"},
     {"키 뷰어", "Key Viewer", "キービューア"},
+    {"키 뷰어 카운트 유지", "Keep Key Viewer Counts", "キービューアのカウントを維持"},
     {"범용 BGA 파일", "Universal BGA File", "共通BGAファイル"},
     {"선택된 파일 없음", "No file selected", "ファイル未選択"},
     {"이미지 또는 영상 선택...", "Select Image or Video...", "画像・動画を選択..."},
