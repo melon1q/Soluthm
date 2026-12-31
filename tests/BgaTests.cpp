@@ -2,6 +2,7 @@
 #include "VideoComposite.h"
 #include "BgaRaster.h"
 #include "UserBackground.h"
+#include "PlayBgaOutput.h"
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -24,6 +25,19 @@ int wmain(int argc, wchar_t** argv) {
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) return 1;
     int result = 0;
     try {
+        using namespace bms;
+        const auto normal = resolvePlayBgaOutput(BgaOutputMode::ChartBga, false);
+        require(normal.usesChartBga() && !normal.hasContent(false) && normal.hasContent(true) &&
+            !normal.visible(0) && normal.visible(50), "chart BGA output policy changed");
+        for (const auto mode : {BgaOutputMode::ChartBga, BgaOutputMode::UniversalBga, BgaOutputMode::KeyViewer}) {
+            require(resolvePlayBgaOutput(mode, false).usesChartBga(), "unavailable BGA output must fall back to chart BGA");
+            const auto practice = resolvePlayBgaOutput(mode, true);
+            require(practice.isPracticePanel() && practice.hasContent(false) && practice.visible(0) && !practice.usesChartBga(),
+                "practice panel must take priority over BGA output settings");
+        }
+        require(normalizeBgaOutputMode(-1) == BgaOutputMode::ChartBga && normalizeBgaOutputMode(3) == BgaOutputMode::ChartBga &&
+            normalizeBgaOutputMode(1) == BgaOutputMode::UniversalBga && normalizeBgaOutputMode(2) == BgaOutputMode::KeyViewer,
+            "BGA output mode setting normalization failed");
         const auto root = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path(L"Validation/BgaTests");
         std::filesystem::create_directories(root);
         const auto colors = root / L"colors.png", alpha = root / L"alpha.png";

@@ -161,6 +161,10 @@ flowchart LR
 
 ### BGA
 
+플레이 BGA 영역의 출력 유형은 `src/PlayBgaOutput.h`에서 결정한다. `[Display] BgaOutputMode` 설정값은 0(채보 BGA), 1(범용 BGA), 2(키 뷰어)이며 기본값은 0이다. 현재 채보 BGA 출력만 구현되어 있어 1과 2를 읽어도 채보 BGA로 표시된다. 연습 모드에서는 기존처럼 연습 패널이 우선한다. 설정 UI와 범용 BGA의 파일 지정·재생, 키 뷰어의 표시 기능은 추후 구현할 항목이다.
+
+`Main.cpp`의 `drawBgaBackplate`는 실제 출력 유형에 따라 캔버스 내용을 생성하고, 기존 네이티브·beatoraja 영역 배치와 하이브리드 GPU 합성, LR2 스킨의 BGA 텍스처 업데이트를 재사용한다. 새 출력 유형은 콘텐츠 선택, 캔버스 생성 및 변경 시 리비전 갱신을 추가하는 방식으로 연결하며, 채보 BGA 준비 조건은 `playBgaImagesVisible`에서 분리해 관리한다.
+
 이미지와 영상은 공통 타임라인/레이어를 통해 표시된다. 일부 영상 디코딩은 worker에서 동작하지만, 프레임 복사·스케일·레이어 합성 또는 GPU 업로드가 CPU 경로에 남을 수 있다. 백그라운드 디코딩을 사용한다고 해서 모든 BGA 작업이 GPU에서 실행된다는 뜻은 아니다.
 
 관련 기록: [Random BGA 동기화 조사](Random-Bga-Sync.md), [BGA 게임플레이 조사](BgaGameplayStudy-2026-11-01.md), [영상 자산 준비](BgaAssetPreparation-2026-10-30.md), [Retained Backdrop](RetainedBackdrop-2026-10-30.md), [비디오 프레임 스케일링](VideoFrameScaling-2026-10-30.md), [하이브리드 업로드 최적화](HybridUploadOptimization-2026-11-02.md).

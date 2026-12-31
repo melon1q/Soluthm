@@ -69,6 +69,7 @@ constexpr bool gLr2CommandLine = false;
 #include "ScrollTimeline.h"
 #include "FloatingSpeed.h"
 #include "BgaTimeline.h"
+#include "PlayBgaOutput.h"
 #include "ChartOrdering.h"
 #include "CustomRandom.h"
 #include "SongLibrary.h"
@@ -830,11 +831,13 @@ constexpr int SETTINGS_CONTENT_HEIGHT = 1570;
 WINDOWPLACEMENT gWindowedPlacement{sizeof(WINDOWPLACEMENT)};
 std::wstring gFullscreenDevice;
 int gBgaBrightness = 50;
+bms::BgaOutputMode gBgaOutputMode = bms::BgaOutputMode::ChartBga;
 int gBgaVideoScalePercent = 100;
 int gBgaSharpening{};
 int gBgaVideoFps{};
 bool gBgaAutoOnly{}; // LR2 button 72's AUTOPLAY ONLY: a play shows the BGA only when it is an autoplay
 int bgaShownBrightness() { return gBgaAutoOnly && !gAutoplay ? 0 : gBgaBrightness; }
+bms::PlayBgaOutput playBgaOutput() { return bms::resolvePlayBgaOutput(gBgaOutputMode, gPractice.enabled); }
 std::array<HWND, 8> gColorChoices{};
 std::array<HWND, 7> gSeparatorButtons{};
 std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, false };
@@ -1886,6 +1889,7 @@ void loadDisplaySettings() {
     gLaneTransparency = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneTransparency", 34, gSettingsFile.c_str())), 0, 100);
     const int brightness = startup.brightness;
     gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
+    gBgaOutputMode = bms::normalizeBgaOutputMode(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BgaOutputMode", 0, gSettingsFile.c_str())));
     gScreenMode = startup.mode;
     gLaneCoverPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, gSettingsFile.c_str())), 0, 100);
     gLaneHiddenPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneHidden", 0, gSettingsFile.c_str())), 0, 100);
@@ -2065,6 +2069,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"AutoLanes2P",std::to_wstring(gAutoLanes2P).c_str());
     profile.write(L"Gameplay",L"HideAutoLanes",std::to_wstring(gHideAutoLanes).c_str());
     profile.write(L"Display", L"BgaVideoScalePercent", std::to_wstring(gBgaVideoScalePercent).c_str());
+    profile.write(L"Display", L"BgaOutputMode", std::to_wstring(static_cast<int>(gBgaOutputMode)).c_str());
     profile.write(L"Display", L"BgaSharpening", std::to_wstring(gBgaSharpening).c_str());
     profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());
     profile.write(L"Gameplay",L"BpmGuide",std::to_wstring(gBpmGuide).c_str());
@@ -4320,7 +4325,10 @@ RECT playBgaCanvas() {
     return {0,0,size.cx,size.cy};
 }
 
-bool playBgaImagesVisible() { return !gPractice.enabled && bgaShownBrightness() > 0; }
+bool playBgaImagesVisible() {
+    const auto output = playBgaOutput();
+    return output.usesChartBga() && output.visible(bgaShownBrightness());
+}
 bool playBgaVideoVisible() {
     if(!playBgaImagesVisible())return false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -5141,6 +5149,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     int fieldX, int laneWidth, int top, int judgeY, int scratchWidth = 0,
     std::uint64_t* lr2Revision = nullptr, int gearWidth = 0) {
     FRAME_STAGE(Bga);
+    const auto output = playBgaOutput();
     bool fixedSize = false;
     const RECT bgaViewport=playBgaViewport(&fixedSize);
     const bool customViewport=lr2Revision||bgaViewport.left!=0||bgaViewport.top!=0||bgaViewport.right!=client.right||bgaViewport.bottom!=client.bottom;
@@ -5161,7 +5170,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const bool hybrid = !lr2Revision && hybridRendererEnabled && gGpuFrame && dc == gBackBufferDc && gBackBufferPixels;
     static bool previousHybrid = false;
     static bool previousLr2 = false;
+    static auto previousContent = bms::BgaAreaContent::ChartBga;
     static uint64_t backgroundGeneration = 0, backdropRevision = 0;
+    const bool contentChanged = previousContent != output.content;
+    if (contentChanged) { previousContent = output.content; gBgaBackplateDirty = true; }
     if (previousHybrid != hybrid) { gBgaBackplateDirty = true; previousHybrid = hybrid; }
     if(previousLr2!=(lr2Revision!=nullptr)) {previousLr2=lr2Revision!=nullptr;gBgaBackplateDirty=true;}
     const double bgaTime = gPlayhead - gBgaVideoStartSeconds;
@@ -5204,7 +5216,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         return;
     }
 
-    if (gPractice.enabled) {
+    if (output.isPracticePanel()) {
         // As in beatoraja, practice never shows the BGA: the setup takes its place, during runs too. Every renderer
         // already puts this canvas where the BGA goes.
         bool onTop = false; // a beatoraja skin covers this canvas; drawPracticeOverlay shows the setup instead
@@ -5217,7 +5229,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         static uint64_t paintedStamp = 0;
         // Not gBgaBackplateDirty: the chart's BGA events set it all through a run.
         const uint64_t stamp = onTop ? gPracticePanelRevision : practiceCanvasStamp();
-        if (shape != previousShape || paintedStamp != stamp) {
+        if (contentChanged || shape != previousShape || paintedStamp != stamp) {
             previousShape = shape;
             paintedStamp = stamp;
             gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
@@ -5244,7 +5256,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             ++backdropRevision;
             ++backgroundGeneration;
         }
-    } else {
+    } else if (output.usesChartBga()) {
     const bool missActive = chart.poorBgaMode!=2 && gPlayhead < gMissBgaUntil;
     gBgaRaster.canvas(width, height);
     const bool opaqueMiss = chart.poorBgaMode==0 && bgaShownBrightness() > 0 && missActive && gGdiPlusToken && gBgaRaster.coversCanvas(chart, gBgaActiveImages[1]);
@@ -5390,7 +5402,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     }
     if(lr2Revision){*lr2Revision=backdropRevision;return;}
     // The setup rows are neither darkened nor shaded by the lanes.
-    const int laneShade = gPractice.enabled ? 0 : 100 - gLaneTransparency;
+    const int laneShade = output.isPracticePanel() ? 0 : 100 - gLaneTransparency;
     if (hybrid) {
         gCompositionPresenter.setBgaViewport(bgaViewport);
         const int cpuGearWidth = gearWidth > 0 ? gearWidth : layout.totalWidth();
@@ -5456,10 +5468,10 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
         }
         const RECT lane{fieldX, 0, fieldX + cpuGearWidth, outputHeight};
-        const int darkness = !gPractice.enabled && bgaShownBrightness() > 0 ? bgaDarknessShown() : 0;
+        const int darkness = output.usesChartBga() && output.visible(bgaShownBrightness()) ? bgaDarknessShown() : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
-        const bool visibleBga = gPractice.enabled || bgaShownBrightness() > 0;
+        const bool visibleBga = output.visible(bgaShownBrightness());
         gCompositionPresenter.hybridBackground(visibleBga && !frameprof::off(frameprof::Feature::Bga) ? gpuSource : nullptr, backgroundGeneration,
             darkness, lane, visibleBga ? laneShade : 0, regions, gDirectBgaFrame, gDirectBgaOverlay,
             gDirectBgaSource, gDirectBgaVideo, size);
