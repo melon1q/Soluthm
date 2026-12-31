@@ -64,27 +64,35 @@ soluthm::skin::lr2::SkinChoices lr2SkinChoices(const std::filesystem::path& skin
  return {};
 }
 
-std::unique_ptr<soluthm::skin::lr2::PreviewScene> loadLr2Screen(const std::filesystem::path& path,
-    soluthm::skin::lr2::Options options,const soluthm::skin::lr2::ScreenData& data) {
- using namespace soluthm::skin::lr2;
+// load() returns the inspected scene: made on the spot, or taken from a worker.
+template<class Load>
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> finishLr2Screen(const std::filesystem::path& path,
+    soluthm::skin::lr2::ScreenType screen,Load load) {
  if(path.empty())return {};
  if(!gCompositionEnabled) {
-  reportLr2Failure(options.screen,path,L"GPU 렌더링을 사용할 수 없습니다");
+  reportLr2Failure(screen,path,L"GPU 렌더링을 사용할 수 없습니다");
   return {};
  }
  try {
-  options.choices=lr2SkinChoices(path);
-  auto result=inspectLr2Scene(path,options,&data);
+  auto result=load();
   logLr2LoadProblems(result.diagnostics);
   if(result.scene) {
-   gLr2RuntimeErrors[static_cast<std::size_t>(options.screen)].clear();
+   gLr2RuntimeErrors[static_cast<std::size_t>(screen)].clear();
    return std::move(result.scene);
   }
-  reportLr2Failure(options.screen,path,result.failure,result.diagnostics);
+  reportLr2Failure(screen,path,result.failure,result.diagnostics);
  } catch(const std::exception&) {
-  reportLr2Failure(options.screen,path,L"스킨 로드 예외");
+  reportLr2Failure(screen,path,L"스킨 로드 예외");
  }
  return {};
+}
+
+std::unique_ptr<soluthm::skin::lr2::PreviewScene> loadLr2Screen(const std::filesystem::path& path,
+    soluthm::skin::lr2::Options options,const soluthm::skin::lr2::ScreenData& data) {
+ return finishLr2Screen(path,options.screen,[&]{
+  options.choices=lr2SkinChoices(path);
+  return inspectLr2Scene(path,options,&data);
+ });
 }
 
 // Defined in Lr2SelectHost.inl, which is included after this file.
@@ -125,9 +133,12 @@ std::array<int,5> lr2FolderLevels(std::size_t chartIndex) {
  return levels;
 }
 
-void loadLr2Decide(const bms::Chart& chart) {
+// The decide scene of the song being started, read while the select screen is torn down.
+std::future<Lr2SceneLoad> gLr2DecideLoad;
+void startLr2DecideLoad(const bms::Chart& chart) {
  using namespace soluthm::skin::lr2;
- if(gLr2DecideFile.empty()||beatorajaSkinFile(gLr2DecideFile))return;
+ gLr2DecideLoad={};
+ if(!gCompositionEnabled||gLr2DecideFile.empty()||beatorajaSkinFile(gLr2DecideFile))return;
  auto data=lr2SongData(chart);
  std::error_code error;
  const bool stage=!chart.titleImage.empty()&&std::filesystem::is_regular_file(chart.titleImage,error);
@@ -149,7 +160,20 @@ void loadLr2Decide(const bms::Chart& chart) {
  Options options;
  options.screen=ScreenType::Decide;
  options.initialOptions=decideOptions(state);
- gLr2DecideScene=loadLr2Screen(gLr2DecideFile,options,data);
+ options.choices=lr2SkinChoices(gLr2DecideFile);
+ // The images are only decoded here; the drawing thread uploads them when it prepares the scene.
+ gLr2DecideLoad=std::async(std::launch::async,[path=gLr2DecideFile,options=std::move(options),data=std::move(data)] {
+  const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+  auto result=inspectLr2Scene(path,options,&data);
+  if(SUCCEEDED(com))CoUninitialize();
+  return result;
+ });
+}
+// Waits for the scene, or loads it now when nothing was started for this song.
+void loadLr2Decide(const bms::Chart& chart) {
+ if(gLr2DecideFile.empty()||beatorajaSkinFile(gLr2DecideFile))return;
+ if(!gLr2DecideLoad.valid())startLr2DecideLoad(chart);
+ gLr2DecideScene=finishLr2Screen(gLr2DecideFile,soluthm::skin::lr2::ScreenType::Decide,[]{return gLr2DecideLoad.get();});
 }
 
 // A beatoraja decide skin (type 6) chosen in the LR2 decide slot. It is loaded once per file and reused for

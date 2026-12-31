@@ -1164,6 +1164,11 @@ bool presentBeatorajaSelect(int width,int height) {
         },nullptr,true});
 }
 
+void releaseLr2SelectTextures() {
+    if(gLr2SelectScene)gLr2SelectScene->releaseDevice();
+    gBeatorajaSelectSkin.releaseGpu();
+}
+
 bool presentLr2Select(int width,int height) {
     using namespace soluthm::skin::lr2;
     restoreHiddenSongsWithoutSkin();
@@ -1181,8 +1186,7 @@ bool presentLr2Select(int width,int height) {
         if(gLr2SelectActive) {
             gLr2SelectActive=false;
             resetLr2SelectControls();
-            if(gLr2SelectScene)gLr2SelectScene->releaseDevice();
-            gBeatorajaSelectSkin.releaseGpu();
+            releaseLr2SelectTextures();
             // The LR2 decide screen draws on the same presenter; rebuilding it would only delay that screen.
             if(!lr2DecideShowing())gCompositionPresenter.reset();
         }

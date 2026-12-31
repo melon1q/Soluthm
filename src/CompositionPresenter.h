@@ -259,7 +259,7 @@ public:
     void setAntialias(bool enabled) { antialias_ = enabled; }
     void setModernDrawing(bool enabled,bool spriteBatching=false) {
         if(modernDrawing_==enabled&&spriteBatching_==spriteBatching)return;
-        reset();
+        releaseOutput();
         modernDrawing_=enabled;
         spriteBatching_=spriteBatching;
     }
@@ -277,7 +277,7 @@ public:
     bool skipUnchangedUploads() const { return skipUnchangedUploads_; }
     void setDirectComposition(bool enabled) {
         if (directComposition_ == enabled) return;
-        reset(); directComposition_ = enabled;
+        releaseOutput(); directComposition_ = enabled;
     }
     bool usesDirectComposition() const { return composition_ != nullptr; }
     // Opt-in (A/B): gameplay frames of the hybrid renderer are drawn straight into the back buffer instead of
@@ -294,7 +294,14 @@ public:
     uint64_t directFrames() const { return directFrames_; }
     const latency::Controller& lowLatency() const { return lowLatency_; }
     latency::Controller& lowLatency() { return lowLatency_; }
+    // Releases the output and the device.
     void reset() {
+        releaseOutput();
+        memoryAdapter_.Reset(); context_.Reset(); device_.Reset();
+    }
+    // Releases the output but keeps the device: destroying and creating one takes about 35 ms, which showed as a
+    // still picture whenever the next screen needed another kind of output.
+    void releaseOutput() {
         const bool live = swap_ != nullptr;
         if (shown_ && modernDrawing_ && onRetire) {
             std::vector<uint32_t> pixels;
@@ -327,100 +334,117 @@ public:
         gpuUsageWindow_ = {};
         brush_.Reset(); drawingTarget_.Reset(); drawingFactory_.Reset();
         rectangles_.clear(); overlayWidth_ = overlayHeight_ = 0;
-        visual_.Reset(); target_.Reset(); composition_.Reset(); swap_.Reset(); memoryAdapter_.Reset();
+        visual_.Reset(); target_.Reset(); composition_.Reset(); swap_.Reset();
         if (context_) { context_->ClearState(); context_->Flush(); }
-        context_.Reset(); device_.Reset(); width_ = height_ = 0;
+        width_ = height_ = 0;
         if (outputWindow_) { DestroyWindow(outputWindow_); outputWindow_ = nullptr; }
         if (live && onReleased) onReleased();
     }
-    bool prepare(HWND window, int width, int height) {
-        HUD_SCOPE(PresenterPrepare);
-        if (width <= 0 || height <= 0) return false;
-        if (!swap_ || width != width_ || height != height_) {
-            reset();
-            HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+    // False after device loss, or when the graphics adapters changed since the device was created.
+    bool deviceReusable() const {
+        Ptr<IDXGIDevice> dxgi; Ptr<IDXGIAdapter> adapter; Ptr<IDXGIFactory2> factory;
+        return SUCCEEDED(device_->GetDeviceRemovedReason()) && SUCCEEDED(device_.As(&dxgi)) &&
+            SUCCEEDED(dxgi->GetAdapter(&adapter)) && SUCCEEDED(adapter->GetParent(IID_PPV_ARGS(&factory))) && factory->IsCurrent();
+    }
+    // Leaves nothing behind, the device included, when it fails.
+    bool createOutput(HWND window, int width, int height) {
+        HRESULT hr = S_OK;
+        if (!device_) {
+            hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
                 &device_, nullptr, &context_);
             if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, // no video support: NV12 path stays off
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device_, nullptr, &context_);
             if (FAILED(hr) && overlayOnly_) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device_, nullptr, &context_);
-            Ptr<IDXGIDevice> dxgi; Ptr<IDXGIAdapter> adapter; Ptr<IDXGIFactory2> factory;
-            if (FAILED(hr) || FAILED(device_.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
-                FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) { fail("device", FAILED(hr) ? hr : E_FAIL); reset(); return false; }
-            DXGI_SWAP_CHAIN_DESC1 desc{};
-            desc.Width = width; desc.Height = height; desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-            desc.SampleDesc.Count = 1; desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-            // Direct frames are drawn into the buffer while the previous one may still be on screen.
-            // A third buffer keeps them apart; the frame latency still limits what is queued.
-            const bool direct = directBackbuffer_ && spriteBatching_ && !modernDrawing_ && !overlayOnly_;
-            desc.BufferCount = direct ? 3 : 2; desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-            desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-            desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-            if (directComposition_) {
-                if (FAILED(factory->CreateSwapChainForComposition(device_.Get(), &desc, nullptr, &swap_)) ||
-                    FAILED(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition_))) ||
-                    FAILED(composition_->CreateTargetForHwnd(window, TRUE, &target_)) ||
-                    FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
-                    (!modernDrawing_ && (FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())))) { fail("swapchain-dcomp", E_FAIL); reset(); return false; }
-            } else {
-                if (!createOutputWindow(window, width, height) ||
-                    FAILED(factory->CreateSwapChainForHwnd(device_.Get(), outputWindow_, &desc, nullptr, nullptr, &swap_))) {
-                    fail("swapchain-hwnd", E_FAIL); reset(); return false;
-                }
+        }
+        Ptr<IDXGIDevice> dxgi; Ptr<IDXGIAdapter> adapter; Ptr<IDXGIFactory2> factory;
+        if (FAILED(hr) || FAILED(device_.As(&dxgi)) || FAILED(dxgi->GetAdapter(&adapter)) ||
+            FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) { fail("device", FAILED(hr) ? hr : E_FAIL); reset(); return false; }
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        desc.Width = width; desc.Height = height; desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1; desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        // Direct frames are drawn into the buffer while the previous one may still be on screen.
+        // A third buffer keeps them apart; the frame latency still limits what is queued.
+        const bool direct = directBackbuffer_ && spriteBatching_ && !modernDrawing_ && !overlayOnly_;
+        desc.BufferCount = direct ? 3 : 2; desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+        desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        desc.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        if (directComposition_) {
+            if (FAILED(factory->CreateSwapChainForComposition(device_.Get(), &desc, nullptr, &swap_)) ||
+                FAILED(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&composition_))) ||
+                FAILED(composition_->CreateTargetForHwnd(window, TRUE, &target_)) ||
+                FAILED(composition_->CreateVisual(&visual_)) || FAILED(visual_->SetContent(swap_.Get())) ||
+                (!modernDrawing_ && (FAILED(target_->SetRoot(visual_.Get())) || FAILED(composition_->Commit())))) { fail("swapchain-dcomp", E_FAIL); reset(); return false; }
+        } else {
+            if (!createOutputWindow(window, width, height) ||
+                FAILED(factory->CreateSwapChainForHwnd(device_.Get(), outputWindow_, &desc, nullptr, nullptr, &swap_))) {
+                fail("swapchain-hwnd", E_FAIL); reset(); return false;
             }
-            factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
-            width_ = width; height_ = height;
-            DXGI_ADAPTER_DESC adapterInfo{};
-            adapter->GetDesc(&adapterInfo);
-            adapter.As(&memoryAdapter_);
-            lowLatency_.attach({device_.Get(), adapterInfo.VendorId});
-            Ptr<IDXGISwapChain2> latencySwap;
-            if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(frameLatency_)) ||
-                !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { fail("latency", E_FAIL); reset(); return false; }
-            // Draw into our own texture, which the compositor never holds. Updating a
-            // displayed backbuffer can otherwise stall even when Present uses interval 0.
-            D3D11_TEXTURE2D_DESC texture{};
-            texture.Width = width; texture.Height = height; texture.MipLevels = 1; texture.ArraySize = 1;
-            texture.Format = desc.Format; texture.SampleDesc.Count = 1;
-            texture.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-            Ptr<IDXGISurface> surface;
-            if (SUCCEEDED(device_->CreateTexture2D(&texture, nullptr, &frame_)) && SUCCEEDED(frame_.As(&surface))) {
-                if (overlayOnly_ || modernDrawing_ || spriteBatching_) {
-                    Ptr<ID2D1Device> drawingDevice;
-                    Ptr<ID2D1DeviceContext> drawingContext;
-                    Ptr<ID2D1Bitmap1> drawingBitmap;
-                    if (SUCCEEDED(D2D1CreateDevice(dxgi.Get(), nullptr, &drawingDevice)) &&
-                        SUCCEEDED(drawingDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &drawingContext)) &&
-                        SUCCEEDED(drawingContext->CreateBitmapFromDxgiSurface(surface.Get(),
+        }
+        factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+        width_ = width; height_ = height;
+        DXGI_ADAPTER_DESC adapterInfo{};
+        adapter->GetDesc(&adapterInfo);
+        adapter.As(&memoryAdapter_);
+        lowLatency_.attach({device_.Get(), adapterInfo.VendorId});
+        Ptr<IDXGISwapChain2> latencySwap;
+        if (FAILED(swap_.As(&latencySwap)) || FAILED(latencySwap->SetMaximumFrameLatency(frameLatency_)) ||
+            !(presentationReady_ = latencySwap->GetFrameLatencyWaitableObject())) { fail("latency", E_FAIL); reset(); return false; }
+        // Draw into our own texture, which the compositor never holds. Updating a
+        // displayed backbuffer can otherwise stall even when Present uses interval 0.
+        D3D11_TEXTURE2D_DESC texture{};
+        texture.Width = width; texture.Height = height; texture.MipLevels = 1; texture.ArraySize = 1;
+        texture.Format = desc.Format; texture.SampleDesc.Count = 1;
+        texture.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        Ptr<IDXGISurface> surface;
+        if (SUCCEEDED(device_->CreateTexture2D(&texture, nullptr, &frame_)) && SUCCEEDED(frame_.As(&surface))) {
+            if (overlayOnly_ || modernDrawing_ || spriteBatching_) {
+                Ptr<ID2D1Device> drawingDevice;
+                Ptr<ID2D1DeviceContext> drawingContext;
+                Ptr<ID2D1Bitmap1> drawingBitmap;
+                if (SUCCEEDED(D2D1CreateDevice(dxgi.Get(), nullptr, &drawingDevice)) &&
+                    SUCCEEDED(drawingDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &drawingContext)) &&
+                    SUCCEEDED(drawingContext->CreateBitmapFromDxgiSurface(surface.Get(),
+                        D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                            D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingBitmap))) {
+                    drawingContext->SetDpi(96, 96);
+                    drawingContext->SetTarget(drawingBitmap.Get());
+                    drawingTarget_ = drawingContext;
+                    // Buffer 0 of a flip-model D3D11 swap chain is always the current back buffer.
+                    // If this fails, frames keep going through frame_.
+                    Ptr<IDXGISurface> back;
+                    if (direct && SUCCEEDED(swap_->GetBuffer(0, IID_PPV_ARGS(&back))))
+                        drawingContext->CreateBitmapFromDxgiSurface(back.Get(),
                             D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                                D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingBitmap))) {
-                        drawingContext->SetDpi(96, 96);
-                        drawingContext->SetTarget(drawingBitmap.Get());
-                        drawingTarget_ = drawingContext;
-                        // Buffer 0 of a flip-model D3D11 swap chain is always the current back buffer.
-                        // If this fails, frames keep going through frame_.
-                        Ptr<IDXGISurface> back;
-                        if (direct && SUCCEEDED(swap_->GetBuffer(0, IID_PPV_ARGS(&back))))
-                            drawingContext->CreateBitmapFromDxgiSurface(back.Get(),
-                                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                                    D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &backBufferTarget_);
-                    }
-                }
-                if (!drawingTarget_&&!overlayOnly_&&!modernDrawing_&&
-                    SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawingFactory_.GetAddressOf()))) {
-                    drawingFactory_->CreateDxgiSurfaceRenderTarget(surface.Get(),
-                    D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
-                        D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_);
+                                D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &backBufferTarget_);
                 }
             }
-            if (!drawingTarget_ ||
-                FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { fail("d2d", E_FAIL); reset(); return false; }
-            noteBatch_.setTarget(drawingTarget_.Get());
-            HUD_COUNT(TargetChanges);
-            gpuTimer_.create(device_.Get()); // without queries, frames are drawn but not timed
-            if (profiled_) frameprof::noteTexture();
-            gpuUsageWindow_ = std::chrono::steady_clock::now();
+            if (!drawingTarget_&&!overlayOnly_&&!modernDrawing_&&
+                SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawingFactory_.GetAddressOf()))) {
+                drawingFactory_->CreateDxgiSurfaceRenderTarget(surface.Get(),
+                D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                    D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE), 96, 96), &drawingTarget_);
+            }
+        }
+        if (!drawingTarget_ ||
+            FAILED(drawingTarget_->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0), &brush_))) { fail("d2d", E_FAIL); reset(); return false; }
+        noteBatch_.setTarget(drawingTarget_.Get());
+        HUD_COUNT(TargetChanges);
+        gpuTimer_.create(device_.Get()); // without queries, frames are drawn but not timed
+        if (profiled_) frameprof::noteTexture();
+        gpuUsageWindow_ = std::chrono::steady_clock::now();
+        return true;
+    }
+    bool prepare(HWND window, int width, int height) {
+        HUD_SCOPE(PresenterPrepare);
+        if (width <= 0 || height <= 0) return false;
+        if (!swap_ || width != width_ || height != height_) {
+            releaseOutput();
+            if (device_ && !deviceReusable()) reset();
+            const bool reused = device_ != nullptr;
+            // A kept device that cannot make this output gets one retry with a new device.
+            if (!createOutput(window, width, height) && (!reused || !createOutput(window, width, height))) return false;
         }
         rectangles_.clear(); underlayCount_ = 0;
         frameScale_.reset(); outputOverlayBoundary_.reset(); playLayersAtOutput_=false; outputPlayOverlay_=nullptr;

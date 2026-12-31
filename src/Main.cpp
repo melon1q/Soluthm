@@ -1493,6 +1493,8 @@ void beginSelectedChart(bool practice = false, bool autoplay = false, std::share
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 int selectSkinFadeoutMilliseconds();
 void rebuildBeatorajaFolderStats();
+void startLr2DecideLoad(const bms::Chart&);
+void releaseLr2SelectTextures();
 void invalidateSkinSelectBars();
 #endif
 void startSelectedReplay(bms::ReplaySlot slot, bool latestIfMissing = false, int manual = 0);
@@ -4115,6 +4117,10 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gPlayPitch = gReplay || gGhost || gIrBattleRequested || gCourse.running() || gNoInputBenchmark ? PitchSettings{} : gPitch;
     gReplayNotice.clear();
     if(!decided)gSelectionAudio.decide(gVolumes[0],gVolumes[3],gSoundBufferFrames);
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    const bool lr2Entry=gIntroEnabled&&!gLr2DecideFile.empty();
+    if(lr2Entry)startLr2DecideLoad(gCharts[static_cast<size_t>(index)]);
+#endif
     captureBrowseBackdrop();
     gGpuUnavailable = false;
     stopBrowseMedia();
@@ -4134,7 +4140,10 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gTitleFadeOutStarted = {};
     bool entryStarted=false;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
-    if(gIntroEnabled&&!gLr2DecideFile.empty()) {
+    if(lr2Entry) {
+        // The select screen is not drawn again: free its textures while the decide skin is read. Its last frame
+        // stays on the output until the decide screen replaces it.
+        releaseLr2SelectTextures();
         beginSongEntry(gCharts[index]);
         entryStarted=true;
     }
