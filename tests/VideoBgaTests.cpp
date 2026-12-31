@@ -2,6 +2,7 @@
 #include "BgaVideoLayers.h"
 #include "BgaTimeline.h"
 #include "UniversalBgaOutput.h"
+#include "WebcamBgaOutput.h"
 #include <fstream>
 #include <vfw.h>
 #include <iostream>
@@ -25,6 +26,27 @@ int wmain(int argc, wchar_t** argv) {
     AVIFileInit();
     int result = 0;
     try {
+        {
+            const uint32_t rows[]{0x00112233,0x00445566,0,0x00778899,0x00aabbcc,0};
+            const auto* bytes=reinterpret_cast<const BYTE*>(rows);
+            std::vector<uint32_t> pixels,scaled;
+            require(bms::copyWebcamRgb32(bytes,sizeof(rows),0,12,2,2,pixels)&&
+                pixels==std::vector<uint32_t>{0xff112233,0xff445566,0xff778899,0xffaabbcc},"webcam top-down RGB conversion failed");
+            require(bms::copyWebcamRgb32(bytes,sizeof(rows),12,-12,2,2,pixels)&&
+                pixels==std::vector<uint32_t>{0xff778899,0xffaabbcc,0xff112233,0xff445566},"webcam bottom-up RGB conversion failed");
+            require(!bms::copyWebcamRgb32(bytes,sizeof(rows)-7,0,12,2,2,pixels)&&
+                !bms::copyWebcamRgb32(bytes,sizeof(rows),0,-12,2,2,pixels)&&
+                !bms::copyWebcamRgb32(bytes,sizeof(rows),0,12,4096,4096,pixels),"webcam accepted invalid frame bounds");
+            VideoFrameScaler scaler; BgaSourceImage preview;
+            require(bms::composeWebcamPreview(2,2,pixels,8,4,scaler,scaled,preview)&&
+                preview.width==8&&preview.height==4&&preview.pixels[0]==0xff000000&&preview.pixels[7]==0xff000000&&
+                preview.pixels[2]==0xff778899,"webcam aspect-fit preview failed");
+            require(bms::composeWebcamPreview(2,2,pixels,7680,4320,scaler,scaled,preview)&&
+                preview.width<=bms::webcamMaxPreviewSide&&preview.height<=bms::webcamMaxPreviewSide,"webcam preview size limit failed");
+            bms::WebcamBgaOutput disabled;
+            require(!disabled.active()&&disabled.snapshot(8,4).status==bms::WebcamBgaOutput::Status::Idle&&!disabled.snapshot(8,4).frame,"webcam started without opt-in");
+            disabled.stop();disabled.shutdown();
+        }
         {
             using namespace std::chrono_literals;
             using Cadence = bms::BgaVideoCadence;

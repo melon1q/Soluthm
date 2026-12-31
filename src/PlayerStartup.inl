@@ -207,6 +207,7 @@ int runPlayer(HINSTANCE instance, int show) {
     DeleteObject(cls.hbrBackground);
     gBgaRaster.reset();
     gUniversalBga.reset();
+    gWebcamBga.shutdown();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gBeatorajaSelectMedia.waitForArtwork();
 #endif

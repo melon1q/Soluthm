@@ -280,6 +280,7 @@ int runPlayerLoop(bool welcomePending) {
             handled = true;
         }
         tickControls();
+        syncWebcamCapture();
         syncSongMemoWindow();
         if(gQueueRunning||!gDirectSong.empty())tickDirectPlay();
         if (gDiscordPresenceEnabled && !gNoInputBenchmark) {

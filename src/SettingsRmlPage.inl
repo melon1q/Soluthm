@@ -60,7 +60,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_HI_SPEED_FIX) { add(0,L"끔");add(1,L"시작 BPM");add(4,L"최소 BPM");add(3,L"주 BPM");add(2,L"최대 BPM");add(5,L"일정 (BPM 변화 무시)"); }
     else if (id == ID_SELECT_FPS) { add(60,L"60 FPS"); add(120,L"120 FPS"); add(SelectFrameClock::monitorFps,L"모니터 주사율"); }
     else if (id == ID_BGA_VIDEO_RESOLUTION) { for (const auto& [value, label] : bms::bgaVideoScaleOptions) add(value, label); }
-    else if (id == ID_BGA_OUTPUT_MODE) { add(0,L"기본값(BGA)"); add(1,L"범용 BGA"); add(2,L"키 뷰어"); }
+    else if (id == ID_BGA_OUTPUT_MODE) { add(0,L"기본값(BGA)"); add(1,L"범용 BGA"); add(2,L"키 뷰어"); add(3,L"웹캠"); }
     else if (id == ID_BGA_SHARPENING) { for (int i = 0; i <= bms::bgaSharpeningMax; ++i) add(i, bms::bgaSharpeningLabels[i]); }
     else if (id == ID_BGA_VIDEO_FPS) { for (int fps : bms::bgaVideoFpsOptions) add(fps, fps ? std::to_wstring(fps)+L" FPS" : L"원본"); }
     else if (id == ID_CONTROLLER_POLL_RATE) for (int hz : bms::controller::pollingRates) add(hz, std::to_wstring(hz) + L" Hz");
@@ -135,6 +135,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     auto mediaName=gUniversalBgaFile.empty()?settingsText("선택된 파일 없음"):settingsUtf8(gUniversalBgaFile.wstring());
     if(!gUniversalBgaFile.empty()&&!gUniversalBgaAvailable)mediaName+=" "+settingsText("[찾을 수 없음]");
     gRmlSettingsPage.setText("bga-media-name",mediaName);
+    gRmlSettingsPage.setVisible("webcam-play-notice",gBgaOutputMode==bms::BgaOutputMode::Webcam);
     for(auto id:{"bga-output-mode","bga-media-pick","bga-media-clear"})gRmlSettingsPage.setEnabled(id,playToolsAvailable());
     gRmlSettingsPage.setVisible("lane-judge-values",gLaneJudgeEnabled||!laneOffsets.empty());
     gRmlSettingsPage.setEnabled("lane-judge-reset",!laneOffsets.empty()&&!gPlaying&&!gLoading&&!gShowingResult);

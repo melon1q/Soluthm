@@ -42,7 +42,7 @@ public:
         if(id==1308)return normalizeBgaVideoScalePercent(value)==value;
         if(id==1309)return value>=0&&value<=bgaSharpeningMax;
         if(id==1310)return normalizeBgaVideoFps(value)==value;
-        if(id==1347)return value>=0&&value<=2;
+        if(id==1347)return value>=0&&value<=3;
         if(id==1351)return value==0||value==1;
         if(id==1311||(id>=1315&&id<=1317))return value==0||value==1;
         if(id==1318)return controller::validPollingRate(value);

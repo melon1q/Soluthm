@@ -973,6 +973,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         DestroyWindow(window);
         return 0;
     case WM_DESTROY:
+        stopWebcamCapture();
         if (gDropImportWorker.joinable()) {
             gDropImportWorker.request_stop();
             gDropImportWorker.join();

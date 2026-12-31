@@ -72,6 +72,7 @@ constexpr bool gLr2CommandLine = false;
 #include "PlayBgaOutput.h"
 #include "BgaKeyViewer.h"
 #include "UniversalBgaOutput.h"
+#include "WebcamBgaOutput.h"
 #include "ChartOrdering.h"
 #include "CustomRandom.h"
 #include "SongLibrary.h"
@@ -953,6 +954,7 @@ int gBgaBackplateBrightness = -1;
 std::unordered_map<COLORREF, HBRUSH> gBrushCache;
 AsyncBgaRaster gBgaRaster;
 UniversalBgaOutput gUniversalBga;
+bms::WebcamBgaOutput gWebcamBga;
 AsyncVideoBga gVideoBga;
 BgaVideoLayers gBgaVideos;
 double gPoorBgaStart=-1;
@@ -3927,6 +3929,14 @@ void scanFolders(const std::vector<std::filesystem::path>& sources) {
     });
 }
 
+void stopWebcamCapture() {
+    if (!gWebcamBga.active()) return;
+    gWebcamBga.stop();
+    gDirectBgaSource.reset();
+    gCompositionPresenter.releaseSourceBackdrop();
+    gBgaBackplateDirty = true;
+}
+
 void releaseBgaBackplate() {
     if (gBgaBackplateDc && gBgaBackplateOriginalBitmap) SelectObject(gBgaBackplateDc, gBgaBackplateOriginalBitmap);
     if (gBgaBackplateBitmap) DeleteObject(gBgaBackplateBitmap);
@@ -4012,6 +4022,7 @@ void showBrowseView() {
     gAudio.releaseSong();
     gBgaRaster.reset();
     gUniversalBga.reset();
+    stopWebcamCapture();
     gBgaKeyCounter.transition(gBgaKeyCountRetain);
     gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     releaseBgaBackplate();
@@ -4158,6 +4169,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gVideoBga.reset();
     gUniversalBga.reset();
+    stopWebcamCapture();
     refreshUniversalBgaAvailability();
     gBgaVideos.reset();gBgaSwitch.reset();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
@@ -4348,6 +4360,32 @@ RECT playBgaCanvas() {
     const auto viewport = playBgaViewport(&fixedSize);
     const auto size = playRasterSize(gWindowWidth, gWindowHeight, viewport, fixedSize);
     return {0,0,size.cx,size.cy};
+}
+
+void syncWebcamCapture() {
+    if (gBgaOutputMode != bms::BgaOutputMode::Webcam) { stopWebcamCapture(); return; }
+    bms::WebcamPlayState state;
+    state.playing = gPlaying && !gGhostPass && !gNoInputBenchmark;
+    state.paused = gPaused; state.loading = gLoading; state.practice = gPractice.enabled;
+    state.autoplay = gAutoplay; state.replay = replaying(); state.ending = gFailureEndingStarted || gPlayAbandoned;
+#ifdef BMS_ENABLE_SKIN_BINDINGS
+    state.ending = state.ending || lr2PlayEnding();
+    if (gLr2PlayScene && !gLr2GpuFailed) state.hasBgaArea = gLr2PlayScene->hasBga() && !gLr2PlayScene->disablesBga();
+#endif
+    if (state.playing && !state.paused && !state.loading && !gSettingsWindow) {
+        const HWND foreground = GetForegroundWindow();
+        state.foreground = gWindow && IsWindowVisible(gWindow) && !IsIconic(gWindow) &&
+            (foreground == gWindow || IsChild(gWindow, foreground));
+    }
+    const bool wanted = bms::webcamCaptureAllowed(gBgaOutputMode,state);
+    if (wanted && !gWebcamBga.active()) {
+        const auto canvas = playBgaCanvas();
+        gWebcamBga.start(canvas.right, canvas.bottom);
+        gBgaBackplateDirty = true;
+    } else if (!wanted && gWebcamBga.active()) {
+        stopWebcamCapture();
+        InvalidateRect(gWindow, nullptr, FALSE);
+    }
 }
 
 bool playBgaImagesVisible() {
@@ -5286,7 +5324,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             ++backdropRevision;
             ++backgroundGeneration;
         }
-    } else if (output.isUniversalBga() || output.isKeyViewer()) {
+    } else if (output.isUniversalBga() || output.isKeyViewer() || output.isWebcam()) {
         static std::array<bool, bms::maxLanes> previousKeys{};
         static BgaKeyCounter::Counts previousCounts{};
         const auto& keyCounts = gBgaKeyCounter.counts(chart.mode);
@@ -5296,8 +5334,14 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
         const bool mediaChanged = output.isUniversalBga() && output.visible(bgaShownBrightness()) &&
             gUniversalBga.update(std::max(0.0, gPlayhead), width, height);
         const bool keysChanged = output.isKeyViewer() && (previousKeys != gPressed || previousCounts != keyCounts);
-        if (gBgaBackplateDirty || mediaChanged || keysChanged || previousShape != shape) {
+        const auto camera = output.isWebcam() ? gWebcamBga.snapshot(width,height) : bms::WebcamBgaOutput::Snapshot{};
+        static auto previousCameraStatus = bms::WebcamBgaOutput::Status::Idle;
+        static uint64_t previousCameraGeneration{};
+        const auto cameraGeneration = camera.frame ? camera.frame->generation : uint64_t{};
+        const bool cameraChanged = output.isWebcam() && (previousCameraStatus != camera.status || previousCameraGeneration != cameraGeneration);
+        if (gBgaBackplateDirty || mediaChanged || keysChanged || cameraChanged || previousShape != shape) {
             previousShape = shape; previousKeys = gPressed; previousCounts = keyCounts;
+            previousCameraStatus = camera.status; previousCameraGeneration = cameraGeneration;
             gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
             auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
             const size_t count = static_cast<size_t>(width) * height;
@@ -5306,6 +5350,8 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             const auto video = mediaVisible ? gUniversalBga.videoFrame(width, height) : nullptr;
             if (hybrid && video) {
                 gDirectBgaFrame = {video, video->pixels.data()}; gDirectBgaVideo = nv12ViewOf(video);
+            } else if (hybrid && camera.frame) {
+                gDirectBgaSource = camera.frame;
             } else {
                 GdiFlush();
                 std::fill_n(pixels, count, 0xff000000u);
@@ -5314,6 +5360,17 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
                     drawBgaKeyViewer(gBgaBackplateDc, area, layout, viewerScratchRight, gPressed, keyCounts, gSmallFont ? gSmallFont : gFont);
                     GdiFlush();
                     for (size_t i = 0; i < count; ++i) pixels[i] |= 0xff000000u;
+                } else if (output.isWebcam()) {
+                    if (camera.frame) BgaRaster::sampleRegions(*camera.frame,width,height,{{0,0,width,height}},pixels);
+                    else {
+                        const RECT area = customViewport ? canvas : practiceBesideLanes(width,height,fieldX,layout.totalWidth());
+                        const auto label = uiText(camera.status==bms::WebcamBgaOutput::Status::Opening ? L"웹캠 연결 중..." :
+                            camera.status==bms::WebcamBgaOutput::Status::Unavailable ? L"웹캠을 사용할 수 없습니다." : L"웹캠 꺼짐");
+                        const int saved=SaveDC(gBgaBackplateDc);
+                        if(saved){SelectObject(gBgaBackplateDc,gSmallFont?gSmallFont:gFont);SetBkMode(gBgaBackplateDc,TRANSPARENT);
+                            SetTextColor(gBgaBackplateDc,RGB(195,211,230));drawBgaViewerText(gBgaBackplateDc,area,label);RestoreDC(gBgaBackplateDc,saved);}
+                        GdiFlush();for(size_t i=0;i<count;++i)pixels[i]|=0xff000000u;
+                    }
                 } else if (mediaVisible) {
                     if (video) std::copy_n(video->cpuPixels(), count, pixels);
                     else gUniversalBga.drawImage(pixels);

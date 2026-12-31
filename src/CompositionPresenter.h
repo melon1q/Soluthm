@@ -515,6 +515,10 @@ public:
     bool drawsPlayLayersAtOutput() const noexcept { return playLayersAtOutput_&&frameScale_.has_value(); }
     RECT bgaViewport_{};
     void setBgaViewport(RECT area){bgaViewport_=area;}
+    void releaseSourceBackdrop() {
+        hybridSource_.reset(); uploadedSource_.reset(); sourceBackdrop_.Reset();
+        uploadedHybridGeneration_ = ~uint64_t{};
+    }
     void hybridBackground(const uint32_t* pixels, uint64_t generation, int darkness,
         RECT lane, int laneOpacity, const std::vector<RECT>& regions, std::shared_ptr<const uint32_t> owner = {},
         std::shared_ptr<const uint32_t> layer = {}, std::shared_ptr<const BgaSourceImage> source = {}, nv12::View video = {}, SIZE rasterSize = {}) {

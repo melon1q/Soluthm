@@ -58,8 +58,8 @@ int main() {
         require(!controller.set(1306,-1).applied&&!controller.set(1306,5).applied,"invalid gauge auto shift accepted");
         for(int bottom=0;bottom<=2;++bottom)require(controller.set(1307,bottom).applied&&controller.snapshot().at(1307)==bottom,"bottom gauge failed");
         require(!controller.set(1307,-1).applied&&!controller.set(1307,3).applied,"invalid bottom gauge accepted");
-        for(int mode=0;mode<=2;++mode)require(controller.set(1347,mode).applied&&controller.snapshot().at(1347)==mode,"BGA output mode failed");
-        require(!controller.set(1347,-1).applied&&!controller.set(1347,3).applied,"invalid BGA output mode accepted");
+        for(int mode=0;mode<=3;++mode)require(controller.set(1347,mode).applied&&controller.snapshot().at(1347)==mode,"BGA output mode failed");
+        require(!controller.set(1347,-1).applied&&!controller.set(1347,4).applied,"invalid BGA output mode accepted");
         require(controller.set(1351,1).applied&&controller.snapshot().at(1351)==1&&controller.set(1351,0).applied&&
             controller.snapshot().at(1351)==0&&!controller.set(1351,2).applied,"key count retention option failed");
         std::cout << "Settings controller: units, validation, summary mapping, failures, persistence and deferred commands passed.\n";

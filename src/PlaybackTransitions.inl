@@ -97,6 +97,7 @@ void finishPlayback() {
         if (!gPracticeEndPending) gPracticeEndPending = PostMessageW(gWindow, WM_PRACTICE_END, static_cast<WPARAM>(gPlaybackGeneration), 0) != FALSE;
         return;
     }
+    stopWebcamCapture();
     beginFailureEnding();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     if(!lr2PlayEnding())sampleLr2ResultGauge();
@@ -108,7 +109,7 @@ void finishPlayback() {
     savePlayAdjustments();
     resetResultFade();
     gResultFadeWidth = gBackBufferWidth; gResultFadeHeight = gBackBufferHeight;
-    if (gBackBufferWidth > 0 && gBackBufferHeight > 0) {
+    if (gBgaOutputMode != bms::BgaOutputMode::Webcam && gBackBufferWidth > 0 && gBackBufferHeight > 0) {
         GdiFlush();
         if (!gCompositionEnabled || !gCompositionPresenter.captureLastFrame(gResultFadePixels, gBackBufferWidth, gBackBufferHeight)) {
             if (gBackBufferPixels) {
@@ -295,6 +296,7 @@ void pausePlayback(bool) {
 void holdPlayback() {
     gPlayhead = heardPlayhead();
     gPaused = true;
+    stopWebcamCapture();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     setSoluthmSkinAnimationPaused(true);
 #endif

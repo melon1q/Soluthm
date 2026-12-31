@@ -30,7 +30,7 @@ int wmain(int argc, wchar_t** argv) {
         const auto normal = resolvePlayBgaOutput(BgaOutputMode::ChartBga, false);
         require(normal.usesChartBga() && !normal.hasContent(false) && normal.hasContent(true) &&
             !normal.visible(0) && normal.visible(50), "chart BGA output policy changed");
-        for (const auto mode : {BgaOutputMode::ChartBga, BgaOutputMode::UniversalBga, BgaOutputMode::KeyViewer}) {
+        for (const auto mode : {BgaOutputMode::ChartBga, BgaOutputMode::UniversalBga, BgaOutputMode::KeyViewer, BgaOutputMode::Webcam}) {
             const auto practice = resolvePlayBgaOutput(mode, true);
             require(practice.isPracticePanel() && practice.hasContent(false) && practice.visible(0) && !practice.usesChartBga(),
                 "practice panel must take priority over BGA output settings");
@@ -40,6 +40,18 @@ int wmain(int argc, wchar_t** argv) {
         require(universal.isUniversalBga() && universal.hasContent(false) && !universal.visible(0), "configured universal BGA policy failed");
         const auto viewer = resolvePlayBgaOutput(BgaOutputMode::KeyViewer, false);
         require(viewer.isKeyViewer() && viewer.hasContent(false) && viewer.visible(0), "key viewer must be visible without chart BGA or BGA brightness");
+        const auto webcam = resolvePlayBgaOutput(BgaOutputMode::Webcam, false);
+        require(webcam.isWebcam() && webcam.hasContent(false) && webcam.visible(0) && !webcam.usesChartBga(), "webcam BGA policy failed");
+        WebcamPlayState cameraPlay{};cameraPlay.playing=true;cameraPlay.foreground=true;
+        require(webcamCaptureAllowed(BgaOutputMode::Webcam,cameraPlay)&&!webcamCaptureAllowed(BgaOutputMode::ChartBga,cameraPlay),"webcam must be opt-in for manual play");
+        for(auto member:{&WebcamPlayState::paused,&WebcamPlayState::loading,&WebcamPlayState::practice,&WebcamPlayState::autoplay,&WebcamPlayState::replay,&WebcamPlayState::ending}) {
+            auto inactive=cameraPlay;inactive.*member=true;
+            require(!webcamCaptureAllowed(BgaOutputMode::Webcam,inactive),"webcam allowed an inactive play state");
+        }
+        for(auto member:{&WebcamPlayState::playing,&WebcamPlayState::foreground,&WebcamPlayState::hasBgaArea}) {
+            auto inactive=cameraPlay;inactive.*member=false;
+            require(!webcamCaptureAllowed(BgaOutputMode::Webcam,inactive),"webcam allowed an invisible or inactive play");
+        }
         const auto findViewerKey=[](const BgaViewerLayout& layout,int lane){
             for(int i=0;i<layout.count;++i)if(layout.keys[i].lane==lane)return layout.keys[i];
             throw std::runtime_error("key viewer lane is missing");
@@ -101,8 +113,8 @@ int wmain(int argc, wchar_t** argv) {
             require(!std::equal(before.begin(),before.end(),pixels),"key count text did not update pixels");
             SelectObject(dc,original); DeleteObject(bitmap); DeleteDC(dc);
         }
-        require(normalizeBgaOutputMode(-1) == BgaOutputMode::ChartBga && normalizeBgaOutputMode(3) == BgaOutputMode::ChartBga &&
-            normalizeBgaOutputMode(1) == BgaOutputMode::UniversalBga && normalizeBgaOutputMode(2) == BgaOutputMode::KeyViewer,
+        require(normalizeBgaOutputMode(-1) == BgaOutputMode::ChartBga && normalizeBgaOutputMode(4) == BgaOutputMode::ChartBga &&
+            normalizeBgaOutputMode(1) == BgaOutputMode::UniversalBga && normalizeBgaOutputMode(2) == BgaOutputMode::KeyViewer && normalizeBgaOutputMode(3) == BgaOutputMode::Webcam,
             "BGA output mode setting normalization failed");
         const auto root = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path(L"Validation/BgaTests");
         std::filesystem::create_directories(root);

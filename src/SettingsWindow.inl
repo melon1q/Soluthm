@@ -425,8 +425,8 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         performanceChoice(L"절전 모드 FPS 제한",ID_SELECT_POWER_FPS,400,542,SelectFrameClock::powerSavingRates,fpsLabel);
         performanceChoice(L"상단 메뉴바",ID_TOP_MENU_BAR,24,606,std::array{0,1,2},
                           [](int mode) { return std::wstring(mode == 1 ? L"고정" : mode == 2 ? L"숨기기" : L"자동 숨김"); });
-        performanceChoice(L"BGA 출력 유형",ID_BGA_OUTPUT_MODE,24,674,std::array{0,1,2},
-                          [](int mode){return std::wstring(mode==1?L"범용 BGA":mode==2?L"키 뷰어":L"기본값(BGA)");});
+        performanceChoice(L"BGA 출력 유형",ID_BGA_OUTPUT_MODE,24,674,std::array{0,1,2,3},
+                          [](int mode){return std::wstring(mode==3?L"웹캠":mode==2?L"키 뷰어":mode==1?L"범용 BGA":L"기본값(BGA)");});
         const HWND retainKeyCount=settingsControl(window,L"BUTTON",L"키 뷰어 카운트 유지",WS_TABSTOP|BS_AUTOCHECKBOX,ID_BGA_KEY_COUNT_RETAIN,400,700,300,30);
         SendMessageW(retainKeyCount,BM_SETCHECK,gBgaKeyCountRetain?BST_CHECKED:BST_UNCHECKED,0);
         settingsControl(window,L"STATIC",L"범용 BGA 파일",0,0,24,740,330,24);
