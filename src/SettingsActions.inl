@@ -4,6 +4,33 @@
 bool playToolsAvailable() {
     return !gStartupSplash && !gPlaying && !gLoading && !gShowingResult && !gCourse.active() && !gCourseResultShown;
 }
+std::wstring changeUniversalBgaFile(HWND owner, bool clear) {
+    if (!playToolsAvailable()) return L"곡 선택 화면에서 변경하세요.";
+    if (clear) gUniversalBgaFile.clear();
+    else {
+        std::array<wchar_t, 32768> path{};
+        OPENFILENAMEW dialog{};
+        dialog.lStructSize = sizeof(dialog); dialog.hwndOwner = owner;
+        dialog.lpstrFilter = L"Image / Video\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.mp4;*.m4v;*.mov;*.wmv;*.avi;*.mpeg;*.mpg;*.m1v;*.m2v\0All files\0*.*\0\0";
+        dialog.lpstrFile = path.data(); dialog.nMaxFile = static_cast<DWORD>(path.size());
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&dialog)) return {};
+        const std::filesystem::path selected(path.data());
+        if (!UniversalBgaOutput::supports(selected)) return L"지원하지 않는 이미지 또는 영상 형식입니다.";
+        if (BgaVideoLayers::isVideo(selected)) {
+            VideoBga video;
+            if (!video.open(selected)) return L"영상 파일을 열 수 없습니다.";
+        } else {
+            Gdiplus::Bitmap image(selected.c_str());
+            if (image.GetLastStatus() != Gdiplus::Ok || !image.GetWidth() || !image.GetHeight() ||
+                uint64_t(image.GetWidth()) * image.GetHeight() > 16ull * 1024 * 1024) return L"이미지 파일을 열 수 없습니다.";
+        }
+        gUniversalBgaFile = selected;
+    }
+    refreshUniversalBgaAvailability();
+    saveDisplaySettings();
+    return {};
+}
 // After [PlayTools] or [Filters] changed: reads them again with the records of the rules they select.
 void reloadPlayRules() {
     gScoreSource = 0;
@@ -41,6 +68,7 @@ int readSettingValue(int id) {
     case ID_JUDGE_POSITION: return gJudgeLineOffset;
     case ID_LANE_TRANSPARENCY: return gLaneTransparency;
     case ID_BGA_DARKNESS: return gBgaBrightness;
+    case ID_BGA_OUTPUT_MODE: return static_cast<int>(gBgaOutputMode);
     case ID_BGA_VIDEO_RESOLUTION: return gBgaVideoScalePercent;
     case ID_BGA_SHARPENING: return gBgaSharpening;
     case ID_LANE_COVER: return gLaneCoverPercent;
@@ -180,6 +208,9 @@ bool applySettingValue(int id, int value, std::wstring& error) {
 #endif
         gGearPosition = value; gBgaBackplateDirty = true; break;
     case ID_BGA_VIDEO_RESOLUTION: gBgaVideoScalePercent = value; break;
+    case ID_BGA_OUTPUT_MODE:
+        if (!playToolsAvailable()) { error = L"곡 선택 화면에서 변경하세요."; return false; }
+        gBgaOutputMode = bms::normalizeBgaOutputMode(value); gBgaBackplateDirty = true; break;
     case ID_BGA_SHARPENING: gBgaSharpening = value; break;
     case ID_BGA_DARKNESS: gBgaBrightness = value; gBgaDarkness = 100 - value; gBgaBackplateDirty = true; break;
     case ID_LANE_TRANSPARENCY: gLaneTransparency = value; gBgaBackplateDirty = true; break;
@@ -325,7 +356,7 @@ HWND settingControl(int id) {
     switch (id) {
     case ID_FPS: return gFpsChoice; case ID_SPEED: return gSpeedChoice;
     case ID_JUDGE_POSITION: return gJudgePosition; case ID_LANE_TRANSPARENCY: return gLaneTransparencySlider;
-    case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
+    case ID_BGA_OUTPUT_MODE: case ID_BGA_VIDEO_RESOLUTION: case ID_BGA_SHARPENING: case ID_BGA_VIDEO_FPS:
     case ID_SELECT_POWER_SAVING: case ID_SELECT_POWER_DELAY: case ID_SELECT_POWER_FPS:
     case ID_TOP_MENU_BAR: case ID_DISCORD_PRESENCE:
     case ID_NORMALIZE_PLAY: case ID_NORMALIZE_PREVIEW: case ID_NO_MINE: case ID_LEGACY_NOTE:

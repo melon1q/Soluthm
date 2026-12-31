@@ -3,6 +3,7 @@
 #include "BgaRaster.h"
 #include "UserBackground.h"
 #include "PlayBgaOutput.h"
+#include "BgaKeyViewer.h"
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -30,10 +31,37 @@ int wmain(int argc, wchar_t** argv) {
         require(normal.usesChartBga() && !normal.hasContent(false) && normal.hasContent(true) &&
             !normal.visible(0) && normal.visible(50), "chart BGA output policy changed");
         for (const auto mode : {BgaOutputMode::ChartBga, BgaOutputMode::UniversalBga, BgaOutputMode::KeyViewer}) {
-            require(resolvePlayBgaOutput(mode, false).usesChartBga(), "unavailable BGA output must fall back to chart BGA");
             const auto practice = resolvePlayBgaOutput(mode, true);
             require(practice.isPracticePanel() && practice.hasContent(false) && practice.visible(0) && !practice.usesChartBga(),
                 "practice panel must take priority over BGA output settings");
+        }
+        require(resolvePlayBgaOutput(BgaOutputMode::UniversalBga, false).usesChartBga(), "unconfigured universal BGA must fall back to chart BGA");
+        const auto universal = resolvePlayBgaOutput(BgaOutputMode::UniversalBga, false, true);
+        require(universal.isUniversalBga() && universal.hasContent(false) && !universal.visible(0), "configured universal BGA policy failed");
+        const auto viewer = resolvePlayBgaOutput(BgaOutputMode::KeyViewer, false);
+        require(viewer.isKeyViewer() && viewer.hasContent(false) && viewer.visible(0), "key viewer must be visible without chart BGA or BGA brightness");
+        {
+            constexpr int width=240, height=100;
+            BITMAPINFO info{}; info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+            info.bmiHeader.biWidth=width; info.bmiHeader.biHeight=-height;
+            info.bmiHeader.biPlanes=1; info.bmiHeader.biBitCount=32; info.bmiHeader.biCompression=BI_RGB;
+            HDC dc=CreateCompatibleDC(nullptr); void* bits{};
+            HBITMAP bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+            require(dc && bitmap && bits,"key viewer canvas allocation failed");
+            const auto original=SelectObject(dc,bitmap);
+            auto* pixels=static_cast<uint32_t*>(bits);
+            std::array<bool,LaneLayout::maxLanes> keys{};
+            const auto countPressed=[&]{GdiFlush();return std::count_if(pixels,pixels+width*height,[](uint32_t pixel){return (pixel&0xffffffu)==0x49caffu;});};
+            for(const auto layout:{LaneLayout{},LaneLayout{0,60,108,5,2},LaneLayout{0,60,108,7,1,false,true}}) {
+                std::fill_n(pixels,width*height,0u);
+                keys.fill(false); drawBgaKeyViewer(dc,{0,0,width,height},layout,keys,nullptr);
+                require(countPressed()==0,"idle key viewer showed a pressed key");
+                keys[layout.laneAt(0)]=true; drawBgaKeyViewer(dc,{0,0,width,height},layout,keys,nullptr);
+                require(countPressed()>0,"key viewer did not highlight the pressed lane");
+                keys.fill(false); drawBgaKeyViewer(dc,{0,0,width,height},layout,keys,nullptr);
+                require(countPressed()==0,"key viewer did not clear a released lane");
+            }
+            SelectObject(dc,original); DeleteObject(bitmap); DeleteDC(dc);
         }
         require(normalizeBgaOutputMode(-1) == BgaOutputMode::ChartBga && normalizeBgaOutputMode(3) == BgaOutputMode::ChartBga &&
             normalizeBgaOutputMode(1) == BgaOutputMode::UniversalBga && normalizeBgaOutputMode(2) == BgaOutputMode::KeyViewer,

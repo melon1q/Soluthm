@@ -206,6 +206,7 @@ int runPlayer(HINSTANCE instance, int show) {
     const int exitCode = runPlayerLoop(welcomePending);
     DeleteObject(cls.hbrBackground);
     gBgaRaster.reset();
+    gUniversalBga.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gBeatorajaSelectMedia.waitForArtwork();
 #endif

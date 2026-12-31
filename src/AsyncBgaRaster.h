@@ -42,19 +42,20 @@ class AsyncBgaRaster : public BgaRaster {
     }
 public:
     ~AsyncBgaRaster(){reset();}
-    void canvas(int width,int height){
+    void canvas(int width,int height,int maxLayers=4){
         BgaRaster::canvas(width,height);
         // Very large multi-layer canvases cannot retain four full layers in the bounded cache.
-        synchronousOverflow_=width>0&&height>0&&uint64_t(width)*height*16>scaledLimit;
+        synchronousOverflow_=width>0&&height>0&&uint64_t(width)*height*4*maxLayers>scaledLimit;
     }
+    bool requiresSynchronousDecode() const noexcept { return synchronousOverflow_; }
     void reset() {
         {std::lock_guard lock(mutex_);stop_=true;}changed_.notify_all();
         if(worker_.joinable())worker_.join();
         jobs_.clear();ready_.clear();pending_.clear();failed_.clear();readyBytes_=0;chart_.reset();for(auto& events:events_)events.clear();
         BgaRaster::reset();
     }
-    void begin(const bms::Chart& chart,int width,int height,double time) {
-        reset();canvas(width,height);chart_=bgaChartSnapshot(chart);stop_=false;
+    void begin(const bms::Chart& chart,int width,int height,double time,int maxLayers=4) {
+        reset();canvas(width,height,maxLayers);chart_=bgaChartSnapshot(chart);stop_=false;
         for(const auto& event:chart.bga)events_[static_cast<int>(event.layer)].push_back(event);
         worker_=std::thread([this]{
             const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);

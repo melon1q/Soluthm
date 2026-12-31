@@ -70,6 +70,8 @@ constexpr bool gLr2CommandLine = false;
 #include "FloatingSpeed.h"
 #include "BgaTimeline.h"
 #include "PlayBgaOutput.h"
+#include "BgaKeyViewer.h"
+#include "UniversalBgaOutput.h"
 #include "ChartOrdering.h"
 #include "CustomRandom.h"
 #include "SongLibrary.h"
@@ -369,6 +371,7 @@ constexpr int ID_LANE_AUTO_JUDGE=1325, ID_LANE_JUDGE_RESET=1326;
 constexpr int ID_AUTO_LANE=1330,ID_AUTO_LANE_2P=1339; // lane auto play: one on/off setting per key, 1P 1-9 then 2P 1-7
 constexpr int autoLaneKeys1P=9,autoLaneKeys2P=7;
 constexpr int ID_HIDE_AUTO_LANES=1346;
+constexpr int ID_BGA_OUTPUT_MODE=1347, ID_BGA_MEDIA_PICK=1348, ID_BGA_MEDIA_CLEAR=1349, ID_BGA_MEDIA_NAME=1350;
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -832,12 +835,19 @@ WINDOWPLACEMENT gWindowedPlacement{sizeof(WINDOWPLACEMENT)};
 std::wstring gFullscreenDevice;
 int gBgaBrightness = 50;
 bms::BgaOutputMode gBgaOutputMode = bms::BgaOutputMode::ChartBga;
+std::filesystem::path gUniversalBgaFile;
+bool gUniversalBgaAvailable{};
 int gBgaVideoScalePercent = 100;
 int gBgaSharpening{};
 int gBgaVideoFps{};
 bool gBgaAutoOnly{}; // LR2 button 72's AUTOPLAY ONLY: a play shows the BGA only when it is an autoplay
 int bgaShownBrightness() { return gBgaAutoOnly && !gAutoplay ? 0 : gBgaBrightness; }
-bms::PlayBgaOutput playBgaOutput() { return bms::resolvePlayBgaOutput(gBgaOutputMode, gPractice.enabled); }
+bms::PlayBgaOutput playBgaOutput(bool practice) { return bms::resolvePlayBgaOutput(gBgaOutputMode, practice, gUniversalBgaAvailable); }
+bms::PlayBgaOutput playBgaOutput() { return playBgaOutput(gPractice.enabled); }
+void refreshUniversalBgaAvailability() {
+    std::error_code error;
+    gUniversalBgaAvailable = UniversalBgaOutput::supports(gUniversalBgaFile) && std::filesystem::is_regular_file(gUniversalBgaFile, error);
+}
 std::array<HWND, 8> gColorChoices{};
 std::array<HWND, 7> gSeparatorButtons{};
 std::array<bool, 7> gLaneSeparators{ true, false, false, false, false, false, false };
@@ -939,6 +949,7 @@ int gBgaBackplateDarkness = -1, gBgaBackplateTransparency = -1;
 int gBgaBackplateBrightness = -1;
 std::unordered_map<COLORREF, HBRUSH> gBrushCache;
 AsyncBgaRaster gBgaRaster;
+UniversalBgaOutput gUniversalBga;
 AsyncVideoBga gVideoBga;
 BgaVideoLayers gBgaVideos;
 double gPoorBgaStart=-1;
@@ -1890,6 +1901,10 @@ void loadDisplaySettings() {
     const int brightness = startup.brightness;
     gBgaBrightness = (brightness + 5) / 10 * 10; gBgaDarkness = 100 - gBgaBrightness;
     gBgaOutputMode = bms::normalizeBgaOutputMode(static_cast<int>(GetPrivateProfileIntW(L"Display", L"BgaOutputMode", 0, gSettingsFile.c_str())));
+    std::array<wchar_t, 32768> bgaMediaPath{};
+    GetPrivateProfileStringW(L"Display", L"UniversalBgaFile", L"", bgaMediaPath.data(), static_cast<DWORD>(bgaMediaPath.size()), gSettingsFile.c_str());
+    gUniversalBgaFile = bgaMediaPath.data();
+    refreshUniversalBgaAvailability();
     gScreenMode = startup.mode;
     gLaneCoverPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneCover", 0, gSettingsFile.c_str())), 0, 100);
     gLaneHiddenPercent = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Display", L"LaneHidden", 0, gSettingsFile.c_str())), 0, 100);
@@ -2070,6 +2085,7 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay",L"HideAutoLanes",std::to_wstring(gHideAutoLanes).c_str());
     profile.write(L"Display", L"BgaVideoScalePercent", std::to_wstring(gBgaVideoScalePercent).c_str());
     profile.write(L"Display", L"BgaOutputMode", std::to_wstring(static_cast<int>(gBgaOutputMode)).c_str());
+    profile.write(L"Display", L"UniversalBgaFile", gUniversalBgaFile.c_str());
     profile.write(L"Display", L"BgaSharpening", std::to_wstring(gBgaSharpening).c_str());
     profile.write(L"Display",L"BgaAutoplayOnly",std::to_wstring(gBgaAutoOnly).c_str());
     profile.write(L"Gameplay",L"BpmGuide",std::to_wstring(gBpmGuide).c_str());
@@ -3990,6 +4006,7 @@ void showBrowseView() {
     gCaptureAwaitRelease = false;
     gAudio.releaseSong();
     gBgaRaster.reset();
+    gUniversalBga.reset();
     gTextRaster.clear(); gHudTextRaster.clear(); gHudMaskRaster.clear();
     releaseBgaBackplate();
     startUiEffects();
@@ -4134,6 +4151,8 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     gBrowseBackdrop.reset();
     if (gLoadWorker.joinable()) gLoadWorker.join();
     gVideoBga.reset();
+    gUniversalBga.reset();
+    refreshUniversalBgaAvailability();
     gBgaVideos.reset();gBgaSwitch.reset();
     gLoadResult = {}; gLoadResult.playback = true; gLoadResult.index = index;
     gLoading = true; gLoadCancelled = false;
@@ -4231,10 +4250,10 @@ void loadLr2PlaySkin(const bms::Chart& chart) {
         PlayFrame initial;
         initial.keys=playKeys(static_cast<int>(*screen));
         initial.battle=isBattleScreen(static_cast<int>(*screen));
-        initial.bgaEnabled=bgaShownBrightness()>0;
+        initial.bgaEnabled=playBgaOutput(false).visible(bgaShownBrightness());
         initial.hardGauge=survivalGauge(playGaugeMode());
         initial.replay=replaying();
-        initial.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();
+        initial.hasBga=playBgaOutput(false).hasContent(!chart.bga.empty()||!chart.fallbackVideo.empty());
         initial.hasLongNotes=std::any_of(chart.notes.begin(),chart.notes.end(),[](const auto& note){return note.longNote();});
         initial.difficulty=chart.difficulty;
         initial.scoreGraph=GetPrivateProfileIntW(L"LR2Skin",L"ScoreGraph",1,gSettingsFile.c_str())!=0;
@@ -4348,6 +4367,11 @@ void startDeferredPlayBgaVideo(const bms::Chart& chart,int width,int height) {
 }
 bool deferredBgaRaster{};
 void startPlayBgaRaster(const bms::Chart& chart, bool asynchronous) {
+    if (playBgaOutput().isUniversalBga()) {
+        const auto canvas = playBgaCanvas();
+        gUniversalBga.begin(gUniversalBgaFile, canvas.right, canvas.bottom, std::max(0.0, gPlayhead),
+            gBgaVideoScalePercent, gBgaSharpening, gBgaVideoFps);
+    } else gUniversalBga.reset();
     deferredBgaRaster = !playBgaImagesVisible();
     if (deferredBgaRaster) { gBgaRaster.reset(); return; }
     const auto canvas = playBgaCanvas();
@@ -5190,7 +5214,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     const unsigned activeVideoLayers=(chart.poorBgaMode==2||gPlayhead>=gMissBgaUntil)?0b1101u:0b1111u;
     const auto layerFrames=playBgaImagesVisible()?gBgaVideos.frames(activeVideoLayers,gPlayhead,width,height,false,gPoorBgaStart):BgaVideoLayers::Frames{};
     uint64_t layerGeneration=0;
-    for(int layer=0;layer<4;++layer) {
+    if(output.usesChartBga()) for(int layer=0;layer<4;++layer) {
         if(layerFrames[layer])layerGeneration=layerGeneration*131+layerFrames[layer]->generation+layer+1;
     }
     static uint64_t previousLayerGeneration=0;
@@ -5198,7 +5222,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
     static std::array<uint64_t,4> previousColors{};
     std::array<bms::BgaColor,4> colors{};
     std::array<bool,4> authoredColor{};
-    for(int layer=0;layer<4;++layer) {
+    if(output.usesChartBga()) for(int layer=0;layer<4;++layer) {
         const auto& events=chart.bgaColors[layer];
         auto next=std::upper_bound(events.begin(),events.end(),gPlayhead,[](double t,const bms::ColorEvent&e){return t<e.timeSeconds;});
         if(next!=events.begin()){colors[layer]=std::prev(next)->color;authoredColor[layer]=true;}
@@ -5207,7 +5231,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             static_cast<unsigned>(std::clamp(bms::valueAt(chart.bgaOpacity[layer],gPlayhead,1),0.0,1.0)*255);
         if(previousColors[layer]!=signature){gBgaBackplateDirty=true;previousColors[layer]=signature;}
     }
-    const auto switchFrame=gBgaSwitch.frame(chart,gPlayhead,gPressed);
+    const auto switchFrame=output.usesChartBga()?gBgaSwitch.frame(chart,gPlayhead,gPressed):BgaSwitchState::Frame{};
     static std::wstring previousSwitch;
     if(previousSwitch!=switchFrame.id){gBgaBackplateDirty=true;previousSwitch=switchFrame.id;}
 
@@ -5255,6 +5279,45 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             gBgaBackplateDirty = false;
             ++backdropRevision;
             ++backgroundGeneration;
+        }
+    } else if (output.isUniversalBga() || output.isKeyViewer()) {
+        static std::array<bool, bms::maxLanes> previousKeys{};
+        static std::array<long, 8> previousShape{};
+        const std::array<long, 8> shape{width, height, fieldX, layout.totalWidth(), static_cast<long>(chart.mode),
+            bgaDarknessShown(), bgaShownBrightness(), gLaneTransparency};
+        const bool mediaChanged = output.isUniversalBga() && output.visible(bgaShownBrightness()) &&
+            gUniversalBga.update(std::max(0.0, gPlayhead), width, height);
+        const bool keysChanged = output.isKeyViewer() && previousKeys != gPressed;
+        if (gBgaBackplateDirty || mediaChanged || keysChanged || previousShape != shape) {
+            previousShape = shape; previousKeys = gPressed;
+            gDirectBgaFrame.reset(); gDirectBgaOverlay.reset(); gDirectBgaSource.reset(); gDirectBgaVideo = {};
+            auto* pixels = static_cast<uint32_t*>(gBgaBackplatePixels);
+            const size_t count = static_cast<size_t>(width) * height;
+            const RECT canvas{0, 0, width, height};
+            const bool mediaVisible = output.isUniversalBga() && output.visible(bgaShownBrightness());
+            const auto video = mediaVisible ? gUniversalBga.videoFrame(width, height) : nullptr;
+            if (hybrid && video) {
+                gDirectBgaFrame = {video, video->pixels.data()}; gDirectBgaVideo = nv12ViewOf(video);
+            } else {
+                GdiFlush();
+                std::fill_n(pixels, count, 0xff000000u);
+                if (output.isKeyViewer()) {
+                    const RECT area = customViewport ? canvas : practiceBesideLanes(width, height, fieldX, layout.totalWidth());
+                    drawBgaKeyViewer(gBgaBackplateDc, area, layout, gPressed, gSmallFont ? gSmallFont : gFont);
+                    GdiFlush();
+                    for (size_t i = 0; i < count; ++i) pixels[i] |= 0xff000000u;
+                } else if (mediaVisible) {
+                    if (video) std::copy_n(video->cpuPixels(), count, pixels);
+                    else gUniversalBga.drawImage(pixels);
+                    if (!hybrid && bgaDarknessShown() > 0)
+                        BgaRaster::tint(pixels, width, height, canvas, 0xff000000u, static_cast<unsigned>(bgaDarknessShown() * 255 / 100));
+                }
+                if (!hybrid && !customViewport)
+                    BgaRaster::tint(pixels, width, height, {fieldX, 0, fieldX + layout.totalWidth(), height}, 0xff000000u,
+                        static_cast<unsigned>((100 - gLaneTransparency) * 255 / 100));
+            }
+            gBgaBackplateDirty = false;
+            ++backdropRevision; ++backgroundGeneration;
         }
     } else if (output.usesChartBga()) {
     const bool missActive = chart.poorBgaMode!=2 && gPlayhead < gMissBgaUntil;
@@ -5468,7 +5531,7 @@ void drawBgaBackplate(HDC dc, const bms::Chart& chart, const RECT& client,
             }
         }
         const RECT lane{fieldX, 0, fieldX + cpuGearWidth, outputHeight};
-        const int darkness = output.usesChartBga() && output.visible(bgaShownBrightness()) ? bgaDarknessShown() : 0;
+        const int darkness = (output.usesChartBga() || output.isUniversalBga()) && output.visible(bgaShownBrightness()) ? bgaDarknessShown() : 0;
         const auto* gpuSource = gDirectBgaFrame ? gDirectBgaFrame.get() :
             static_cast<const uint32_t*>(gBgaBackplatePixels);
         const bool visibleBga = output.visible(bgaShownBrightness());
@@ -7281,7 +7344,8 @@ bool captureSoluthmSkinData(soluthm::skin::SkinDataProvider& provider) {
                 state.gaugeType=beatorajaGaugeType(shownGaugeMode());
                 state.difficulty=chart.difficulty;
                 state.autoplay=gAutoplay;state.paused=gPaused;state.replay=replaying();
-                state.hasBga=!chart.bga.empty()||!chart.fallbackVideo.empty();state.bgaEnabled=bgaShownBrightness()>0;
+                const auto bgaOutput=playBgaOutput(false);
+                state.hasBga=bgaOutput.hasContent(!chart.bga.empty()||!chart.fallbackVideo.empty());state.bgaEnabled=bgaOutput.visible(bgaShownBrightness());
                 state.longNotes=chart.catalogSummary.hasLongNotes;state.gauge=gGrooveGauge.value();state.border=gGrooveGauge.chartBorder();
                 state.cover=std::max(gLaneCoverPercent,gChartOptions.hidden==L"m-sudden"?gAuthoredCoverPercent:0);
                 state.hidden=gLaneHiddenPercent;

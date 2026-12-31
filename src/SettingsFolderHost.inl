@@ -73,6 +73,8 @@ const std::vector<SettingRow>& settingRows() {
         {1,L"Power Saving FPS",K::Select,ID_SELECT_POWER_FPS},
         {1,L"Custom FPS (1-1500)",K::Range,ID_FPS,1,1500,10,L" FPS"},
         {graphicsSettingsCategory,L"BGA Autoplay Only",K::Select,ID_BGA_AUTO_ONLY},
+        {graphicsSettingsCategory,L"BGA Output Mode",K::Select,ID_BGA_OUTPUT_MODE},
+        {graphicsSettingsCategory,L"Universal BGA File...",K::Open},
         {graphicsSettingsCategory,L"BGA Video Resolution Scale",K::Select,ID_BGA_VIDEO_RESOLUTION},
         {graphicsSettingsCategory,L"BGA Sharpening Strength",K::Select,ID_BGA_SHARPENING},
         {graphicsSettingsCategory,L"BGA Video FPS Limit",K::Select,ID_BGA_VIDEO_FPS},
@@ -100,6 +102,7 @@ const std::vector<SettingRow>& settingRows() {
 
 // The same conditions under which the settings window disables a control.
 bool settingRowEnabled(int command) {
+    if(command==ID_BGA_OUTPUT_MODE)return playToolsAvailable();
     if(command==ID_GPU_LIMIT||command==ID_DIRECT_COMPOSITION)return gCompositionEnabled;
     if(command>=ID_GREEN_NUMBER&&command<=ID_LEGACY_NOTE)return playToolsAvailable();
     if(command==ID_LOW_LATENCY)return gReflexRequested||(gCompositionEnabled&&latency::cachedReflexCapability().supported&&
@@ -113,6 +116,7 @@ std::vector<std::pair<int,std::wstring>> settingRowOptions(const SettingRow& row
     const auto list=[](std::initializer_list<const wchar_t*> labels){
         std::vector<std::pair<int,std::wstring>> out;for(const auto* label:labels)out.emplace_back(int(out.size()),label);return out;};
     switch(row.command) {
+    case ID_BGA_OUTPUT_MODE: return list({L"Default (BGA)",L"Universal BGA",L"Key Viewer"});
     case ID_AUTO_JUDGE_MODE: return list({L"Off",L"Suggest After Song",L"Realtime"});
     case ID_HI_SPEED_FIX: return list({L"Off",L"Start BPM",L"Max BPM",L"Main BPM",L"Min BPM",L"Constant"});
     case ID_TIMING_HINT: return list({L"Below PGREAT",L"Below GREAT",L"Below GOOD",L"None"});

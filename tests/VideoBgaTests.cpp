@@ -1,6 +1,7 @@
 #include "AsyncVideoBga.h"
 #include "BgaVideoLayers.h"
 #include "BgaTimeline.h"
+#include "UniversalBgaOutput.h"
 #include <fstream>
 #include <vfw.h>
 #include <iostream>
@@ -77,6 +78,39 @@ int wmain(int argc, wchar_t** argv) {
         writeVideo(clip);
         const auto offsetClip = root / L"offset.avi";
         writeVideo(offsetClip, 10);
+        {
+            using namespace std::chrono_literals;
+            struct GdiSession { ULONG_PTR token{}; ~GdiSession(){if(token)Gdiplus::GdiplusShutdown(token);} } gdi;
+            Gdiplus::GdiplusStartupInput input;
+            require(Gdiplus::GdiplusStartup(&gdi.token,&input,nullptr)==Gdiplus::Ok,"universal BGA image test GDI startup failed");
+            UniversalBgaOutput universal;
+            const auto until = [](const auto& ready) {
+                const auto deadline=std::chrono::steady_clock::now()+5s;
+                while(std::chrono::steady_clock::now()<deadline){if(ready())return true;std::this_thread::sleep_for(2ms);}
+                return false;
+            };
+            universal.begin(clip,32,32,0,100,0,0);
+            const auto colorIs=[&](uint32_t color){const auto frame=universal.videoFrame(32,32);return frame && frame->cpuPixels()[0]==color;};
+            require(until([&]{return colorIs(0xffff0000u);}),"universal BGA initial video frame missing");
+            universal.update(1.1,32,32);
+            require(until([&]{return colorIs(0xff00ff00u);}),"universal BGA video did not follow the play clock");
+            universal.update(3.1,32,32);
+            require(until([&]{return colorIs(0xffff0000u);}),"universal BGA video did not loop");
+            universal.reset();
+            require(!universal.videoFrame(32,32),"universal BGA retained a frame after reset");
+
+            const auto image=root/L"universal.bmp";
+            BITMAPFILEHEADER header{}; BITMAPINFOHEADER format{};
+            header.bfType=0x4d42; header.bfOffBits=sizeof(header)+sizeof(format); header.bfSize=header.bfOffBits+16;
+            format.biSize=sizeof(format); format.biWidth=2; format.biHeight=2; format.biPlanes=1; format.biBitCount=24; format.biSizeImage=16;
+            const unsigned char redPixels[16]{0,0,255,0,0,255,0,0,0,0,255,0,0,255,0,0};
+            {std::ofstream file(image,std::ios::binary);file.write(reinterpret_cast<const char*>(&header),sizeof(header));file.write(reinterpret_cast<const char*>(&format),sizeof(format));file.write(reinterpret_cast<const char*>(redPixels),sizeof(redPixels));}
+            universal.begin(image,4,4,0,100,0,0);
+            require(until([&]{return universal.initialPrepared();}),"universal BGA image did not prepare asynchronously");
+            std::vector<uint32_t> pixels(16,0xff000000u);
+            require(universal.drawImage(pixels.data())&&std::all_of(pixels.begin(),pixels.end(),[](uint32_t value){return value==0xffff0000u;}),"universal BGA still image output incorrect");
+            universal.reset();
+        }
         {
             const auto mpeg=std::filesystem::path(BMS_VIDEO_FIXTURE_DIR)/L"colors.m1v";
             auto red=[](uint32_t p){return ((p>>16)&255)>200&&((p>>8)&255)<40&&(p&255)<40&&(p>>24)==255;};

@@ -65,7 +65,7 @@ LR2 기본 테마의 패널 1(플레이 옵션)·2(그 밖의 옵션)에 있는 
 | 57 | 1P 하이스피드 | ±0.25 (0.5~10). `plusonly` 0이면 왼쪽 절반 감소·오른쪽 절반 증가, 우클릭은 감소 | 숫자 10(과 2P 11, 같은 배속) = 배속 × 100 |
 | 55 | HS-FIX | HI-SPEED FIX 순환: 끔 → 시작 → 최대 → 주 → 최소 BPM → 일정 (우클릭은 역순) | 칸 = 모드 번호 / 74 `OFF`·`START BPM`·`MAX BPM`·`MAIN BPM`·`MIN BPM`·`CONSTANT` |
 | 46 / 50 | 레인 커버 / HID+SUD | 46: SUDDEN 끄기 ↔ 켜기. 50: OFF → HIDDEN → SUDDEN → HID+SUD(우클릭 역순). 각 커버는 마지막 값, 처음엔 20% | 46: 0 끔·1 켬 / 73 `OFF`·`ON`. 50: 0 끔·1 HIDDEN·2 SUDDEN·3 HID+SUD / 84 같은 이름 |
-| 72 | BGA | OFF → ON → AUTOPLAY ONLY(우클릭 역순). OFF는 밝기 0이고 켜면 마지막 밝기(처음엔 50). AUTOPLAY ONLY는 `[Display] BgaAutoplayOnly`: 오토플레이에서만 BGA를 보이고 일반 플레이와 리플레이 감상에는 숨긴다(LR2의 리플레이 취급은 확인하지 못했다). 설정 화면 "BGA는 오토플레이에서만"과 같은 설정이다 | 칸 0 OFF, 1 ON, 2 AUTOPLAY ONLY / 76 같은 이름 |
+| 72 | BGA | OFF → ON → AUTOPLAY ONLY(우클릭 역순). OFF는 밝기 0이고 켜면 마지막 밝기(처음엔 50). AUTOPLAY ONLY는 `[Display] BgaAutoplayOnly`: 오토플레이에서만 채보·범용 BGA를 보이고 일반 플레이와 리플레이 감상에는 숨긴다(LR2의 리플레이 취급은 확인하지 못했다). 설정 화면 "BGA는 오토플레이에서만"과 같은 설정이다. 키 뷰어를 선택한 경우 기존 BGA 배치에서 입력을 표시한다 | 칸 0 OFF, 1 ON, 2 AUTOPLAY ONLY / 76 같은 이름 |
 | 74 | 판정 타이밍 | 판정 오프셋 ±1ms (−100~100) | 숫자 12 = 오프셋(ms) |
 | 75 | 판정 자동 조정 | 끔 → 제안 → 실시간 순환(우클릭은 역순) | 0 끔, 1 켬 / 80 `OFF`·`SUGGEST`·`REALTIME` |
 | 73 | BGA 크기 | NORMAL ↔ EXTEND. `[LR2Skin] BgaExtend`(기본 0)를 저장하고 플레이 조건 30/31로 전달한다. 크기와 위치는 플레이 스킨이 조건별로 정하며(Soluthm 기본 스킨에는 영향 없음) 다음 플레이부터 적용된다 | 0 NORMAL, 1 EXTEND / 75 같은 이름 |

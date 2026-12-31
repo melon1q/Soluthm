@@ -210,6 +210,7 @@ void finishPlayback() {
     const bool failureEnding = gFailureEndingStarted;
     if (!failureEnding) gAudio.releaseSong();
     gBgaRaster.reset();
+    gUniversalBga.reset();
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     gLr2PlayScene.reset();
 #endif

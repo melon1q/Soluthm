@@ -86,7 +86,7 @@ void pollPreparingPlayback(bool automaticStart=true,bool notifyFailure=true){
 #endif
         j.gpuMs=PlaybackLoadJob::elapsed(begin);j.gpuReady=true;
     }
-    const bool images=gBgaRaster.initialPrepared();
+    const bool images=gBgaRaster.initialPrepared()&&gUniversalBga.initialPrepared();
     if(images&&!j.imageMs)j.imageMs=PlaybackLoadJob::elapsed(j.imageStarted);
     if(j.consumed&&j.gpuReady&&j.painted&&images){
         if(gPlaybackLoad.phase()==bms::PlaybackLoadPhase::PreparingPlay&&gPlaybackLoad.ready()){

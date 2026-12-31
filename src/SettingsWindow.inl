@@ -178,6 +178,14 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (!gRmlSettingsPageActive && IsWindowVisible(window) && gCategoryButtons[gSettingsCategory]) SetFocus(gCategoryButtons[gSettingsCategory]);
         return 0;
     case WM_RML_SETTINGS_ACTION:
+        if(wParam==ID_BGA_MEDIA_PICK||wParam==ID_BGA_MEDIA_CLEAR){
+            hideSettingsPreviewOverlay();
+            const auto status=changeUniversalBgaFile(window,wParam==ID_BGA_MEDIA_CLEAR);
+            SetDlgItemTextW(gSettingsBody,ID_BGA_MEDIA_NAME,gUniversalBgaFile.empty()?L"선택된 파일 없음":gUniversalBgaFile.c_str());
+            syncRmlSettingsState(status);
+            if(!status.empty())setBindingStatus(status);
+            return 0;
+        }
         if(wParam==ID_WINDOW_THEME){
             const bool light=lParam!=0;
             if(!WritePrivateProfileStringW(L"SettingsWindow",L"LightTheme",light?L"1":L"0",gSettingsFile.c_str())){
@@ -417,6 +425,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         performanceChoice(L"절전 모드 FPS 제한",ID_SELECT_POWER_FPS,400,542,SelectFrameClock::powerSavingRates,fpsLabel);
         performanceChoice(L"상단 메뉴바",ID_TOP_MENU_BAR,24,606,std::array{0,1,2},
                           [](int mode) { return std::wstring(mode == 1 ? L"고정" : mode == 2 ? L"숨기기" : L"자동 숨김"); });
+        performanceChoice(L"BGA 출력 유형",ID_BGA_OUTPUT_MODE,24,674,std::array{0,1,2},
+                          [](int mode){return std::wstring(mode==1?L"범용 BGA":mode==2?L"키 뷰어":L"기본값(BGA)");});
+        settingsControl(window,L"STATIC",L"범용 BGA 파일",0,0,24,740,330,24);
+        settingsControl(window,L"STATIC",gUniversalBgaFile.empty()?L"선택된 파일 없음":gUniversalBgaFile.c_str(),SS_PATHELLIPSIS,ID_BGA_MEDIA_NAME,24,767,700,24);
+        settingsControl(window,L"BUTTON",L"이미지 또는 영상 선택...",WS_TABSTOP|BS_PUSHBUTTON,ID_BGA_MEDIA_PICK,24,800,260,35);
+        settingsControl(window,L"BUTTON",L"파일 지정 해제",WS_TABSTOP|BS_PUSHBUTTON,ID_BGA_MEDIA_CLEAR,300,800,180,35);
         gCreatingSettingsCategory = 0;
         heading(L"게임플레이", 24, 96, 710);
         settingsControl(window, L"STATIC", L"BGA 밝기", 0, 0, 24, 194, 250, 24);
@@ -702,6 +716,7 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 #ifdef BMS_ENABLE_SKIN_BINDINGS
 #endif
         if(id==ID_CONTROLLER_SETTINGS){hideSettingsPreviewOverlay();openControllerSettings();return 0;}
+        if((id==ID_BGA_MEDIA_PICK||id==ID_BGA_MEDIA_CLEAR)&&HIWORD(wParam)==BN_CLICKED){PostMessageW(window,WM_RML_SETTINGS_ACTION,id,0);return 0;}
         if (id == ID_SHOW_WELCOME && HIWORD(wParam) == BN_CLICKED) {
             PostMessageW(window, WM_RML_SETTINGS_ACTION, ID_SHOW_WELCOME, 0);
             return 0;

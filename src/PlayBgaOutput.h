@@ -20,17 +20,19 @@ struct PlayBgaOutput {
 
     constexpr bool usesChartBga() const noexcept { return content == BgaAreaContent::ChartBga; }
     constexpr bool isPracticePanel() const noexcept { return content == BgaAreaContent::PracticePanel; }
+    constexpr bool isKeyViewer() const noexcept { return content == BgaAreaContent::KeyViewer; }
+    constexpr bool isUniversalBga() const noexcept { return content == BgaAreaContent::UniversalBga; }
     constexpr bool hasContent(bool chartHasBga) const noexcept { return !usesChartBga() || chartHasBga; }
-    constexpr bool visible(int brightness) const noexcept { return isPracticePanel() || brightness > 0; }
+    constexpr bool visible(int brightness) const noexcept { return isPracticePanel() || isKeyViewer() || brightness > 0; }
 };
 
-constexpr PlayBgaOutput resolvePlayBgaOutput(BgaOutputMode requested, bool practice) noexcept {
+constexpr PlayBgaOutput resolvePlayBgaOutput(BgaOutputMode requested, bool practice, bool universalConfigured = false) noexcept {
     if (practice) return {BgaAreaContent::PracticePanel};
     switch (requested) {
     case BgaOutputMode::UniversalBga:
+        return {universalConfigured ? BgaAreaContent::UniversalBga : BgaAreaContent::ChartBga};
     case BgaOutputMode::KeyViewer:
-        // These content renderers are reserved for future implementations.
-        // Fall back to the chart until the selected renderer is available.
+        return {BgaAreaContent::KeyViewer};
     case BgaOutputMode::ChartBga:
     default:
         return {BgaAreaContent::ChartBga};

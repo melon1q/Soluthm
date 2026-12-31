@@ -161,9 +161,15 @@ flowchart LR
 
 ### BGA
 
-플레이 BGA 영역의 출력 유형은 `src/PlayBgaOutput.h`에서 결정한다. `[Display] BgaOutputMode` 설정값은 0(채보 BGA), 1(범용 BGA), 2(키 뷰어)이며 기본값은 0이다. 현재 채보 BGA 출력만 구현되어 있어 1과 2를 읽어도 채보 BGA로 표시된다. 연습 모드에서는 기존처럼 연습 패널이 우선한다. 설정 UI와 범용 BGA의 파일 지정·재생, 키 뷰어의 표시 기능은 추후 구현할 항목이다.
+그래픽 옵션의 BGA 설정에서 출력 유형을 선택한다. `[Display] BgaOutputMode` 설정값은 0(기본값/BGA), 1(범용 BGA), 2(키 뷰어)이며 기본값은 0이다. 출력 유형과 범용 파일 선택은 선곡 화면에서 변경할 수 있다.
 
-`Main.cpp`의 `drawBgaBackplate`는 실제 출력 유형에 따라 캔버스 내용을 생성하고, 기존 네이티브·beatoraja 영역 배치와 하이브리드 GPU 합성, LR2 스킨의 BGA 텍스처 업데이트를 재사용한다. 새 출력 유형은 콘텐츠 선택, 캔버스 생성 및 변경 시 리비전 갱신을 추가하는 방식으로 연결하며, 채보 BGA 준비 조건은 `playBgaImagesVisible`에서 분리해 관리한다.
+- **범용 BGA**는 `[Display] UniversalBgaFile`에 저장된 사용자 이미지 또는 영상 파일을 같은 BGA 영역에 표시한다. PNG, JPG, BMP, GIF, TIFF 이미지와 기존 BGA 영상 디코더가 지원하는 MP4, AVI, MPEG 등의 파일을 선택할 수 있다(GIF는 정지 이미지). 영상은 플레이 시각에 따라 무음 반복 재생되며, 영상 해상도 배율·샤프닝·FPS 제한과 BGA 밝기·오토플레이 전용 설정이 적용된다. 파일이 미지정되었거나 재생 시작 시 파일이 없으면 채보 BGA를 사용한다.
+- **키 뷰어**는 실제 플레이 레인 순서로 스크래치와 키를 배치하고, 입력·오토플레이·리플레이의 눌림 상태를 강조색으로 표시한다. BGA 밝기 및 오토플레이 전용 설정과 무관하게 표시한다. LR2 스킨의 경우 BGA 배치가 있어야 한다.
+- 연습 모드에서는 연습 패널이 우선한다.
+
+`Main.cpp`의 `drawBgaBackplate`는 `PlayBgaOutput.h`의 출력 유형에 따라 캔버스 내용을 생성하고, 기존 네이티브·beatoraja 영역 배치와 하이브리드 GPU 합성, LR2 스킨의 BGA 텍스처 업데이트를 재사용한다. `UniversalBgaOutput.h`는 기존 비동기 이미지·영상 디코더를 사용하며, `BgaKeyViewer.h`는 레인 입력 상태를 그린다. 채보 BGA 준비 조건은 `playBgaImagesVisible`에서 별도로 관리한다.
+
+2026-12-31 확인 기준은 `468c6f2`와 범용 BGA·키 뷰어 구현 변경이다. Release 빌드, `BmsBgaTests`, `BmsVideoTests`, `BmsSettingsControllerTests`, `BmsHybridViewportTests`를 통과했으며, 실제 플레이 중 외부 스킨의 화면 배치와 설정 창 동작은 실기에서 확인하지 않았다.
 
 이미지와 영상은 공통 타임라인/레이어를 통해 표시된다. 일부 영상 디코딩은 worker에서 동작하지만, 프레임 복사·스케일·레이어 합성 또는 GPU 업로드가 CPU 경로에 남을 수 있다. 백그라운드 디코딩을 사용한다고 해서 모든 BGA 작업이 GPU에서 실행된다는 뜻은 아니다.
 
