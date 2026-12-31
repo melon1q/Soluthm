@@ -456,6 +456,7 @@ std::optional<SkinError> SkinApplication::setHudModes(int judgement,int combo) n
             auto next=std::make_unique<Impl>();next->source=impl_->source;next->package=std::move(package);next->gear=impl_->gear;
             next->judgementOffset=impl_->judgementOffset;next->judgementRainbow=impl_->judgementRainbow;next->anchorX=impl_->anchorX;next->anchorY=impl_->anchorY;next->anchorWidth=impl_->anchorWidth;next->anchorHeight=impl_->anchorHeight;
             next->deferredDc=impl_->deferredDc;next->width=impl_->width;next->height=impl_->height;
+            next->inspectPackage();
             if(impl_->surface)next->resize(next->width,next->height);
             impl_=std::move(next);
         }
