@@ -69,7 +69,7 @@ adaptiveMines=<지뢰>
 
 ## 스킨
 
-LR2, beatoraja, Soluthm 스킨을 고칠 필요가 없다. 스킨의 랜덤 옵션 칸은 RANDOM으로 표시되고, 이름을 쓰는 곳에는 ADAPTIVE RANDOM이 나온다. 플레이 배지와 결과 안내는 스킨 위에 그린다.
+LR2, beatoraja, Soluthm 스킨을 고칠 필요가 없다. 스킨의 랜덤 옵션 칸은 RANDOM으로 표시되고, 이름을 쓰는 곳에는 ADAPTIVE RANDOM이 나온다. 플레이 중에는 오른쪽 하단에 작은 글씨로 "ADAPTIVE RANDOM · 기록되지 않음"을 표시한다. 이 표시와 결과 안내는 스킨 위에 그린다.
 
 ## 알려진 한계
 

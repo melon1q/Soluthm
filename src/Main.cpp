@@ -430,7 +430,7 @@ HWND gHelp{}, gBind{};
 // The loaded practice play is waiting on its setup rows (PracticeSetup.inl); no song is running.
 bool gPracticeStandby{};
 uint64_t gPracticePanelRevision{}; // bumped when the setup rows or their graph change
-HFONT gPracticeHudFont{};
+HFONT gPracticeHudFont{}, gPlayNoteFont{}; // gPlayNoteFont: a small line at the edge of the play screen
 PracticeMode gPractice;
 // Autoplay (Ctrl+Enter, or the LR2 select button 16): every note is pressed for the player and nothing is
 // recorded. Set when a play starts and kept through restarts and onto its result screen.
@@ -4713,16 +4713,34 @@ void drawBenchmarkBadge(HDC dc) {
     std::wstring text = uiText(gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoLanes ? L"LANE AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : gAdaptivePlan ? L"ADAPTIVE RANDOM  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음");
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
-    const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
-    const RECT bounds{18, 14, 18 + 420, 40};
+    // ADAPTIVE RANDOM is played for a whole session, not now and then: its line is small and keeps to the bottom right.
+    const bool adaptive = text == uiText(L"ADAPTIVE RANDOM  ·  기록되지 않음");
+    const auto font = adaptive && gPlayNoteFont ? gPlayNoteFont : gPracticeHudFont ? gPracticeHudFont : gSmallFont;
+    RECT bounds{18, 14, 18 + 420, 40};
+    if (adaptive) {
+        static HFONT measuredFont{};
+        static std::wstring measuredText;
+        static SIZE extent{};
+        if (measuredFont != font || measuredText != text) {
+            const auto old = SelectObject(dc, font);
+            GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &extent);
+            SelectObject(dc, old);
+            measuredFont = font; measuredText = text;
+        }
+        // The cached text is centred in its bounds and 16 pixels wider than the text.
+        const int right = gWindowWidth - 8, bottom = gWindowHeight - 4;
+        bounds = {right - extent.cx - 16, bottom - extent.cy, right, bottom};
+    }
+    const COLORREF color = adaptive ? RGB(176, 168, 120) : RGB(255, 214, 20);
+    const auto body = adaptive ? drawRightTextBody : drawLeftTextBody;
     if (dc == gBackBufferDc && gBackBufferPixels) {
         GdiFlush();
         if (gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
-            text, bounds, font, RGB(255, 214, 20), 1.0, drawLeftTextBody, false,
+            text, bounds, font, color, 1.0, body, false,
             gGpuFrame ? TextRasterCache::GpuDraw(gPlayBpmGuideAssist || gAdaptivePlan ? queueGpuTextOverSkin : queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
     }
     if (gGpuFrame) gCompositionPresenter.invalidateRegionStamps();
-    drawLeftTextBody(dc, text, bounds, font, RGB(255, 214, 20));
+    body(dc, text, bounds, font, color);
 }
 
 void drawPracticeHud(HDC dc,int width) {
@@ -6126,7 +6144,7 @@ LRESULT CALLBACK settingsPreviewTrackbarSubclass(HWND control, UINT message, WPA
 
 // Drawing fonts are authored at FHD sizes and recreated when the window scale changes.
 void createScaledFonts() {
-    for (HFONT* font : {&gPracticeHudFont, &gListSelectedFont, &gListLevelFont, &gListSelectedLevelFont, &gBrowseTitleFont, &gBrowseSongTitleFont,
+    for (HFONT* font : {&gPracticeHudFont, &gPlayNoteFont, &gListSelectedFont, &gListLevelFont, &gListSelectedLevelFont, &gBrowseTitleFont, &gBrowseSongTitleFont,
         &gBrowseSongInfoFont, &gBrowseRankFont, &gBrowseLevelFont, &gBrowseMetadataFont, &gHudBoldFont, &gGaugeModeFont, &gComboFont, &gJudgementFont,
         &gResultRankFont, &gResultScoreFont, &gResultTitleFont, &gResultDetailsFont, &gPlayFont, &gPlaySmallFont, &gResultNextFont, &gListFont}) if (*font) { DeleteObject(*font); *font = nullptr; }
     gListFont = CreateFontW(-ui(25), 0, 0, 0, FW_MEDIUM, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
@@ -6135,6 +6153,7 @@ void createScaledFonts() {
     gPlayFont = CreateFontW(-ui(20), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     gResultNextFont = CreateFontW(-ui(22), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     gPlaySmallFont = CreateFontW(-ui(15), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    gPlayNoteFont = CreateFontW(-std::max(10, ui(12)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     gPracticeHudFont = CreateFontW(-ui(18), 0, 0, 0, FW_LIGHT, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     gListSelectedFont = CreateFontW(-ui(28), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
     gListLevelFont = CreateFontW(-ui(25), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");

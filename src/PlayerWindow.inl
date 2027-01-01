@@ -1026,6 +1026,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         if (gFont) DeleteObject(gFont);
         if (gSmallFont) DeleteObject(gSmallFont);
         if (gPracticeHudFont) DeleteObject(gPracticeHudFont);
+        if (gPlayNoteFont) DeleteObject(gPlayNoteFont);
         if (gListFont) DeleteObject(gListFont);
         if (gListSelectedFont) DeleteObject(gListSelectedFont);
         if (gListLevelFont) DeleteObject(gListLevelFont);
