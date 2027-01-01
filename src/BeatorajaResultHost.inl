@@ -74,7 +74,7 @@ bool beatorajaResultInput(HWND window,UINT message,WPARAM wParam,LPARAM lParam) 
 void saveResultReplay(int slot) {
     if(gActiveChartIndex<0||gActiveChartIndex>=static_cast<int>(gCharts.size()))return;
     auto& store=replayStore();
-    const auto data=gManualAvailable?store.load(chartRecordId(gCharts[static_cast<std::size_t>(gActiveChartIndex)]).key,bms::ReplaySlot::Last):std::nullopt;
+    const auto data=gAdaptiveReplay?gAdaptiveReplay:gManualAvailable?store.load(chartRecordId(gCharts[static_cast<std::size_t>(gActiveChartIndex)]).key,bms::ReplaySlot::Last):std::nullopt;
     const bool saved=data&&store.saveManual(*data,slot);
     if(saved)gResultReplaySaved[static_cast<std::size_t>(slot-1)]=true;
     setStatus(saved?L"리플레이 저장 완료":L"저장할 리플레이가 없습니다");

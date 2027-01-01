@@ -33,10 +33,10 @@ int main() {
         require(controller.set(1291,60).applied&&controller.set(1291,120).applied&&controller.snapshot().at(1291)==120,"select FPS failed");
         require(!controller.set(1291,144).applied&&!controller.set(1291,-1).applied,"select FPS other than monitor/60/120 accepted");
         require(controller.set(1291,0).applied&&controller.set(1291,120).applied,"monitor-rate select FPS failed");
-        for(int option=0;option<=10;++option)require(controller.set(1295,option).applied&&controller.snapshot().at(1295)==option,"lane option failed");
-        require(!controller.set(1295,-1).applied&&!controller.set(1295,11).applied,"invalid lane option accepted");
-        for(int option=0;option<=10;++option)require(controller.set(1297,option).applied&&controller.snapshot().at(1297)==option,"2P lane option failed");
-        require(!controller.set(1297,-1).applied&&!controller.set(1297,11).applied,"invalid 2P lane option accepted");
+        for(int option=0;option<=11;++option)require(controller.set(1295,option).applied&&controller.snapshot().at(1295)==option,"lane option failed");
+        require(!controller.set(1295,-1).applied&&!controller.set(1295,12).applied,"invalid lane option accepted");
+        for(int option=0;option<=11;++option)require(controller.set(1297,option).applied&&controller.snapshot().at(1297)==option,"2P lane option failed");
+        require(!controller.set(1297,-1).applied&&!controller.set(1297,12).applied,"invalid 2P lane option accepted");
         require(controller.set(1296,0).applied&&controller.snapshot().at(1296)==0&&controller.set(1296,1).applied&&controller.snapshot().at(1296)==1,"start wait toggle failed");
         require(!controller.set(1296,-1).applied&&!controller.set(1296,2).applied,"invalid start wait accepted");
         for (int id : {1316, 1317}) {
@@ -62,6 +62,10 @@ int main() {
         require(!controller.set(1347,-1).applied&&!controller.set(1347,4).applied,"invalid BGA output mode accepted");
         require(controller.set(1351,1).applied&&controller.snapshot().at(1351)==1&&controller.set(1351,0).applied&&
             controller.snapshot().at(1351)==0&&!controller.set(1351,2).applied,"key count retention option failed");
+        for(int mode=0;mode<=2;++mode)require(controller.set(1352,mode).applied&&controller.snapshot().at(1352)==mode,"adaptive mode failed");
+        require(!controller.set(1352,-1).applied&&!controller.set(1352,3).applied,"invalid adaptive mode accepted");
+        require(controller.set(1353,55).value==55&&controller.snapshot().at(1353)==55&&controller.set(1353,-1).value==0&&controller.set(1353,101).value==100,"adaptive strength left 0 to 100");
+        for(int id=1354;id<=1360;++id)require(controller.set(id,1).applied&&controller.snapshot().at(id)==1&&controller.set(id,0).applied&&!controller.set(id,2).applied,"adaptive factor failed");
         std::cout << "Settings controller: units, validation, summary mapping, failures, persistence and deferred commands passed.\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

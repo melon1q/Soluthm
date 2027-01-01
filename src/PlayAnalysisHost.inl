@@ -36,6 +36,7 @@ bms::Chart chartOfReplay(const std::filesystem::path& path, const bms::ReplayDat
     if (!bms::validTrainer(trainer)) throw std::runtime_error("bad trainer pattern");
     const auto lanes = trainer.empty() ? bms::laneOptionFromInt(replay.laneOption) : bms::LaneOption::Random;
     const bool correctSRandom = replay.sRandomCorrection == 1;
+    if (replay.adaptive && !bms::applyLaneArrangement(chart, replay.adaptive->lanes)) throw std::runtime_error("bad adaptive lanes");
     bms::applyLaneOption(chart, lanes, replay.laneSeed, 0, trainer, correctSRandom);
     bms::applyLaneOption(chart, bms::laneOptionFromInt(replay.laneOption2P), replay.laneSeed, 1, {}, correctSRandom);
     return chart;
@@ -1071,4 +1072,9 @@ void openPlayAnalysisWindow() {
         auto out = std::make_unique<std::vector<bms::history::Play>>(store.recentPlays(PlayAnalysisWindow::playLimit));
         if (PostMessageW(target, WM_PLAY_ANALYSIS_LIST, request, reinterpret_cast<LPARAM>(out.get()))) out.release();
     });
+}
+// From the settings of ADAPTIVE RANDOM: the skill profile is what works the plays out.
+void openSkillProfileWindow() {
+    openPlayAnalysisWindow();
+    if (gChartWindow) openPlayAnalysisChoice(gChartWindow, 1);
 }

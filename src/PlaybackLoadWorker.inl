@@ -20,10 +20,11 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
     const int extraNote=replay?(replay->assists>>3)&3:gCourse.running()?0:gExtraNoteDepth;
     const auto extraLong=static_cast<bms::ExtraLongNote>(replay?std::min((replay->assists>>5)&7,bms::extraLongNoteCount-1):gCourse.running()?0:gExtraLongNote);
     const bool trainer=replay?replay->trainer!=0:!gTrainer.empty()&&!gCourse.running()&&!gPractice.enabled;
+    const auto adaptive=adaptiveRequest();
     // LR2 can suppress BGA in its play skin. The UI will know after the scene is loaded.
     const bool prepareVideo=playBgaImagesVisible()&&!waitingForLr2Play();
     const auto cache=gNormalizePlay?gSettingsFile.parent_path():std::filesystem::path{};
-    gLoadWorker=std::thread([cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,scalePercent,sharpening,fpsLimit,branches=std::move(branches),loader=gAudio.makeSongLoader()]() mutable {
+    gLoadWorker=std::thread([adaptive,cache,trainer,noMine,legacy,expand,extraNote,extraLong,lnChoice,path,width,height,generation,replay,retry,pitch,dp,prepareVideo,scalePercent,sharpening,fpsLimit,branches=std::move(branches),loader=gAudio.makeSongLoader()]() mutable {
         const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         const auto partial=[](std::wstring_view reason){gPlaybackJob.partial+=(gPlaybackJob.partial.empty()?L"":L" · ")+std::wstring(reason);};
         try {
@@ -58,6 +59,8 @@ void beginPlaybackLoadWorker(const std::filesystem::path& path,int width,int hei
             else if(!gLoadCancelled){
                 // Before publishing: the layout, the skin and the sounds all follow the arranged chart.
                 bms::applyDpOption(parsed,dp);
+                // The list only: the window thread applies it with the other side's lane option.
+                if(adaptive)gPlaybackJob.adaptive=makeAdaptivePlan(parsed,*adaptive,&gLoadCancelled);
                 const auto chart=std::make_shared<const bms::Chart>(std::move(parsed));gPlaybackJob.publish(chart);
                 PostMessageW(gWindow,WM_PLAY_CHART_READY,generation,0);
                 begin=PlaybackLoadJob::Clock::now();

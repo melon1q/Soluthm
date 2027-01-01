@@ -12,6 +12,8 @@
 //  - RANDOM-EX is RANDOM with the scratch lane in the pool, so a whole key lane can become the scratch lane.
 //  - S-RANDOM-EX is S-RANDOM with the scratch lane in the pool that also rests a lane: one used within the
 //    last 40 ms is taken only when no other is free, the longest rested first.
+//  - ADAPTIVE RANDOM is worked out from the player's own plays before the song starts (AdaptiveRandom.h) and kept as
+//    a list of lanes (LaneArrangement.h). applyLaneOption itself does nothing for it.
 // The 1P option moves the 1P side; the 2P option (LR2 button 43) moves the second side of a 10K/14K chart.
 // The scratch moves only with ALL-SCR, RANDOM-EX and S-RANDOM-EX. A single-play chart has no 2P side, so the
 // 2P option does nothing.
@@ -24,7 +26,7 @@
 #include <vector>
 
 namespace bms {
-enum class LaneOption : int { Off, Mirror, Random, SRandom, HRandom, AllScr, RRandom, Spiral, Cross, RandomEx, SRandomEx, Count };
+enum class LaneOption : int { Off, Mirror, Random, SRandom, HRandom, AllScr, RRandom, Spiral, Cross, RandomEx, SRandomEx, Adaptive, Count };
 inline constexpr int laneOptionCount = static_cast<int>(LaneOption::Count);
 
 inline LaneOption laneOptionFromInt(int value) noexcept {
@@ -42,6 +44,7 @@ inline const wchar_t* laneOptionName(LaneOption option) noexcept {
     case LaneOption::Cross: return L"CROSS";
     case LaneOption::RandomEx: return L"RANDOM-EX";
     case LaneOption::SRandomEx: return L"S-RANDOM-EX";
+    case LaneOption::Adaptive: return L"ADAPTIVE RANDOM";
     default: return L"OFF";
     }
 }
@@ -53,11 +56,11 @@ inline LaneOption laneOptionFromName(const std::wstring& name) noexcept {
 }
 
 // The cell of a beatoraja skin's random button (42/43). Its order is OFF, MIRROR, RANDOM, R-RANDOM, S-RANDOM,
-// SPIRAL, H-RANDOM, ALL-SCR, RANDOM-EX, S-RANDOM-EX; it has none for CROSS, which shows as RANDOM.
+// SPIRAL, H-RANDOM, ALL-SCR, RANDOM-EX, S-RANDOM-EX; it has none for CROSS and ADAPTIVE RANDOM, which show as RANDOM.
 inline int beatorajaLaneOptionCell(LaneOption option) noexcept {
     switch (option) {
     case LaneOption::Mirror: return 1;
-    case LaneOption::Random: case LaneOption::Cross: return 2;
+    case LaneOption::Random: case LaneOption::Cross: case LaneOption::Adaptive: return 2;
     case LaneOption::RRandom: return 3;
     case LaneOption::SRandom: return 4;
     case LaneOption::Spiral: return 5;
@@ -139,7 +142,7 @@ inline std::array<int, 10> laneArrangement(const Chart& chart, int side, LaneOpt
 // The 2P side draws from its own random stream, so the same seed gives the two sides different results.
 inline std::vector<int> applyLaneOption(Chart& chart, LaneOption option, uint64_t seed, int side = 0, const std::wstring& arrangement = {}, bool correctSRandom = true) {
     const auto keys = laneOptionKeys(chart, side);
-    if (option == LaneOption::Off || keys.size() < 2) return {};
+    if (option == LaneOption::Off || option == LaneOption::Adaptive || keys.size() < 2) return {};
     // The lanes notes may land on: the keys, plus the scratch for ALL-SCR and the two EX options.
     std::vector<int> pool = keys;
     if (option == LaneOption::AllScr || option == LaneOption::RandomEx || option == LaneOption::SRandomEx) {

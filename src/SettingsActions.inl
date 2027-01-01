@@ -54,6 +54,11 @@ int readSettingValue(int id) {
     case ID_LANE_OPTION: return int(gLaneOption);
     case ID_LANE_OPTION_2P: return int(gLaneOption2P);
     case ID_DP_OPTION: return int(gDpOption);
+    case ID_ADAPTIVE_FACTOR: case ID_ADAPTIVE_FACTOR+1: case ID_ADAPTIVE_FACTOR+2: case ID_ADAPTIVE_FACTOR+3:
+    case ID_ADAPTIVE_FACTOR+4: case ID_ADAPTIVE_FACTOR+5: case ID_ADAPTIVE_FACTOR+6:
+        return gAdaptiveSettings.uses(static_cast<bms::adaptive::Factor>(id - ID_ADAPTIVE_FACTOR));
+    case ID_ADAPTIVE_MODE: return int(gAdaptiveSettings.mode);
+    case ID_ADAPTIVE_STRENGTH: return gAdaptiveSettings.strength;
     case ID_GAUGE_AUTO_SHIFT: return gGaugeAutoShift;
     case ID_GAUGE_SHIFT_BOTTOM: return gGaugeShiftBottom;
     case ID_SELECT_FPS: return gSelectFrameClock.setting();
@@ -158,13 +163,23 @@ bool applySettingValue(int id, int value, std::wstring& error) {
         lanes = value ? lanes | bit : lanes & ~bit;
         return true;
     }
+    if (id >= ID_ADAPTIVE_FACTOR && id < ID_ADAPTIVE_ANALYZE) {
+        const int bit = 1 << (id - ID_ADAPTIVE_FACTOR);
+        gAdaptiveSettings.factors = value ? gAdaptiveSettings.factors | bit : gAdaptiveSettings.factors & ~bit;
+        return true;
+    }
     switch (id) {
     case ID_FPS: gTargetFps = value; gFramePacer.reset(value); break;
     case ID_SPEED: gNoteSpeed = value / 4.0; break;
     case ID_HI_SPEED_FIX: gHiSpeedFix = static_cast<bms::HiSpeedFix>(value); break;
-    case ID_LANE_OPTION: gLaneOption = bms::laneOptionFromInt(value); break; // takes effect from the next play
-    case ID_LANE_OPTION_2P: gLaneOption2P = bms::laneOptionFromInt(value); break;
+    case ID_LANE_OPTION: case ID_LANE_OPTION_2P: // takes effect from the next play
+        (id == ID_LANE_OPTION ? gLaneOption : gLaneOption2P) = bms::laneOptionFromInt(value);
+        // A skin's button shows it as RANDOM, which is recorded.
+        if (bms::laneOptionFromInt(value) == bms::LaneOption::Adaptive) setStatus(L"ADAPTIVE RANDOM" + uiText(L" (기록되지 않음)"));
+        break;
     case ID_DP_OPTION: gDpOption = bms::dpOptionFromInt(value); break;
+    case ID_ADAPTIVE_MODE: gAdaptiveSettings.mode = bms::adaptive::modeFromInt(value); break; // these too
+    case ID_ADAPTIVE_STRENGTH: gAdaptiveSettings.strength = value; break;
     case ID_GAUGE_AUTO_SHIFT: gGaugeAutoShift = value; break; // takes effect from the next play
     case ID_GAUGE_SHIFT_BOTTOM: gGaugeShiftBottom = value; break;
     case ID_SELECT_FPS: gSelectFrameClock.setFps(value); gSelectMonitorCheck = {}; break;

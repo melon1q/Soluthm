@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "BmsParser.h"
 #include "AudioEngine.h"
+#include "AdaptiveRandom.h"
 #include <atomic>
 #include <mutex>
 #include <memory>
@@ -19,6 +20,7 @@ struct PlaybackLoadJob {
     using Clock=std::chrono::steady_clock;
     std::mutex mutex;
     std::shared_ptr<const bms::Chart> chart;
+    std::shared_ptr<const bms::adaptive::Plan> adaptive; // written before the chart is published, and read after
     std::unique_ptr<AudioEngine> preparedAudio;
     std::atomic_bool done{false};
     std::atomic_int mediaStage{0}; // worker publishes only the step, never its mutable buffers
@@ -39,7 +41,7 @@ struct PlaybackLoadJob {
     bool active{},applied{},consumed{},gpuReady{},painted{},reported{},serial{},videoDeferred{};
     void begin(const std::filesystem::path& file){
         // Previous worker must already be joined before reuse.
-        std::lock_guard lock(mutex);chart.reset();preparedAudio.reset();mediaStage=0;done=false;++generation;if(!generation)++generation;
+        std::lock_guard lock(mutex);chart.reset();adaptive.reset();preparedAudio.reset();mediaStage=0;done=false;++generation;if(!generation)++generation;
         path=file;error.clear();partial.clear();parseMs=audioMs=rateMs=videoMs=imageMs=gpuMs=0;
         preparing=ready=playing=imageStarted=lastFrame={};selected=Clock::now();frameCount=frameTotal=0;peakWorkingSet=peakPrivate=pcmBytes=0;
         nextReadyBeepMs = 0;

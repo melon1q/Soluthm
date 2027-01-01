@@ -33,7 +33,7 @@ public:
         if(id==1058)return value>=0&&value<=2;
         if(id==1290)return value>=0&&value<=5;          // HI-SPEED FIX: off, start, max, main, min, constant.
         if(id==1291)return value==0||value==60||value==120; // Select screen FPS; 0 follows the monitor.
-        if(id==1295||id==1297)return value>=0&&value<=10; // 1P / 2P lane option: off, mirror, random, S-random, H-random, ALL-SCR, R-random, spiral, cross, random-EX, S-random-EX.
+        if(id==1295||id==1297)return value>=0&&value<=11; // 1P / 2P lane option: off, mirror, random, S-random, H-random, ALL-SCR, R-random, spiral, cross, random-EX, S-random-EX, adaptive random.
         if(id==1097)return value==0||value==1;
         if(id==1296||id==1298||id==1300||id==1301)return value==0||value==1;          // 3 second wait before the song.
         if(id>=1302&&id<=1304)return value==0||value==1;                              // BPM guide, hidden / processed notes.
@@ -44,6 +44,9 @@ public:
         if(id==1310)return normalizeBgaVideoFps(value)==value;
         if(id==1347)return value>=0&&value<=3;
         if(id==1351)return value==0||value==1;
+        if(id==1352)return value>=0&&value<=2;          // ADAPTIVE RANDOM: performance, balanced, training.
+        if(id==1353){value=std::clamp(value,0,100);return true;} // Its strength, and what it works on.
+        if(id>=1354&&id<=1360)return value==0||value==1;
         if(id==1311||(id>=1315&&id<=1317))return value==0||value==1;
         if(id==1318)return controller::validPollingRate(value);
         if(id==1320){value=std::clamp(value,0,2000);return true;}                      // Green number; 0 is CLASSIC.
@@ -99,8 +102,8 @@ public:
     void clearPending() { pending_.clear(); }
     std::map<int, int> snapshot() const {
         std::map<int, int> values;
-        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1067,1068,1096,1097,1098,1099,1290,1291,1295,1296,1297,1298,1300,1301,1302,1303,1304,1305,1306,1307,1308,1309,1310,1311,1312,1313,1314,1315,1316,1317,1318,1320,1321,1322,1323,1324,1325,1347,1351,1270,1271,1272,1273,1274,1275,1276}) values[id] = read_(id);
-        for (const auto& range : {std::pair{1030,1033}, std::pair{1100,1107}, std::pair{1200,1206}, std::pair{1330,1346}})
+        for (int id : {1012,1013,1018,1020,1021,1022,1023,1024,1025,1026,1027,1029,1034,1035,1037,1038,1039,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053,1054,1055,1056,1057,1058,1059,1067,1068,1096,1097,1098,1099,1290,1291,1295,1296,1297,1298,1300,1301,1302,1303,1304,1305,1306,1307,1308,1309,1310,1311,1312,1313,1314,1315,1316,1317,1318,1320,1321,1322,1323,1324,1325,1347,1351,1352,1353,1270,1271,1272,1273,1274,1275,1276}) values[id] = read_(id);
+        for (const auto& range : {std::pair{1030,1033}, std::pair{1100,1107}, std::pair{1200,1206}, std::pair{1330,1346}, std::pair{1354,1360}})
             for (int id = range.first; id <= range.second; ++id) values[id] = read_(id);
         return values;
     }

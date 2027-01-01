@@ -60,6 +60,24 @@ void format() {
     require(!bms::parseReplay(replaced(text, "exScore=321", "exScore=many")), "unreadable number accepted");
 }
 
+void adaptive() {
+    auto data = sample();
+    const auto plain = bms::serializeReplay(data);
+    require(plain.find("adaptive") == std::string::npos, "a replay without the option names it");
+    require(!bms::parseReplay(plain)->adaptive, "an older replay got adaptive lanes");
+    data.laneOption = static_cast<int>(bms::LaneOption::Adaptive);
+    data.adaptive = bms::AdaptiveLanes{1, 2, 70, {"BCDZ", "", "H"}};
+    const auto text = bms::serializeReplay(data);
+    const auto read = bms::parseReplay(text);
+    require(read && *read == data, "adaptive lanes do not read back exactly");
+    require(!bms::parseReplay(replaced(text, "adaptiveNotes=BCDZ", "adaptiveNotes=BC~Z")), "a lane that is none was accepted");
+    require(!bms::parseReplay(replaced(text, "adaptiveMines=H\n", "")), "adaptive lanes without the mines were accepted");
+    require(!bms::parseReplay(replaced(text, "adaptive=1 2 70", "adaptive=1 2")), "an incomplete adaptive line was accepted");
+    data.adaptive->lanes.notes.assign(200'000, 'C');
+    const auto large = bms::parseReplay(bms::serializeReplay(data));
+    require(large && *large == data, "the lanes of a large chart do not read back");
+}
+
 void recorder() {
     bms::ReplayRecorder recorder;
     recorder.add({bms::ReplayAction::Press, 1, 1, 1});
@@ -221,6 +239,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         const std::filesystem::path folder = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::temp_directory_path() / L"BmsReplayTests";
         format();
+        adaptive();
         recorder();
         cursor();
         fingerprint();

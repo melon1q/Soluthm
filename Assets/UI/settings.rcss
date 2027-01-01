@@ -45,6 +45,7 @@ button:disabled, .seg button.disabled, select:disabled, input:disabled { opacity
 .hint, .description { font-size: 13px; line-height: 1.5; word-break: break-word; color: #b6b6b6; margin: 6px 0 2px; }
 #lane-judge-values { white-space: pre-line; padding: 0 8px; }
 .row .hint { margin: 0; flex-grow: 1; min-width: 0; }
+#adaptive-profile { white-space: pre-line; }
 .help-toggle { text-align: left; white-space: normal; padding: 2px 4px; border-color: transparent; background-color: transparent; }
 .row > .help-toggle { font-size: 15px; padding-left: 0; }
 .help-marker { color: #b6b6b6; font-size: 13px; }

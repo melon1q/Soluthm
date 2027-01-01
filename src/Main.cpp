@@ -140,6 +140,7 @@ bms::ui::SongFolderNavigation gSongFolders;
 #include "PatternAnalysis.h"
 #include "PatternCache.h"
 #include "SkillProfile.h"
+#include "AdaptiveRandom.h"
 #include "TimingOffsets.h"
 #include "TimingCalibration.h"
 #include "UserBackground.h"
@@ -374,6 +375,8 @@ constexpr int autoLaneKeys1P=9,autoLaneKeys2P=7;
 constexpr int ID_HIDE_AUTO_LANES=1346;
 constexpr int ID_BGA_OUTPUT_MODE=1347, ID_BGA_MEDIA_PICK=1348, ID_BGA_MEDIA_CLEAR=1349, ID_BGA_MEDIA_NAME=1350;
 constexpr int ID_BGA_KEY_COUNT_RETAIN=1351;
+constexpr int ID_ADAPTIVE_MODE=1352, ID_ADAPTIVE_STRENGTH=1353, ID_ADAPTIVE_FACTOR=1354; // one on/off setting for each bms::adaptive::Factor
+constexpr int ID_ADAPTIVE_ANALYZE=ID_ADAPTIVE_FACTOR+static_cast<int>(bms::adaptive::factorCount);
 constexpr int ID_ACCURACY_LIMIT=1049,ID_SUMMARY_ACCURACY_LIMIT=1266;
 constexpr int ID_RESOLUTION = 1048;
 constexpr int JUDGE_OFFSET_MIN = -4096;
@@ -888,8 +891,14 @@ bms::input::LogicalInput gControls;
 bool gStartAwaitsFocus{};
 std::int64_t gStartNotBefore{}; // controlNow() time before which a prepared song does not start
 // What "retry with the same arrangement" carries into the next load.
-struct PlayRetry { std::uint64_t controlSeed{}, optionSeed{}, laneSeed{}; int laneOption{}, laneOption2P{}, dpOption{}; };
+struct PlayRetry { std::uint64_t controlSeed{}, optionSeed{}, laneSeed{}; int laneOption{}, laneOption2P{}, dpOption{};
+    std::shared_ptr<const bms::adaptive::Plan> adaptive; };
 std::optional<PlayRetry> gPendingRetry, gRetry;
+// ADAPTIVE RANDOM (AdaptiveHost.inl): the settings, the lanes of the play on screen (null for a play without the
+// option), and its replay, held until the player keeps it from the result screen.
+bms::adaptive::Settings gAdaptiveSettings;
+std::shared_ptr<const bms::adaptive::Plan> gAdaptivePlan;
+std::optional<bms::ReplayData> gAdaptiveReplay;
 std::int64_t controlNow();
 bool playStartAllowed();
 void releaseControls();
@@ -1190,7 +1199,7 @@ int gActiveChartIndex = -1;
 double gPlayhead = 0;
 // Practice, benchmark, gauge diagnostics and autoplay share one rule for what is not a record.
 bms::PlayRecordExclusions playRecordExclusions() {
-    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption) || gGhost != nullptr || gIrBattleEx.has_value(), gPlayPitch.speed() != 1.0};
+    return {gPractice.enabled, gNoInputBenchmark, gGaugeCompatibilityTest, gAutoplay, replaying(), gCourse.active(), gPlayAutoScratch || gPlayBpmGuideAssist || gPlayExtraAssist || bms::dpOptionBattle(gPlayDpOption) || gGhost != nullptr || gIrBattleEx.has_value(), gPlayPitch.speed() != 1.0, gAdaptivePlan != nullptr};
 }
 bool playSavesRecord() { return bms::playSavesRecord(playRecordExclusions()); }
 // True when the game, not the player, presses this lane: every lane under autoplay, the scratch lanes under auto scratch
@@ -1226,7 +1235,8 @@ void resetLaneJudge();
 // A play or restart begins: record it if it will be saved, or rewind the replay being watched.
 void resetReplaySession() {
     gManualAvailable=false;
-    gReplayRecorder.reset(playSavesRecord());
+    gAdaptiveReplay.reset();
+    gReplayRecorder.reset(playSavesRecord() || bms::playKeepsAdaptiveReplay(playRecordExclusions()));
     gReplayLights={};
     gReplayCursor.reset(gReplay);
     gReplayClock.reset();
@@ -1940,6 +1950,9 @@ void loadDisplaySettings() {
     gLaneOption = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption", 0, gSettingsFile.c_str())));
     gLaneOption2P = bms::laneOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"LaneOption2P", 0, gSettingsFile.c_str())));
     gDpOption = bms::dpOptionFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"DpOption", 0, gSettingsFile.c_str())));
+    gAdaptiveSettings.mode = bms::adaptive::modeFromInt(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"AdaptiveMode", 0, gSettingsFile.c_str())));
+    gAdaptiveSettings.strength = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"AdaptiveStrength", 70, gSettingsFile.c_str())), 0, 100);
+    gAdaptiveSettings.factors = static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"AdaptiveFactors", bms::adaptive::allFactors, gSettingsFile.c_str())) & bms::adaptive::allFactors;
     gGaugeAutoShift = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"GaugeAutoShift", 0, gSettingsFile.c_str())), 0, gaugeAutoShiftCount - 1);
     gGaugeShiftBottom = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Gameplay", L"BottomShiftableGauge", 0, gSettingsFile.c_str())), 0, gaugeShiftBottomCount - 1);
     gIntroEnabled=GetPrivateProfileIntW(L"Gameplay",L"SongIntro",1,gSettingsFile.c_str())!=0;
@@ -2075,6 +2088,9 @@ void saveDisplaySettings() {
     profile.write(L"Gameplay", L"LaneOption", std::to_wstring(static_cast<int>(gLaneOption)).c_str());
     profile.write(L"Gameplay", L"LaneOption2P", std::to_wstring(static_cast<int>(gLaneOption2P)).c_str());
     profile.write(L"Gameplay", L"DpOption", std::to_wstring(static_cast<int>(gDpOption)).c_str());
+    profile.write(L"Gameplay", L"AdaptiveMode", std::to_wstring(static_cast<int>(gAdaptiveSettings.mode)).c_str());
+    profile.write(L"Gameplay", L"AdaptiveStrength", std::to_wstring(gAdaptiveSettings.strength).c_str());
+    profile.write(L"Gameplay", L"AdaptiveFactors", std::to_wstring(gAdaptiveSettings.factors).c_str());
     profile.write(L"Gameplay", L"GaugeAutoShift", std::to_wstring(gGaugeAutoShift).c_str());
     profile.write(L"Gameplay", L"BottomShiftableGauge", std::to_wstring(gGaugeShiftBottom).c_str());
     profile.write(L"Display",L"SeparatorOpacity",std::to_wstring(gSeparatorOpacity).c_str());
@@ -2756,9 +2772,9 @@ void savePlayRecord(const std::filesystem::path& chartPath, bool cleared, unsign
     savePlayRecord(chart, cleared, maxCombo, accuracyScore, spec, rank);
 }
 
-// Keeps the play that just ended as the chart's latest replay, and in each other slot it now leads.
-std::optional<bms::ReplayData> saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
-    if (!gReplayRecorder.active() || !playSavesRecord()) return std::nullopt;
+// The replay of the play that just ended. Takes the recorded steps, so it answers once.
+std::optional<bms::ReplayData> replayOfPlay(const bms::Chart& chart, bool cleared) {
+    if (!gReplayRecorder.active()) return std::nullopt;
     bms::ReplayData data;
     data.chartKey = chartRecordId(chart).key;
     data.layout = gPlayLayout;
@@ -2784,9 +2800,17 @@ std::optional<bms::ReplayData> saveReplayOfPlay(const bms::Chart& chart, bool cl
     data.savedAt = static_cast<long long>(std::time(nullptr));
     data.emptyPoor = true;
     data.lr2Judgement = playUsesLr2Judgement();
+    if (gAdaptivePlan) data.adaptive = bms::AdaptiveLanes{bms::adaptive::algorithmVersion, static_cast<int>(gAdaptivePlan->settings.mode),
+        gAdaptivePlan->settings.strength, gAdaptivePlan->result.lanes};
     data.events = gReplayRecorder.events();
     gReplayRecorder.reset(false);
-    gManualAvailable=replayStore().saveFinished(data,&gResultReplaySaved);
+    return data;
+}
+// Keeps the play that just ended as the chart's latest replay, and in each other slot it now leads.
+std::optional<bms::ReplayData> saveReplayOfPlay(const bms::Chart& chart, bool cleared) {
+    auto data = playSavesRecord() ? replayOfPlay(chart, cleared) : std::nullopt;
+    if (!data) return std::nullopt;
+    gManualAvailable=replayStore().saveFinished(*data,&gResultReplaySaved);
     if (!gManualAvailable) OutputDebugStringW(L"Soluthm: could not save the replay\n");
     return data;
 }
@@ -3968,6 +3992,8 @@ void showBrowseView() {
     gIrBattleRequested=false;
     gGhost.reset();
     gGhostTimeline.clear();
+    gAdaptivePlan.reset();
+    gAdaptiveReplay.reset();
     gResultRetryKey = 0;
     if (gWindow) KillTimer(gWindow, ID_RESULT_LEAVE);
     gShowingResult = false;
@@ -4200,6 +4226,7 @@ void beginSelectedChart(bool practice, bool autoplay, std::shared_ptr<const bms:
     InvalidateRect(gWindow,nullptr,FALSE);UpdateWindow(gWindow);
 }
 
+#include "AdaptiveHost.inl"
 #include "PlaybackLoadWorker.inl"
 
 #ifdef BMS_ENABLE_SKIN_BINDINGS
@@ -4546,6 +4573,7 @@ std::array<std::wstring,resourceLineCount> resourceUsageLines(const SystemResour
 }
 
 void drawPlayMessage(HDC dc,const std::wstring& line,int y,COLORREF color);
+void drawAdaptiveResultNotice(HDC dc);
 void drawIrBattle(HDC dc) {
     if(!gIrBattleEx||(!gPlaying&&!gShowingResult)||!gBackBufferPixels)return;
     const int notes=std::max(1,gResultScore.noteCount());
@@ -4586,6 +4614,7 @@ void drawPlaybackProgress(HDC dc){
 
 void drawResourceUsageOverlay(HDC dc) {
     drawIrBattle(dc);
+    drawAdaptiveResultNotice(dc);
     if(gPlaying&&gPaused&&gReopenOutput)
         drawPlayMessage(dc,uiText(gRecoverShared?L"ASIO 오류 · 아무 키로 공유 모드 재개":L"출력 장치 변경 · 연결 후 아무 키로 재개"),
             72,RGB(255,211,134));
@@ -4679,9 +4708,9 @@ void drawRightTextBody(HDC dc, const std::wstring& text, RECT rect, HFONT font, 
 // and skins; an LR2 skin shows autoplay through its own option 33 instead).
 void drawBenchmarkBadge(HDC dc) {
     const bool changedSpeed = gPlayPitch.speed() != 1.0;
-    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !gPlayExtraAssist && !changedSpeed &&
+    if (!gPlaying || (!gNoInputBenchmark && !gAutoplay && !replaying() && !gPlayAutoScratch && !gPlayBpmGuideAssist && !gPlayExtraAssist && !changedSpeed && !gAdaptivePlan &&
         !bms::dpOptionBattle(gPlayDpOption))) return;
-    std::wstring text = uiText(gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoLanes ? L"LANE AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음");
+    std::wstring text = uiText(gNoInputBenchmark ? L"BENCH  ·  NO INPUT" : replaying() ? L"REPLAY  ·  기록되지 않음" : (gGhost||gIrBattleEx) ? L"G-BATTLE  ·  기록되지 않음" : gAutoplay ? L"AUTO PLAY  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::Battle ? L"BATTLE  ·  기록되지 않음" : gPlayDpOption == bms::DpOption::LAssist ? L"BATTLE L-ASSIST  ·  기록되지 않음" : gPlayAutoLanes ? L"LANE AUTO PLAY  ·  기록되지 않음" : gPlayAutoScratch ? L"AUTO SCRATCH  ·  기록되지 않음" : gPlayBpmGuideAssist ? L"BPM GUIDE  ·  기록되지 않음" : gPlayExtraAssist ? L"ASSIST  ·  기록되지 않음" : gAdaptivePlan ? L"ADAPTIVE RANDOM  ·  기록되지 않음" : L"PITCH  ·  기록되지 않음");
     if (gNoInputBenchmark && gBenchmarkRepeat > 0 && !gBenchmarkChart.empty())
         text += L"  ·  " + std::to_wstring(std::min(gBenchmarkPlays + 1, gBenchmarkRepeat)) + L"/" + std::to_wstring(gBenchmarkRepeat);
     const auto font = gPracticeHudFont ? gPracticeHudFont : gSmallFont;
@@ -4690,7 +4719,7 @@ void drawBenchmarkBadge(HDC dc) {
         GdiFlush();
         if (gTextRaster.draw(gGpuFrame ? nullptr : static_cast<uint32_t*>(gBackBufferPixels), gBackBufferWidth, gBackBufferHeight,
             text, bounds, font, RGB(255, 214, 20), 1.0, drawLeftTextBody, false,
-            gGpuFrame ? TextRasterCache::GpuDraw(gPlayBpmGuideAssist ? queueGpuTextOverSkin : queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
+            gGpuFrame ? TextRasterCache::GpuDraw(gPlayBpmGuideAssist || gAdaptivePlan ? queueGpuTextOverSkin : queueGpuText) : TextRasterCache::GpuDraw{}, true)) return;
     }
     if (gGpuFrame) gCompositionPresenter.invalidateRegionStamps();
     drawLeftTextBody(dc, text, bounds, font, RGB(255, 214, 20));

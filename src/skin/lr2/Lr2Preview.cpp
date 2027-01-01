@@ -74,8 +74,8 @@ bool playOnlyNumber(int id) {
 // MY BEST target numbers and the previous min BP, which depend on the record.
 bool resultTargetNumber(int id) {return (id>=120&&id<=123)||id==125||id==126||(id>=130&&id<=134)||id==176;}
 bool selectButton(int id) {return SelectFrame{}.buttonState(id).has_value();}
-// LR2 has cells for the first six lane options only. R-RANDOM (6), SPIRAL (7), CROSS (8) and RANDOM-EX (9)
-// show as RANDOM, S-RANDOM-EX (10) as S-RANDOM.
+// LR2 has cells for the first six lane options only. R-RANDOM (6), SPIRAL (7), CROSS (8), RANDOM-EX (9) and
+// ADAPTIVE RANDOM (11) show as RANDOM, S-RANDOM-EX (10) as S-RANDOM.
 int lr2LaneCell(int option) noexcept {return option<6?option:option==10?3:2;}
 // Select timers 100-119: an LR2 key held (1P 0-9, 2P 10-19). 17 and 18 open and close the course editor,
 // which Soluthm lacks, so they never start.
@@ -881,8 +881,8 @@ std::wstring SelectFrame::optionText(int ref) const {
         case 30: return searchEditing?searchText+L"_":searchText;
         case 62: return pick(difficultyFilter,{L"ALL",L"BEGINNER",L"NORMAL",L"HYPER",L"ANOTHER",L"INSANE"});
         case 61: return pick(sortMode,{L"DIRECTORY",L"LEVEL",L"TITLE",L"CLEAR",L"SCORE"});
-        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM",L"SPIRAL",L"CROSS",L"RANDOM-EX",L"S-RANDOM-EX"});
-        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM",L"SPIRAL",L"CROSS",L"RANDOM-EX",L"S-RANDOM-EX"});
+        case 63: return pick(laneOption,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM",L"SPIRAL",L"CROSS",L"RANDOM-EX",L"S-RANDOM-EX",L"ADAPTIVE RANDOM"});
+        case 64: return pick(laneOption2P,{L"OFF",L"MIRROR",L"RANDOM",L"S-RANDOM",L"H-RANDOM",L"ALL-SCR",L"R-RANDOM",L"SPIRAL",L"CROSS",L"RANDOM-EX",L"S-RANDOM-EX",L"ADAPTIVE RANDOM"});
         case 65: case 66: return pick(gaugeCell,{L"NORMAL",L"HARD",L"DEATH",L"EASY",L"P-ATTACK",L"G-ATTACK"});
         case 67: return autoScratch?L"AUTO SCRATCH":L"OFF";   // 1P assist
         case 68: return autoScratch2P?L"AUTO SCRATCH":L"OFF"; // 2P assist

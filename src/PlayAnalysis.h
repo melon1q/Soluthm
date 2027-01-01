@@ -28,7 +28,7 @@ public:
     struct Lane {
         std::array<std::int64_t, 5> units{}; // two per note, by TimingJudgement
         int timed{}, fast{}, slow{};
-        double sumMs{};
+        double sumMs{}, squaresMs{};
         std::array<int, 5> counts() const {
             std::array<int, 5> out{};
             for (std::size_t i = 0; i < out.size(); ++i) out[i] = static_cast<int>(units[i] / 2);
@@ -59,7 +59,7 @@ public:
         timing_.add(lane, errorMs);
         if (valid(lane)) {
             auto& l = lanes_[static_cast<std::size_t>(lane)];
-            ++l.timed; l.sumMs += errorMs; l.fast += errorMs < 0; l.slow += errorMs > 0;
+            ++l.timed; l.sumMs += errorMs; l.squaresMs += errorMs * errorMs; l.fast += errorMs < 0; l.slow += errorMs > 0;
         }
         auto& trend = trend_[static_cast<std::size_t>(slot(noteSeconds, trendSlots))];
         ++trend.count; trend.sumMs += errorMs;

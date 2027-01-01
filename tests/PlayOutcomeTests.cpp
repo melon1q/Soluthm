@@ -26,6 +26,12 @@ int main() {
         const auto quitLow = bms::playOutcome(false, false, true);
         require(!quitLow.cleared && quitLow.failed, "quit fails");
 
+        // ADAPTIVE RANDOM: never a record. Its replay may be kept, unless something else keeps the play off the records too.
+        require(bms::playSavesRecord({}) && !bms::playSavesRecord({.adaptive = true}), "an adaptive play saves no record");
+        require(bms::playKeepsAdaptiveReplay({.adaptive = true}) && !bms::playKeepsAdaptiveReplay({}), "its replay can be kept");
+        require(!bms::playKeepsAdaptiveReplay({.autoplay = true, .adaptive = true}) && !bms::playKeepsAdaptiveReplay({.practice = true, .adaptive = true}),
+            "autoplay and practice keep no replay");
+
         // Lost audio output: pause a running play, wait while paused or failing, reopen UI sounds elsewhere.
         using bms::AudioRecovery;
         require(bms::audioRecovery(false, true, false, false, false) == AudioRecovery::None, "nothing without a loss");

@@ -128,6 +128,12 @@ void resetDailyStats() {
     setStatus(L"오늘 통계를 초기화했습니다. 플레이 이력은 그대로 남습니다.");
 }
 
+// The plays the skill profile has worked out (SkillProfileHost.inl), which ADAPTIVE RANDOM reads too.
+std::filesystem::path skillCacheFile() { return gSettingsFile.empty() ? std::filesystem::path{} : gSettingsFile.parent_path() / L"pattern-cache.sqlite"; }
+// The number of a play starts over with a new history file, so its time belongs to its name.
+std::wstring skillPlayName(const bms::history::Play& play) { return std::to_wstring(play.id) + L":" + std::to_wstring(play.playedAt) + L":" + play.chart; }
+void requestAdaptiveProfiles(); // AdaptiveHost.inl
+
 // After loadPlayRecords: open this profile's history, migrate the rule once, and load the folder sets.
 void historyAttach() {
 #if defined(BMS_PERF_DIAGNOSTICS) || defined(BMS_FRAME_DIAGNOSTICS)
@@ -151,6 +157,7 @@ void historyAttach() {
         sets->stats=store.recentStats(statsSince);
         if(!PostMessageW(window,WM_HISTORY_READY,0,LPARAM(sets)))delete sets;
     });
+    requestAdaptiveProfiles();
 }
 
 void historyReady(std::unique_ptr<HistorySets> sets) {

@@ -81,6 +81,7 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
     else if (id == ID_GAUGE_AUTO_SHIFT) { for (int i=0; i<gaugeAutoShiftCount; ++i) add(i, gaugeAutoShiftName(i)); }
     else if (id == ID_GAUGE_SHIFT_BOTTOM) { for (int i=0; i<gaugeShiftBottomCount; ++i) add(i, grooveGaugeModeName(grooveModeFor(static_cast<soluthm::independent_gauge::Kind>(i)))); }
     else if (id == ID_DP_OPTION) { for (int i=0; i<bms::dpOptionCount; ++i) add(i, bms::dpOptionName(bms::dpOptionFromInt(i))); }
+    else if (id == ID_ADAPTIVE_MODE) { add(0,L"PERFORMANCE"); add(1,L"BALANCED"); add(2,L"TRAINING"); }
     else if (id == ID_LANE_OPTION || id == ID_LANE_OPTION_2P) { for (int i=0; i<bms::laneOptionCount; ++i) add(i, bms::laneOptionName(bms::laneOptionFromInt(i))); }
     else if(id==ID_INTRO_ENABLE||id==ID_START_WAIT||id==ID_READY_BPM_BEEP||id==ID_RECORD_SCREENSHOT||id==ID_AUTO_SCRATCH||id==ID_AUTO_SCRATCH_2P||id==ID_BGA_AUTO_ONLY||id==ID_BPM_GUIDE||id==ID_HIDDEN_NOTE||id==ID_PROCESSED_NOTE||id==ID_LANE_AUTO_JUDGE){add(0,L"Off");add(1,L"On");}
     else if(id==ID_PREVIEW_START){add(0,L"즉시 자동 시작");add(1,L"프리뷰 자동 시작");add(2,L"수동 시작");}
@@ -104,6 +105,32 @@ std::vector<std::pair<std::string,std::string>> rmlSettingsOptions(int command) 
 void refreshAllNativeSettings() {
     if (gRmlSettingsPageActive) return;
     for (const auto& [id, value] : settingsController().snapshot()) { (void)value; refreshSettingControls(id); }
+}
+// What ADAPTIVE RANDOM knows of the player and what it will do with it, for the key modes with worked out plays.
+void syncAdaptiveSettings() {
+    if (!gRmlSettingsPage.window()) return;
+    using namespace bms::adaptive;
+    constexpr std::array<const char*, factorCount> names{"연타", "트릴", "계단", "동시치기", "한 손 집중", "레인별 편차", "스크래치 복합"};
+    const auto list = [&](auto&& chosen) {
+        std::string out;
+        for (std::size_t i = 0; i < names.size(); ++i) if (chosen(i)) out += (out.empty() ? "" : ", ") + settingsText(names[i]);
+        return out.empty() ? settingsText("없음") : out;
+    };
+    std::string text;
+    const auto profiles = adaptiveProfiles();
+    for (std::size_t mode = 0; profiles && mode < profiles->modes.size(); ++mode) {
+        const auto& profile = profiles->modes[mode];
+        if (!profile.charts) continue;
+        const auto weights = weightsOf(gAdaptiveSettings, profile);
+        text += settingsUtf8(bms::BmsParser::modeLabel(static_cast<bms::ChartMode>(mode))) + " · " + settingsText("분석한 채보") + " " + std::to_string(profile.charts) + " · ";
+        if (!profile.known()) text += settingsText("채보 5개부터 약점을 판단합니다") + "\n";
+        else text += settingsText("약점:") + " " + list([&](std::size_t i) { return profile.weakness[i] > 0; }) + " · " +
+            settingsText("적용:") + " " + list([&](std::size_t i) { return gAdaptiveSettings.strength > 0 && weights[i] != 0; }) + "\n";
+    }
+    if (text.empty()) text = settingsText("분석한 플레이가 없어 중립 기준으로 배치합니다.");
+    else if (text.ends_with('\n')) text.pop_back();
+    gRmlSettingsPage.setText("adaptive-profile", text);
+    gRmlSettingsPage.setEnabled("adaptive-analyze", playToolsAvailable());
 }
 void syncRmlSettingsState(const std::wstring& status = L"") {
     if (!gRmlSettingsPage.window()) return;
@@ -136,6 +163,7 @@ void syncRmlSettingsState(const std::wstring& status = L"") {
     if(!gUniversalBgaFile.empty()&&!gUniversalBgaAvailable)mediaName+=" "+settingsText("[찾을 수 없음]");
     gRmlSettingsPage.setText("bga-media-name",mediaName);
     gRmlSettingsPage.setVisible("webcam-play-notice",gBgaOutputMode==bms::BgaOutputMode::Webcam);
+    syncAdaptiveSettings();
     for(auto id:{"bga-output-mode","bga-media-pick","bga-media-clear"})gRmlSettingsPage.setEnabled(id,playToolsAvailable());
     gRmlSettingsPage.setVisible("lane-judge-values",gLaneJudgeEnabled||!laneOffsets.empty());
     gRmlSettingsPage.setEnabled("lane-judge-reset",!laneOffsets.empty()&&!gPlaying&&!gLoading&&!gShowingResult);
@@ -261,7 +289,7 @@ bool showRmlSettingsPage() {
                         {"system-bgm-pick",RML_ACTION_PICK_BGM_FOLDER},{"system-bgm-clear",RML_ACTION_CLEAR_BGM_FOLDER}})
                     if(id==name){PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return;}
                 if (id == "controller-settings") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_ACTION, ID_CONTROLLER_SETTINGS, 0); return; }
-                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"lane-judge-reset",ID_LANE_JUDGE_RESET},{"game-preview",1},{"settings-help",ID_HELP},{"show-welcome",ID_SHOW_WELCOME}})
+                for(const auto& [name,action]:{std::pair{"bind-keys",ID_BIND},{"cancel-keys",IDCANCEL},{"reset-keys",ID_RESET_KEYS},{"lane-judge-reset",ID_LANE_JUDGE_RESET},{"adaptive-analyze",ID_ADAPTIVE_ANALYZE},{"game-preview",1},{"settings-help",ID_HELP},{"show-welcome",ID_SHOW_WELCOME}})
                     if(id==name) { PostMessageW(gSettingsWindow,WM_RML_SETTINGS_ACTION,action,0);return; }
                 if (id == "native-fallback") { PostMessageW(gSettingsWindow, WM_RML_SETTINGS_FALLBACK, 1, 0); return; }
                 for(size_t i=0;i<rmlPageNames.size();++i)

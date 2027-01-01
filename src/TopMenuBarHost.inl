@@ -33,7 +33,9 @@ constexpr int topMenuIntegrity = topMenuCourse + 1, topMenuDuplicates = topMenuI
 constexpr int topMenuSaveOptions = topMenuDuplicates + 1, topMenuLoadOptions = topMenuSaveOptions + 1,
     topMenuResetOptions = topMenuLoadOptions + 1;
 constexpr int topMenuGuide = topMenuResetOptions + 1, topMenuAbout = topMenuGuide + 1,
-    topMenuPlayAnalysis = topMenuAbout + 1, topMenuProfiler = topMenuPlayAnalysis + 1;
+    topMenuPlayAnalysis = topMenuAbout + 1, topMenuProfiler = topMenuPlayAnalysis + 1,
+    topMenuSkillProfile = topMenuProfiler + 1;
+void postSkillProfileWindow() { PostMessageW(gWindow, WM_TOP_MENU_COMMAND, topMenuSkillProfile, 0); }
 #include "PlayEditorHost.inl"
 bool copySongText(const std::wstring& text);
 void startFolderAuto(bool enterSelectedFolder);
@@ -185,6 +187,8 @@ void runTopMenuCommand(int command) {
         toggleFrameProfiler();
     } else if (command == topMenuPlayAnalysis) {
         openPlayAnalysisWindow();
+    } else if (command == topMenuSkillProfile) { // no menu item: the settings window asks for it
+        openSkillProfileWindow();
     } else if (command == topMenuAbout) {
         openAboutWindow();
     } else if (command == topMenuQuit) {

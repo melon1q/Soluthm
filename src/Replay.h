@@ -9,8 +9,10 @@
 //
 // With the steps it keeps what is needed to rebuild the same play: the parser's #RANDOM seeds, the
 // lane option and its seed, the gauge and the judgement profile, and a fingerprint of the arranged
-// notes that has to match before the replay is played.
+// notes that has to match before the replay is played. A play of ADAPTIVE RANDOM keeps its lanes themselves:
+// they came from the player's plays of that day.
 #include "BmsParser.h"
+#include "LaneArrangement.h"
 #include <windows.h>
 #include <algorithm>
 #include <array>
@@ -45,6 +47,14 @@ struct ReplayEvent {
     bool operator==(const ReplayEvent&) const = default;
 };
 
+// The lanes ADAPTIVE RANDOM gave the play, before the lane option of the other side. Version, mode and strength say
+// how they came about (AdaptiveRandom.h); playing them back needs the lanes alone.
+struct AdaptiveLanes {
+    int version{}, mode{}, strength{};
+    LaneArrangement lanes;
+    bool operator==(const AdaptiveLanes&) const = default;
+};
+
 struct ReplayData {
     std::wstring chartKey;                        // The chart's record key.
     std::uint64_t layout{};                       // replayLayoutFingerprint of the arranged chart.
@@ -64,6 +74,7 @@ struct ReplayData {
     long long savedAt{};                          // Seconds since 1970.
     bool emptyPoor{};                             // Played with empty POOR; absent in older replays, which play back without it.
     bool lr2Judgement{};                          // Absent in replays recorded with the original Soluthm timing rules.
+    std::optional<AdaptiveLanes> adaptive;        // Only with LaneOption::Adaptive; absent in every other replay.
     std::vector<ReplayEvent> events;
     bool operator==(const ReplayData&) const = default;
 };
@@ -153,6 +164,12 @@ inline std::string serializeReplay(const ReplayData& data) {
     line("savedAt", std::to_string(data.savedAt));
     line("emptyPoor", data.emptyPoor ? "1" : "0");
     line("lr2Judgement", data.lr2Judgement ? "1" : "0");
+    if (data.adaptive) {
+        line("adaptive", std::to_string(data.adaptive->version) + ' ' + std::to_string(data.adaptive->mode) + ' ' + std::to_string(data.adaptive->strength));
+        line("adaptiveNotes", data.adaptive->lanes.notes);
+        line("adaptiveHidden", data.adaptive->lanes.invisible);
+        line("adaptiveMines", data.adaptive->lanes.mines);
+    }
     line("events", std::to_string(data.events.size()));
     out.reserve(out.size() + data.events.size() * 48);
     for (const auto& event : data.events) {
@@ -216,6 +233,19 @@ inline std::optional<ReplayData> parseReplay(std::string_view text) {
         int lr2Judgement = 0;
         number("lr2Judgement", lr2Judgement);
         data.lr2Judgement = lr2Judgement == 1;
+    }
+    if (const auto found = header.find("adaptive"); found != header.end()) {
+        auto numbers = found->second;
+        auto& adaptive = data.adaptive.emplace();
+        valid = valid && read(takeUntil(numbers, ' '), adaptive.version) && read(takeUntil(numbers, ' '), adaptive.mode) && read(numbers, adaptive.strength);
+        const auto lanes = [&](const char* key, std::string& out) {
+            const auto list = header.find(key);
+            valid = valid && list != header.end() && validLaneText(list->second);
+            if (valid) out = list->second;
+        };
+        lanes("adaptiveNotes", adaptive.lanes.notes);
+        lanes("adaptiveHidden", adaptive.lanes.invisible);
+        lanes("adaptiveMines", adaptive.lanes.mines);
     }
     std::size_t count = 0;
     number("events", count);

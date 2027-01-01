@@ -163,6 +163,7 @@ void openRmlSettingsProbe() {
 
 bool gBrowseTextsStale{}; // the language changed: the song list's own texts follow once the settings close
 
+void postSkillProfileWindow(); // TopMenuBarHost.inl
 LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_SIZE:
@@ -216,6 +217,12 @@ LRESULT CALLBACK settingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             gLaneJudge.reset();
             saveDisplaySettings();
             syncRmlSettingsState(L"레인별 보정값을 초기화했습니다.");
+            return 0;
+        }
+        if (wParam == ID_ADAPTIVE_ANALYZE) { // its window opens over the song list only
+            if (!playToolsAvailable()) { syncRmlSettingsState(L"곡 선택 화면에서 변경하세요."); return 0; }
+            PostMessageW(window, WM_CLOSE, 0, 0);
+            postSkillProfileWindow();
             return 0;
         }
         if (wParam == ID_SHOW_WELCOME) {

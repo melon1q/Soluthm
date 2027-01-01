@@ -174,7 +174,7 @@ bool playerLaneOptionTests() {
     auto rrDp = make(ChartMode::FourteenKey, {{9, 0}, {15, 1}, {1, 2}});
     applyLaneOption(rrDp, LaneOption::RRandom, 3, 1);
     expect(rrDp.notes[0].lane != 9 && rrDp.notes[0].lane >= 9 && rrDp.notes[1].lane >= 9 && rrDp.notes[2].lane == 1, "2P R-RANDOM rotates the 2P keys only");
-    expect(laneOptionFromInt(6) == LaneOption::RRandom && laneOptionFromInt(11) == LaneOption::Off && laneOptionFromName(L"R-RANDOM") == LaneOption::RRandom,
+    expect(laneOptionFromInt(6) == LaneOption::RRandom && laneOptionFromInt(11) == LaneOption::Adaptive && laneOptionFromInt(12) == LaneOption::Off && laneOptionFromName(L"R-RANDOM") == LaneOption::RRandom,
            "R-RANDOM is appended after ALL-SCR");
     expect(laneOptionFromInt(3) == LaneOption::SRandom && laneOptionFromInt(-1) == LaneOption::Off &&
            laneOptionFromName(L"MIRROR") == LaneOption::Mirror && laneOptionFromName(L"") == LaneOption::Off &&

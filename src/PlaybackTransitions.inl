@@ -203,6 +203,10 @@ void finishPlayback() {
         }
         historyRecordPlay(playedChart, before, gResultGaugeCleared, playAbandoned, replay);
     } else if (!gAutoplay && !replaying()) {
+        // ADAPTIVE RANDOM leaves the records, the history and the automatic replay slots alone. Its replay waits here
+        // for the player to keep it (saveResultReplay).
+        if (bms::playKeepsAdaptiveReplay(playRecordExclusions()) && gActiveChartIndex >= 0 && gActiveChartIndex < static_cast<int>(gCharts.size()))
+            gAdaptiveReplay = replayOfPlay(gCharts[static_cast<size_t>(gActiveChartIndex)], gResultGaugeCleared);
         if (const auto timing = timingSummaryText(); !timing.empty()) setStatus(timing);
     }
     irAutoSubmitResult(gResultGaugeCleared, beatRecord);

@@ -36,10 +36,6 @@ SkillPage gSkillPage;
 WPARAM gSkillRequest{};
 constexpr UINT_PTR ID_SKILL_STEP = 1;
 
-std::filesystem::path skillCacheFile() { return gSettingsFile.empty() ? std::filesystem::path{} : gSettingsFile.parent_path() / L"pattern-cache.sqlite"; }
-// The number of a play starts over with a new history file, so its time belongs to its name.
-std::wstring skillPlayName(const bms::history::Play& play) { return std::to_wstring(play.id) + L":" + std::to_wstring(play.playedAt) + L":" + play.chart; }
-
 // A play of the detail page's analysis in the figures the profile needs. Its chart is analysed here: about 1 ms.
 std::optional<bms::skill::Play> skillPlayOf(const PlayAnalysisResult& result) {
     if (!result.data || !result.played) return std::nullopt;
@@ -47,7 +43,9 @@ std::optional<bms::skill::Play> skillPlayOf(const PlayAnalysisResult& result) {
     const auto analysis = bms::pattern::analyze(result.played->chart, &loads);
     if (!analysis || !analysis->notes) return std::nullopt;
     const auto& timing = result.data->timing();
-    return bms::skill::playOf(*analysis, bms::pattern::playedRates(loads, result.played->credit), timing.count, timing.mean(), timing.deviation());
+    auto out = bms::skill::playOf(*analysis, bms::pattern::playedRates(loads, result.played->credit), timing.count, timing.mean(), timing.deviation());
+    out.habits = bms::skill::habitsOf(result.played->chart, result.played->credit, *result.data);
+    return out;
 }
 
 std::unordered_map<std::wstring_view, int> skillLibrary() {
@@ -120,6 +118,7 @@ void saveSkillPlays() {
     gHistory.post([plays = std::exchange(page.unsaved, {}), file = skillCacheFile()](bms::history::Store&) {
         if (bms::pattern::Cache cache; cache.open(file)) cache.savePlays(plays);
     });
+    requestAdaptiveProfiles();
 }
 
 // Starts over with one key mode: its levels at once, then what was worked out before, then the rest play by play.

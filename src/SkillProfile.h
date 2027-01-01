@@ -3,6 +3,7 @@
 // than the rest of the same play, and the table levels they clear. Counting only: no Win32, no files, no globals.
 // The host (SkillProfileHost.inl) works the plays out and draws. The definitions are in docs/PlayAnalysis.md.
 #include "PatternAnalysis.h"
+#include "PlayHabits.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -25,6 +26,7 @@ struct Play {
     std::array<double, metricCount> rate{}; // the share of the pattern's load the play got, -1 without load
     int timed{};
     double meanMs{}, deviationMs{};
+    Habits habits{}; // for the adaptive lane option
 };
 
 inline Play playOf(const pattern::Analysis& analysis, const pattern::PlayedRates& rates, int timed, double meanMs, double deviationMs) {
@@ -41,6 +43,7 @@ inline Play playOf(const pattern::Analysis& analysis, const pattern::PlayedRates
 
 template <class Value, class Do> void visitFields(Value& play, Do&& field) {
     field(play.mode); field(play.raw); field(play.notes); field(play.rate); field(play.timed); field(play.meanMs); field(play.deviationMs);
+    visitHabits(play.habits, field);
 }
 inline std::string pack(const Play& play) {
     std::string out;
@@ -56,7 +59,7 @@ inline std::optional<Play> unpack(const std::string& data) {
     const char* from = data.data();
     visitFields(out, [&from](auto& value) { std::memcpy(&value, from, sizeof value); from += sizeof value; });
     const int mode = static_cast<int>(out.mode);
-    bool good = mode >= 0 && mode <= static_cast<int>(lastChartMode) && out.timed >= 0 && std::isfinite(out.meanMs) && std::isfinite(out.deviationMs);
+    bool good = mode >= 0 && mode <= static_cast<int>(lastChartMode) && out.timed >= 0 && std::isfinite(out.meanMs) && std::isfinite(out.deviationMs) && possible(out.habits);
     for (std::size_t i = 0; i < metricCount; ++i)
         good = good && std::isfinite(out.raw[i]) && out.raw[i] >= 0 && out.notes[i] >= 0 && out.rate[i] >= -1 && out.rate[i] <= 1.001;
     return good ? std::optional(out) : std::nullopt;
@@ -91,6 +94,25 @@ inline double overall(const Play& play) {
     double sum = 0;
     for (const auto metric : {Metric::Notes, Metric::Peak, Metric::Complex, Metric::Stamina}) sum += value(play, metric);
     return sum / 4;
+}
+
+// How far something lies above (+) or below the accuracy of the same plays, in percentage points, one value a chart.
+struct Lean {
+    double mean{}, error{}; // and its standard error
+    int charts{};
+    bool known() const { return charts >= fewestLeaning; }
+    bool clear() const { return known() && std::abs(mean) >= leastLean && std::abs(mean) > error * 2; }
+};
+inline Lean leanOf(const std::vector<double>& values) {
+    Lean out;
+    out.charts = static_cast<int>(values.size());
+    if (values.size() < 2) { if (!values.empty()) out.mean = values[0]; return out; }
+    const double n = out.charts;
+    double spread = 0;
+    for (const double value : values) out.mean += value / n;
+    for (const double value : values) spread += (value - out.mean) * (value - out.mean);
+    out.error = std::sqrt(spread / (n - 1) / n);
+    return out;
 }
 
 struct Pattern {
@@ -135,13 +157,10 @@ inline Profile summarize(const std::vector<Play>& plays) {
         pattern.skill = bestMean(values);
         // NOTES is the accuracy itself.
         if (metric == Metric::Notes || pattern.charts < fewestCharts) continue;
-        const double n = pattern.charts;
-        double mean = 0, spread = 0;
-        for (const double lean : leans) mean += lean / n;
-        for (const double lean : leans) spread += (lean - mean) * (lean - mean);
-        pattern.lean = mean;
-        pattern.error = std::sqrt(spread / (n - 1) / n);
-        if (pattern.charts >= fewestLeaning && std::abs(mean) >= leastLean && std::abs(mean) > pattern.error * 2) (mean > 0 ? out.strengths : out.weaknesses).push_back(metric);
+        const auto lean = leanOf(leans);
+        pattern.lean = lean.mean;
+        pattern.error = lean.error;
+        if (lean.clear()) (lean.mean > 0 ? out.strengths : out.weaknesses).push_back(metric);
     }
     for (auto* list : {&out.strengths, &out.weaknesses}) {
         std::stable_sort(list->begin(), list->end(), [&](Metric a, Metric b) { return std::abs(*out[a].lean) > std::abs(*out[b].lean); });

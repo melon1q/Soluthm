@@ -198,6 +198,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         setPatternResult(wParam, std::move(*patterns));
         return 0;
     }
+    case WM_ADAPTIVE_PROFILES:
+        gAdaptiveProfiles = std::unique_ptr<AdaptiveProfiles>(reinterpret_cast<AdaptiveProfiles*>(lParam));
+        syncAdaptiveSettings();
+        return 0;
     case WM_SKILL_PROFILE: {
         const std::unique_ptr<SkillAnswer> answer(reinterpret_cast<SkillAnswer*>(lParam));
         setSkillAnswer(wParam, std::move(*answer));

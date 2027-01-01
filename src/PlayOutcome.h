@@ -12,9 +12,17 @@ struct PlayRecordExclusions {
     bool course{}; // a course stage: the run is recorded as a course, not as plays of its charts
     bool assist{}; // auto scratch, lane auto play: the game plays some lanes (beatoraja does not update the score of an assisted play either)
     bool changedSpeed{}; // the pitch control runs the song faster or slower; records and replays keep no speed
+    bool adaptive{}; // ADAPTIVE RANDOM: the lanes were made for the player. Its replay may be kept, by hand only.
 };
 constexpr bool playSavesRecord(const PlayRecordExclusions& play) noexcept {
-    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.replay && !play.course && !play.assist && !play.changedSpeed;
+    return !play.practice && !play.noInputBenchmark && !play.diagnostic && !play.autoplay && !play.replay && !play.course && !play.assist && !play.changedSpeed && !play.adaptive;
+}
+// A play of ADAPTIVE RANDOM that would be a record under any other lane option: it is recorded, so that the player can
+// keep its replay from the result screen.
+constexpr bool playKeepsAdaptiveReplay(PlayRecordExclusions play) noexcept {
+    if (!play.adaptive) return false;
+    play.adaptive = false;
+    return playSavesRecord(play);
 }
 
 // What the pause menu's QUIT does. A scored play ends as a failure (the same path as an empty gauge),

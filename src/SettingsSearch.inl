@@ -3,8 +3,10 @@ namespace settings_search {
 constexpr int filter=301,list=302,details=303,restore=304,changed=305;
 int initialValue(int id){
     if(id>=ID_VOLUME_BASE&&id<ID_VOLUME_BASE+4)return 100;
+    if(id>=ID_ADAPTIVE_FACTOR&&id<ID_ADAPTIVE_ANALYZE)return 1;
     switch(id){
     case ID_SPEED:return 4;
+    case ID_ADAPTIVE_STRENGTH:return bms::adaptive::Settings{}.strength;
     case ID_SOUND_BUFFER:return 256;
     case ID_FPS:return 240;
     case ID_SELECT_FPS:return SelectFrameClock::defaultFps;
@@ -20,6 +22,7 @@ int initialValue(int id){
     }
 }
 const wchar_t* description(const SettingRow& row){
+    if(row.command>=ID_ADAPTIVE_FACTOR&&row.command<ID_ADAPTIVE_ANALYZE)return L"ADAPTIVE RANDOM이 이 패턴을 고려해 배치를 만들지 정합니다.";
     switch(row.command){
     case ID_VOLUME_BASE:return L"마스터 음량 · 게임 전체 소리의 크기를 조절합니다.";
     case ID_VOLUME_BASE+1:return L"음악 음량 · 플레이 중 배경 음악의 크기를 조절합니다.";
@@ -47,7 +50,9 @@ const wchar_t* description(const SettingRow& row){
     case ID_NORMALIZE_PREVIEW:return L"미리듣기 음량 정규화 · 미리듣기의 소리 크기를 비슷하게 맞춥니다.";
     case ID_NO_MINE:return L"지뢰 제거 · 지뢰 노트를 없앱니다. 기록은 따로 저장됩니다.";
     case ID_LEGACY_NOTE:return L"LN 제거 · 롱노트를 일반 노트로 바꿉니다. 기록은 따로 저장됩니다.";
-    case ID_LANE_OPTION:case ID_LANE_OPTION_2P:return L"다음 플레이에서 노트 레인 배치를 바꿉니다.";
+    case ID_LANE_OPTION:case ID_LANE_OPTION_2P:return L"다음 플레이에서 노트 레인 배치를 바꿉니다. ADAPTIVE RANDOM은 기록과 IR에 반영되지 않습니다.";
+    case ID_ADAPTIVE_MODE:return L"ADAPTIVE RANDOM의 목표 · 약점 줄이기, 원본 유지와 약점 완화, 약점 연습 중에서 고릅니다.";
+    case ID_ADAPTIVE_STRENGTH:return L"ADAPTIVE RANDOM이 배치를 바꾸는 정도입니다. 0%는 원본 배치입니다.";
     case ID_BGA_DARKNESS:return L"플레이 중 배경 영상의 밝기를 조절합니다.";
     case ID_BGA_KEY_COUNT_RETAIN:return L"곡 종료나 재시작 이후에도 실행 중 키 모드별 입력 카운트를 유지합니다.";
     case ID_BGA_VIDEO_FPS:return L"BGA 영상 프레임만 제한합니다. 노트 표시 FPS는 유지됩니다.";

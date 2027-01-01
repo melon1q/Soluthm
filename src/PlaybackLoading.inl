@@ -28,6 +28,7 @@ void indexLaneNotes(const bms::Chart& chart) {
 
 bool prepareSelectedChartData(bool deferred=false) {
     gPlayArtworkStale=true;
+    gAdaptivePlan.reset();
     if(gPlaybackLoad.phase()!=bms::PlaybackLoadPhase::PreparingPlay)return false;
     if(!bms::gameplayModeAllowed(gLoadResult.chart)){
         const auto reason=bms::gameplayModeBlockReason(gLoadResult.chart);
@@ -73,6 +74,11 @@ bool prepareSelectedChartData(bool deferred=false) {
         gPlayLaneOption = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption)));
         gPlayLaneOption2P = bms::laneOptionFromInt(bms::course::restrictLaneOption(gCourse.constraints(), static_cast<int>(gPlayLaneOption2P)));
     }
+    // ADAPTIVE RANDOM is no option for a course, whose runs are records, nor for a side the chart does not have:
+    // there it would only make the play unofficial.
+    for(const int side:{0,1})
+        if(auto& option=side?gPlayLaneOption2P:gPlayLaneOption;option==bms::LaneOption::Adaptive&&
+            (gCourse.running()||bms::laneOptionKeys(playingChart,side).size()<2))option=bms::LaneOption::Off;
 #ifdef BMS_ENABLE_SKIN_BINDINGS
     loadLr2PlaySkin(playingChart); // after the lane options are decided: the skin's buttons show them
     // Only the battle screen shows a ghost: without it the play would go unrecorded for nothing.
@@ -96,6 +102,11 @@ bool prepareSelectedChartData(bool deferred=false) {
             if(!bms::validTrainer(gArrangement))return false;
             gPlayLaneOption=bms::LaneOption::Random;
             if(!gGhost)WritePrivateProfileStringW(L"PlayTools",L"Last",gArrangement.c_str(),gSettingsFile.c_str());
+        }
+        if(!applyAdaptiveLanes(playingChart,recorded)){
+            gReplayNotice=L"리플레이에 저장된 배치가 이 채보와 맞지 않아 재생할 수 없습니다.";
+            setStatus(gReplayNotice);
+            return false;
         }
         const auto actual=bms::applyLaneOption(playingChart,gPlayLaneOption,gPlayLaneSeed,0,gArrangement,correctSRandom);
         if(gReplay&&playingChart.mode==bms::ChartMode::SevenKey&&actual.size()==7){

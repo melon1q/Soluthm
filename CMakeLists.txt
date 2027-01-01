@@ -148,6 +148,10 @@ add_executable(BmsPatternAnalysisTests tests/PatternAnalysisTests.cpp)
 target_link_libraries(BmsPatternAnalysisTests PRIVATE bms_core)
 add_test(NAME BmsPatternAnalysisTests COMMAND BmsPatternAnalysisTests)
 
+add_executable(BmsAdaptiveRandomTests tests/AdaptiveRandomTests.cpp)
+target_link_libraries(BmsAdaptiveRandomTests PRIVATE bms_core)
+add_test(NAME BmsAdaptiveRandomTests COMMAND BmsAdaptiveRandomTests)
+
 add_executable(BmsSongGroupingTests tests/SongGroupingTests.cpp)
 target_link_libraries(BmsSongGroupingTests PRIVATE bms_core)
 add_test(NAME BmsSongGroupingTests COMMAND BmsSongGroupingTests)

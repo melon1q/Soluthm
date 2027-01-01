@@ -1729,10 +1729,10 @@ void pressBeatorajaSelectButton(int id,bool forward) {
         break;
     case 42:case 43:{
         // beatoraja's random button steps through its own cell order (OFF, MIRROR, RANDOM, R-RANDOM, S-RANDOM,
-        // SPIRAL, H-RANDOM, ALL-SCR, RANDOM-EX, S-RANDOM-EX), not Soluthm's saved order. CROSS has no cell and
-        // shows as RANDOM, so it comes right after RANDOM.
+        // SPIRAL, H-RANDOM, ALL-SCR, RANDOM-EX, S-RANDOM-EX), not Soluthm's saved order. CROSS and ADAPTIVE RANDOM
+        // have no cell and show as RANDOM, so they come right after RANDOM.
         using bms::LaneOption;
-        constexpr std::array order{LaneOption::Off,LaneOption::Mirror,LaneOption::Random,LaneOption::Cross,
+        constexpr std::array order{LaneOption::Off,LaneOption::Mirror,LaneOption::Random,LaneOption::Cross,LaneOption::Adaptive,
             LaneOption::RRandom,LaneOption::SRandom,LaneOption::Spiral,LaneOption::HRandom,LaneOption::AllScr,
             LaneOption::RandomEx,LaneOption::SRandomEx};
         static_assert(order.size()==bms::laneOptionCount);

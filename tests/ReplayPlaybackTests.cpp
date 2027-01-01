@@ -4,6 +4,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <fstream>
+#include <future>
 
 namespace {
 unsigned checks=0;
@@ -405,6 +406,139 @@ void scenario(const std::filesystem::path& folder,const std::string& name,int ln
         <<(played.failed?", failed":played.cleared?", cleared":", not cleared")<<", "<<replay->events.size()<<" steps\n";
 }
 
+// ADAPTIVE RANDOM: an unofficial play. Nothing of it reaches the records, the automatic replays or the IR; the replay
+// the player keeps by hand brings its lanes back although everything they were made from has changed.
+std::string bytesOf(const std::filesystem::path& file) {
+    std::ifstream in(file,std::ios::binary);
+    return {std::istreambuf_iterator<char>(in),{}};
+}
+std::map<std::filesystem::path,std::string> filesOf(const std::filesystem::path& folder) {
+    std::map<std::filesystem::path,std::string> out;
+    for(const auto& entry:std::filesystem::recursive_directory_iterator(folder))if(entry.is_regular_file())out[entry.path()]=bytesOf(entry.path());
+    return out;
+}
+void adaptive(const std::filesystem::path& folder) {
+    const auto work=folder/"adaptive";
+    std::filesystem::remove_all(work);
+    std::filesystem::create_directories(work);
+    const auto path=work/L"replay.bms";
+    writeFixture(work,path,1);
+    gPlayRecords.clear();gPlayRecordsFile=work/L"records.ini";
+    gGrooveGaugeMode=GrooveGaugeMode::Normal;gLaneOption=bms::LaneOption::Off;gReplayRules={};
+    gHistory.stop(); // of an earlier run of the file
+    for(const auto* name:{L"history.sqlite",L"pattern-cache.sqlite"})for(const auto* suffix:{L"",L"-wal",L"-shm"})
+        std::filesystem::remove(folder/(std::wstring(name)+suffix));
+    gHistory.start(historyFile(),gWindow);
+    const auto historyRows=[] {
+        std::promise<std::vector<bms::history::Play>> rows;
+        gHistory.post([&rows](bms::history::Store& store){rows.set_value(store.recentPlays(10));});
+        return rows.get_future().get();
+    };
+    play(path,0,0);
+    const auto normalRows=historyRows();
+    require(normalRows.size()==1&&normalRows[0].hasReplay,"adaptive: the normal play left no history row");
+    require(gIrResult.has_value(),"adaptive: the normal play before it is no IR score either, so the check below proves nothing");
+    const auto originalLayout=gPlayLayout;
+    const auto key=chartRecordId(gCharts[0]).key;
+    const auto record=*gPlayRecordStore.findPlayed(key);
+    const auto files=filesOf(work);
+    require(files.size()>3,"adaptive: the normal play left no record and replays");
+
+    gLaneOption=bms::LaneOption::Adaptive;gReplayRules={6,6,6,6}; // every play to every slot, were it a record
+    gAdaptiveSettings={bms::adaptive::Mode::Performance,100,bms::adaptive::allFactors};
+    gAdaptiveProfiles.reset();
+    const auto played=play(path,0,0);
+    gReplayRules={};
+    require(gAdaptivePlan&&!gAdaptivePlan->result.fallback&&gAdaptivePlan->result.moved>0&&gPlayLayout!=originalLayout,"adaptive: the chart was not rearranged");
+    require(!playSavesRecord()&&!gIrResult,"adaptive: the play would go to the records or the IR");
+    require(gPlayRecordStore.findPlayed(key)->playCount==record.playCount&&gPlayRecordStore.findPlayed(key)->bestExScore==record.bestExScore,"adaptive: the record moved");
+    require(filesOf(work)==files,"adaptive: the play wrote a file");
+    require(historyRows().size()==1,"adaptive: the play went to the history");
+    require(std::accumulate(played.judgements.begin(),played.judgements.end(),0)>2&&played.maxCombo>0,"adaptive: judgement or combo did not run");
+    const auto adaptiveLayout=gPlayLayout;
+    const PlayRetry retry{gCharts[0].controlSeed,gCharts[0].optionSeed,gPlayLaneSeed,int(gPlayLaneOption),int(gPlayLaneOption2P),int(gPlayDpOption),gAdaptivePlan};
+
+    gResultReplaySaved={};
+    saveResultReplay(2);
+    require(gResultReplaySaved[1],"adaptive: the replay was not kept");
+    const auto kept=replayStore().load(key,bms::ReplaySlot::Last,2);
+    require(kept&&kept->adaptive&&kept->laneOption==int(bms::LaneOption::Adaptive)&&kept->adaptive->strength==100&&kept->layout==adaptiveLayout,"adaptive: the replay does not say what it is");
+    auto now=filesOf(work);
+    for(const auto& [file,text]:files)require(now[file]==text,"adaptive: keeping the replay changed another file");
+    require(now.size()==files.size()+1,"adaptive: keeping the replay wrote more than one file");
+
+    // The normal play, worked out as the skill profile does, comes back from the worker as the profile of its key mode.
+    {
+        auto last=replayStore().load(key,bms::ReplaySlot::Last);
+        require(last.has_value(),"adaptive: the normal play has no replay");
+        gReplay.reset();gShowingResult=gPlaying=gLoading=false;
+        gCharts={bms::BmsParser(false,0).parse(path).chart};
+        const auto skill=skillPlayOf(analyzePlay(0,std::make_shared<const bms::ReplayData>(std::move(*last)),L""));
+        require(skill&&skill->habits.lanes[1].notes>0,"adaptive: the play's habits were not worked out");
+        gSkillPage.unsaved={{skillPlayName(normalRows[0]),bms::skill::pack(*skill)}};
+        saveSkillPlays(); // asks for the profiles
+        const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+        // An earlier request may still answer with no plays.
+        const auto arrived=[]{return gAdaptiveProfiles&&gAdaptiveProfiles->modes[std::size_t(bms::ChartMode::FiveKey)].charts==1;};
+        while(!arrived()&&std::chrono::steady_clock::now()<limit){pump();Sleep(2);}
+        require(adaptiveProfiles()&&arrived()&&
+            gAdaptiveProfiles->modes[std::size_t(bms::ChartMode::SevenKey)].charts==0,"adaptive: the profiles are not of the analysed play");
+        require(!gAdaptiveProfiles->modes[std::size_t(bms::ChartMode::FiveKey)].anyWeakness(),"adaptive: one play named a weakness");
+    }
+    // Another player, as far as the profile goes, with other settings.
+    auto other=std::make_shared<AdaptiveProfiles>();
+    other->rule=ruleSuffix();
+    for(auto& profile:other->modes){profile.charts=50;profile.weakness.fill(1);profile.lanes={0,1,0,0.5};}
+    gAdaptiveProfiles=other;
+    gAdaptiveSettings={bms::adaptive::Mode::Training,40,1};
+    gLaneOption=bms::LaneOption::SRandom;
+    const auto replay=std::make_shared<const bms::ReplayData>(*kept);
+    same(played,watch(path,replay,1,true),"adaptive (short frames)");
+    same(played,watch(path,replay,35,false),"adaptive (long frames)");
+
+    const auto prepare=[&](std::shared_ptr<const bms::ReplayData> watched,const std::optional<PlayRetry>& again) {
+        gShowingResult=false;gPlaying=false;gReplay=std::move(watched);gRetry=again;gReplayNotice.clear();
+        bms::BmsParser parser(false,0);parser.useSeeds(retry.controlSeed,retry.optionSeed);
+        gLoadResult={};gLoadResult.index=0;gLoadResult.chart=parser.parse(path).chart;gCharts={gLoadResult.chart};
+        gPlaybackLoad.reset();gPlaybackLoad.begin();gPlaybackLoad.resourcesLoaded();
+        require(gPlaybackLoad.beginPreparation(),"preparation phase");
+        const bool ready=prepareSelectedChartData();
+        gPlaybackLoad.reset();gReplay.reset();gRetry.reset();
+        return ready;
+    };
+    require(prepare(nullptr,retry)&&gPlayLayout==adaptiveLayout,"adaptive: a retry with the same lanes got others");
+    auto broken=std::make_shared<bms::ReplayData>(*kept);
+    broken->adaptive->lanes.notes.pop_back();
+    require(!prepare(broken,{})&&!gReplayNotice.empty(),"adaptive: lanes of another chart were accepted");
+    broken->adaptive.reset();
+    require(!prepare(broken,{})&&!gReplayNotice.empty(),"adaptive: a replay without its lanes was accepted");
+    // 0% is the chart as it is, and still no record.
+    gLaneOption=bms::LaneOption::Adaptive;gAdaptiveSettings={bms::adaptive::Mode::Performance,0,bms::adaptive::allFactors};
+    require(prepare(nullptr,{})&&gPlayLayout==originalLayout&&!playSavesRecord()&&gReplayRecorder.active(),"adaptive: 0% did not keep the original");
+    // What the loading worker made is what is played.
+    gAdaptiveSettings={bms::adaptive::Mode::Balanced,80,bms::adaptive::allFactors};
+    const auto request=adaptiveRequest();
+    require(request&&request->sides[0]&&!request->sides[1],"adaptive: the loading worker was asked for nothing");
+    gPlaybackJob.adaptive=makeAdaptivePlan(bms::BmsParser(false,0).parse(path).chart,*request,nullptr);
+    const auto made=gPlaybackJob.adaptive;
+    {
+        // Parsed with other seeds the chart has other notes: lanes that do not fit leave the original.
+        const bool ready=prepare(nullptr,{});
+        require(ready&&gAdaptivePlan&&(gAdaptivePlan==made||(gAdaptivePlan->result.fallback&&gPlayLayout==originalLayout)),"adaptive: the worker's lanes were not taken");
+        bms::BmsParser parser(false,0);parser.useSeeds(retry.controlSeed,retry.optionSeed);
+        gPlaybackJob.adaptive=makeAdaptivePlan(parser.parse(path).chart,*request,nullptr);
+        const auto fitting=gPlaybackJob.adaptive;
+        require(prepare(nullptr,{})&&gAdaptivePlan==fitting&&!fitting->result.fallback,"adaptive: lanes that fit were not taken");
+        gPlaybackJob.adaptive.reset();
+    }
+    // The option of a side the chart does not have makes nothing unofficial, nor does the option of the play before.
+    gLaneOption=bms::LaneOption::Off;gLaneOption2P=bms::LaneOption::Adaptive;
+    require(prepare(nullptr,{})&&gPlayLayout==originalLayout&&playSavesRecord()&&!gAdaptivePlan,"adaptive: the next normal play is not recorded");
+    gLaneOption2P=bms::LaneOption::Off;gAdaptiveSettings={};gAdaptiveProfiles.reset();gReplayNotice.clear();
+    gHistory.stop();pump();gAdaptiveProfiles.reset();
+    std::cout<<"adaptive: ex "<<played.exScore<<", kept by hand and replayed"<<std::endl;
+}
+
 // The whole application: key 7 on a chart plays it, then watches its replay (best or latest), through the
 // real key handling, load worker (with the replay's parser seeds) and message loop.
 namespace app {
@@ -548,6 +682,7 @@ int wmain(int argc,wchar_t** argv){
         gWindow=CreateWindowW(L"ReplayOwner",L"Replay tests",WS_OVERLAPPEDWINDOW,0,0,1280,860,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         require(gWindow!=nullptr,"owner creation failed");
         gStartupSplash=false;gIntroEnabled=0;gStartWaitEnabled=0;
+        adaptive(folder);
         scenario(folder,"ln-random",1,GrooveGaugeMode::Normal,bms::LaneOption::Random,0,0);
         scenario(folder,"cn-srandom-pause",2,GrooveGaugeMode::Easy,bms::LaneOption::SRandom,1.4,0);
         scenario(folder,"hcn-mirror",3,GrooveGaugeMode::Normal,bms::LaneOption::Mirror,0,0);
