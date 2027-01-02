@@ -67,21 +67,22 @@ inline bool captureWindowToPng(HWND window, const std::filesystem::path& path) {
 class ScreenshotWriter {
 public:
     ~ScreenshotWriter() { wait(); }
-    // Posts doneMessage (wParam: 1 saved, 0 failed) to the window. False while one is still being written.
-    bool request(HWND window, std::filesystem::path path, UINT doneMessage, bool foregroundOnly = false) {
+    // Posts doneMessage (wParam: 1 saved, 0 failed; lParam: 1 automatic, 0 asked for by the player) to the window.
+    // An automatic one is only taken while the window is in front. False while one is still being written.
+    bool request(HWND window, std::filesystem::path path, UINT doneMessage, bool automatic = false) {
         if (busy_) return false;
         wait();
         path_ = std::move(path);
         busy_ = true;
         try {
-            worker_ = std::thread([this, window, doneMessage, foregroundOnly, target = path_] {
+            worker_ = std::thread([this, window, doneMessage, automatic, target = path_] {
                 bool saved = false;
                 try {
-                    if (!foregroundOnly || (GetForegroundWindow() == window && !IsIconic(window)))
+                    if (!automatic || (GetForegroundWindow() == window && !IsIconic(window)))
                         saved = captureWindowToPng(window, target);
                 } catch (...) {}
                 busy_ = false;
-                PostMessageW(window, doneMessage, saved ? 1 : 0, 0);
+                PostMessageW(window, doneMessage, saved ? 1 : 0, automatic ? 1 : 0);
             });
         } catch (...) {
             busy_ = false;

@@ -224,8 +224,9 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_COURSE_NEXT: startCourseStage();return 0;
     case WM_SCREENSHOT_DONE:
         setStatus(wParam ? uiFormat(L"스크린샷 저장: {0}", gScreenshot.path().wstring()) : std::wstring(L"스크린샷을 저장하지 못했습니다."));
-        // Skins show no status line, so say it with a sound too; never over a song.
-        if (wParam && !gPlaying && !gLoading) triggerSystemSound(bms::SystemSound::OptionChange);
+        // Skins show no status line, so say it with a sound too; never over a song. The automatic capture of a
+        // new record (lParam) stays silent: nobody pressed a key, and it would sound over the result.
+        if (wParam && !lParam && !gPlaying && !gLoading) triggerSystemSound(bms::SystemSound::OptionChange);
         return 0;
     case WM_PLAY_CHART_READY: acceptPlaybackChart(static_cast<std::uintptr_t>(wParam));return 0;
     case WM_AUTO_JUDGE_SUGGEST: {
